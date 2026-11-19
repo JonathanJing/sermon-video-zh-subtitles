@@ -1,51 +1,50 @@
-# 回信草稿 v4（英文，配 package 一起发）
+# 回信草稿 v5（英文，配 package 一起发）
 
-> v4 相比 v3 的变化：开头加致歉与 12/6 上线背景（含 GTA 6 那句），把"他的文档很流程化、我们受借鉴"放到第二段并写具体，
-> 第三段交代"我们的过程其实更糙 → 所以我去量了一遍"，然后才是 package 与三条发现。附件即 `interpreter-handoff-20261118.zip`。
+> v5 相比 v4 的变化：**从"给三条建议"改成"一个痛点 + 两条 takeaway + 志愿审阅"**。
+> 判断：他们做得已经很好，再列建议会显得指手画脚；而我们能提供的、他真正缺的东西是**母语审阅**。
+> 技术发现只留最显眼的一条（经文页留白），其余都在 package 里，他愿意看再看。
 
 ---
 
-**Subject:** Re: Interpreter — sorry for the slow reply, plus a package from the other side
+**Subject:** Re: Interpreter — sorry for the slow reply, plus an offer
 
 Justin —
 
 Sorry this took so long. We are mid-crunch on a project that has to be live for users before December 6, so everybody on
 the team is running in circles right now. Definitely not for GTA 6.
 
-I read all thirty pages. What struck me is that it is a **process** document, not a tool demo — the term-list pass before
-anything else, the rule that every later pass may only return fixes, the triage layer that turns hundreds of machine flags
-into fifty questions a volunteer can actually answer. That last one is the best idea in the document and the one I would
-copy first. Plenty of people could have shipped a prompt and called it a pipeline; you wrote down the decisions instead.
+I read all thirty pages. It is a **process** document, not a tool demo — the term-list pass before anything else, the rule
+that every later pass may only return fixes, the triage layer that turns hundreds of machine flags into fifty questions a
+volunteer can answer. That last one is the best idea in there, and we took notes on it.
 
-The uncomfortable part is that our edition of the same book was not built that way. It was one long conversation, a lot of
-luck, and two days of hand-layout. So while I was going through your two books I did the only thing I actually know how to
-do: measured them against the English original. That turned into a package — our real process (including the parts where it
-was worse than yours), the standards we ended up holding ourselves to, and the places I would look at first if I were you.
+Here is the thing I keep coming back to: your section 17 is honest, and the first item on it is the only one I cannot
+imagine engineering around — *no fluent reviewer has finished a page*. Everything else on that list has a technical fix.
+That one needs a person.
 
-**The package — 16 files, ~80 KB.** Start with `01`, four pages. `02` is our full playbook. `07b` is the one I would open
-first: all 31 chapter pages, sorted by how much empty column each one has.
+**So let me be one.** I am a native Chinese speaker, and I have read this book more closely than almost anyone: we
+translated all 180 pages of it, page by page, and I have been through the English and the Chinese side by side more times
+than I would like to admit. Set up a sandbox copy of the Chinese review, send me the link, and I will go through it and
+leave notes — in Chinese where it is a wording question, in English where it is a decision you need to make. No deadline on
+your side; I will work through it between now and whenever you need it.
 
-What I found, in order of how visible it is:
+Two things we learned the hard way, for what they are worth:
 
-1. **The Chinese chapter pages stop short.** Your search runs 100→80 % only, so a translation that needs *less* space is
-   never set larger. Mean gap 164 pt against the English column; p133 and p53 are over 320 — nearly half a column. The
-   Spanish book in the same pipeline averages 28 pt, which is the tell: the rule is fine, it just cannot grow.
-2. **Label bars keep the English width.** Page 46: all three beige rects are byte-identical to the English, and the Chinese
-   text is 77 pt narrower than its bar. Position is repainted; width is not.
-3. **Font names.** Every Chinese weight in the PDF is named `Noto Sans SC Thin` — 300 through 900. The outlines are correct;
-   the name table just was not regenerated after instancing. It misled me until I extracted the fonts.
+1. **If you ever need page-for-page identity, do not rebuild in HTML.** Our first build turned 180 pages into 194, and every
+   cross-reference broke. Redacting the source glyphs and setting the translation into the same boxes is the only route that
+   keeps the page count — and the verse-per-page placement, which you already have.
+2. **The fit has to be allowed to grow.** Your search runs 100→80 % only, so a Chinese chapter that needs less space is never
+   set larger. On page 133 the Chinese column ends 323 pt above the English one — nearly half a page of white. The Spanish
+   book in the same pipeline averages 28 pt, which is the tell: the rule is fine, it just cannot grow.
 
-Two questions:
+I wrote the rest down rather than putting it in this email — our real process (including the parts where it was worse than
+yours), the standards we ended up holding ourselves to, and the page-level measurements. `01` is four pages, `07b` is the
+data. Read it if it is useful, ignore it if it is not; the offer above stands either way.
 
-- When do you expect the first real reviewer round? Section 17 says no fluent reviewer has finished a page, and that single
-  fact changes what the document can claim.
-- Do you want a **unit-level comparison** — your translation, ours and the English side by side for the same page? It is the
-  closest thing to a usable evaluation either of us has, and it is half done on our side.
+One boundary, so nothing is ambiguous: this is a personal project, not affiliated with the church, and our Chinese edition
+is machine translation with a disclosure page too. I am not holding up a standard — just offering a pair of eyes that
+happens to be fluent.
 
-One boundary, so nothing is ambiguous: this is a personal project, not affiliated with the church, and our Chinese edition is
-machine translation with a disclosure page too. I am not holding up a standard — just a second measurement.
-
-Talk soon — and good luck with the launch.
+Good luck with the launch. Send the sandbox link whenever it exists.
 
 — Jonathan
 
@@ -53,15 +52,16 @@ Talk soon — and good luck with the launch.
 
 ## 发送前检查
 
-- [ ] 12/6 的表述与真实计划一致；如果日期可能变，改成 "before early December"
-- [ ] zip 32–38 KB，可直接邮件附；或放 Drive 给链接
-- [ ] `01` 里的数字与 `07b` 一致（164 pt / 322.9 / 321.7）
-- [ ] 三条发现都能在 `01` 或 `07b` 里被他自己验证
-- [ ] 若他要「逐单元三栏对比」，收到 `units.json` 后再承诺排期，别在信里给时间
+- [ ] 12/6 与真实计划一致；可能变就写 "early December"
+- [ ] 志愿审阅的承诺是"在两次交付之间推进"，不要给自己钉死日期
+- [ ] 明确说"沙盒副本"，不要动他们真实的 review
+- [ ] zip 38 KB 可直附；`01` / `07b` 的文件名与包内一致
+- [ ] p133 的 323 pt 在 `07b` 第一行，他能立刻验证
 
 ## 语气取舍说明
 
-- **致歉只占两句**：一句说原因（12/6 上线），一句自嘲（GTA 6）。再多就变成解释自己。
-- **夸奖要具体到章节**：术语表先行、只出修正、分诊层——这三点是文档里真正稀缺的设计，说明我们读了，不是客套。
-- **"我们的过程更糙"必须写**：这是全信最有力的地方。它把"我来给你提意见"变成"我拿同一道题做过一遍，成绩不如你，但我量了"。
-- **三条发现按"看得见"排序**：留白 → 色块 → 字体名。前两条是设计师一眼能看到的，第三条是技术债。
+- **建议只留两条，且都写成"我们踩过的坑"**，不写成"你应该"。第一条是路线选择（教训），第二条是他自己的数据里最显眼的一处。
+- **痛点选的是他自己写下的那一条**（§17 第一条），不是我们挑的。这样既不冒犯，又正好是我们能补的。
+- **志愿者提议放在正中间**，因为它比 package 更有价值；后面那句 "the offer above stands either way" 把 package 降级成可选项，不给他必须读完的压力。
+- **删掉的**：色块宽度、字体名、字符回退、声明页——全在 package 里，不在信里出现。他若读了自然会看到。
+- **保留边界段**：我们是机翻 + 声明页，不是更高标准。这句让"我来审你"不变成居高临下。
