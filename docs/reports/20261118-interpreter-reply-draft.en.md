@@ -12,9 +12,9 @@ Justin —
 Sorry for the slow reply — we're pushing a release that has to be live before December 6, so the team is running around a
 bit right now. Definitely not for GTA 6.
 
-I read all thirty pages — thanks for sending it. We translated the same book, and while doing it we wrote down what we
-learned the hard way: the process, the checks, and the page-by-page numbers. It's in the attached folder — `01` is the
-four-page summary, `07b` is the data. Take whatever's useful.
+I read all thirty pages — thanks for sending it. We translated the same book, and I put our own production process into a
+folder: how we did it, what we checked along the way, and the page-by-page numbers. `01` is the four-page summary, `07b` is
+the data. If any of it helps you, it's yours — you offered first.
 
 And if you need volunteers for the Chinese review, I'd be glad to do it. I'm a native Chinese speaker, and I've been
 through this book more closely than almost anyone. Send a sandbox link whenever it exists.
@@ -52,5 +52,5 @@ Justin ——
 
 - 约 165 词，不到 v6 的一半。骨架就是你说的三条，其余全部删掉。
 - 保留 GTA 6 和最后那句小声明——前者是你的口吻，后者让"我来审你"不变成居高临下。
-- 技术细节一条没提，全部靠 `01` / `07b` 自己说话；他愿意看再看。
+- 技术细节一条没提，全部靠 `01` / `07b` 自己说话；并把「如有用，尽管拿去」写成「you offered first」，点名回应他信里那句 "it's all yours"。
 - 如果想再短，把第一段的"running around a bit right now"删掉也行。
