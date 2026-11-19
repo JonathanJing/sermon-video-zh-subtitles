@@ -18,9 +18,9 @@ English, page for page. That is the thing I expected to break, and it didn't.
 
 **The package (13 files, ~60 KB).** Start with `01` — four pages: how we actually produced our edition, the seven
 standards we ended up holding ourselves to, and ten things from our build you can take. `02` is the full playbook,
-`03`–`05` are the typography template, the font notes and the build assertions. `07` is a per-page CSV you can sort.
+`03`–`05` are the typography template, the font notes and the build assertions. `07b` is the 31 chapter pages only, sorted worst-first; `07` is all 180 pages.
 
-If you only look at one thing, make it `07`. It lists, for all 180 pages, where the English column ends, where each
+If you only look at one thing, make it `07b`. It lists, for all 180 pages, where the English column ends, where each
 Chinese column ends, the type size used, and the gap. Filter to the 31 chapter pages and sort by gap — your worst pages
 come to the top. Mean gap is 164 pt; p133 and p53 are just over 320 pt, nearly half a column.
 
