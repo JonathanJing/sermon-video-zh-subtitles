@@ -29,6 +29,11 @@ WEEKS = [
     dict(week=12,title='耶稣必更新万有',scripture='启示录 21:9–22:21',first=155,last=161,scripture_page=156,start='21:9',end='22:21',appendix=[176]),
 ]
 TITLE_OVERRIDES = {10: '耶稣胜过这世界'}
+# The printed Revelation guide closes at 22:21; the sermon page and the official series page
+# say 21:9-21. The user decided on 2026-11-28 that the page is authoritative and the guide goes
+# out anyway. The published entry keeps the override with its reason so the mismatch stays visible.
+SCRIPTURE_OVERRIDES = {12: {'staged': '启示录 21:9–22:21', 'published': '启示录 21:9–21',
+                            'reason': '用户 2026-11-28 决定以页面元数据为准（页面/官方系列页为 21:9–21，手册原范围含 22:21）'}}
 PAGE = re.compile(r'^## PAGE (\d+)（印刷页 (\d+)，id [^\n]+）\s*$', re.MULTILINE)
 TABLE_SEP = re.compile(r'^:?-{3,}:?$')
 HEX = re.compile(r'^[a-f0-9]{64}$')
@@ -446,6 +451,12 @@ def verified_bindings(staging,snapshot,bindings,expected_staging,cuv,*,bundle_ev
         if expected_staging.get(week)!=raw: raise ValueError('staged content differs from verified sources')
         guide=json.loads(raw)
         if guide.get('sermonPageId') is not None or guide.get('week')!=week or guide.get('locale')!='zh-Hans': raise ValueError('staged identity mismatch')
+        override=SCRIPTURE_OVERRIDES.get(week)
+        if override:
+            if _norm(guide['scripture'])!=_norm(override['staged']): raise ValueError('scripture override no longer matches staging')
+            guide={**guide,'scripture':override['published']}
+        override_record=({'from':override['staged'],'to':override['published'],'reason':override['reason'],
+                          'decidedAt':'2026-11-28'} if override else None)
         if rich_revision is not None:
             from tongxing_production.delivery import weekly_guide_rich as rich
             guide=rich.apply_revision(guide,rich_revision)
@@ -493,7 +504,10 @@ def verified_bindings(staging,snapshot,bindings,expected_staging,cuv,*,bundle_ev
         if week not in TITLE_OVERRIDES and len(title_parts)==2 and scripture_set(title_parts[1],cuv)!=guide_verses: raise ValueError('title scripture mismatch')
         if guide_verses!=scripture_set(content.get('scripture',''),cuv): raise ValueError('scripture mismatch')
         item={'pageID':page_id,'week':week,'operation':operation,'editionId':edition,'sourceIdentitySha256':identity,
-              'releasePackageJsonSha256':release_sha,'guide':{'id':page_id, **{k:guide[k] for k in ('week','title','scripture','sections')}}}
+              'releasePackageJsonSha256':release_sha,'guide':{'id':page_id, **{k:guide[k] for k in ('week','title','scripture','sections')},
+                                                                  **({'scriptureOverride':override_record} if override_record else {})}}
+        if override_record:
+            item['scriptureOverride']=override_record
         if rich_revision is not None:
             item['richRevisionSHA256']=rich_revision['correctionsSHA256']
             item['guide']['richRevisionSHA256']=rich_revision['correctionsSHA256']
