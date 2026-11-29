@@ -70,6 +70,30 @@ def rows(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def pinned_sentences(run: Path) -> dict[str, str]:
+    """Sentence id -> pinned verse text for every applied replacement in a run (scripture-<locale>.json).
+
+    Later rewrites must leave these sentences alone: colloquial and condensing rewrites, the lag
+    trim and the track-review repair all skip or refuse them, so the dub keeps the edition's words."""
+    pinned: dict[str, str] = {}
+    for path in sorted(Path(run).glob("scripture-*.json")):
+        try:
+            application = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if application.get("schemaVersion") != SCHEMA:
+            continue
+        for span in application.get("spans") or []:
+            if span.get("status") == "applied":
+                pinned.update({unit["sentenceId"]: unit["text"] for unit in span["units"]})
+    return pinned
+
+
+def spoken_forms_for(run: Path) -> dict[str, str]:
+    """The reading forms the pinned verses need (CUV's bracketed supplied words, read without brackets)."""
+    return {match.group(0): match.group(1) for text in pinned_sentences(run).values() for match in BRACKETED.finditer(text)}
+
+
 def check_review(review: dict | None, alignment: dict) -> dict[str, dict]:
     """The reviewer's span decisions by spanId, after checking the receipt is bound to this scripture.json."""
     if review is None:

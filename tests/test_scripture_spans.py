@@ -13,6 +13,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "experiments" / "sentence-first-agent"))
+import l1_anchor  # noqa: E402
 import l1_scripture  # noqa: E402
 import l2_scripture  # noqa: E402
 from scripts import cuv_scripture  # noqa: E402
@@ -44,9 +45,10 @@ def manifest(sentences=READING):
             words.append({"text": token, "start": round(t, 2), "end": round(t + 0.3, 2)})
             t += 0.4
         units.append({"sourceUnitId": f"u{index + 1:04d}", "english": sentence, "start": words[0]["start"],
-                      "end": words[-1]["end"], "words": words})
+                      "end": words[-1]["end"], "boundary": {"pauseAfterSeconds": 0.5, "clauseComplete": True}, "words": words})
         t += 0.5
-    return {"schemaVersion": "sermon-sentence-anchor-manifest-v2", "input": {"mediaSha256": "ab" * 32}, "sourceUnits": units}
+    return {"schemaVersion": "sermon-sentence-anchor-manifest-v2", "input": {"mediaSha256": "ab" * 32},
+            "counts": {"sourceUnits": len(units), "sourceWords": sum(len(u["words"]) for u in units)}, "sourceUnits": units}
 
 
 def merged(sentences, first, second):
@@ -111,6 +113,32 @@ def test_an_unparsed_passage_is_refused_with_a_code(tmp_path, capsys):
     path.write_text(json.dumps(manifest()), encoding="utf-8")
     assert l1_scripture.main(["--manifest", str(path), "--passage", "Hezekiah 4", "--out", str(tmp_path / "s.json")]) == 2
     assert json.loads(capsys.readouterr().out)["code"] == "passage_unparsed"
+
+
+def test_the_recut_gives_each_verse_its_own_unit_and_keeps_every_word():
+    # 21:9 runs over two sentences, and 21:10 and 21:11 are read in one breath.
+    sentences = merged(READING, 5, 6)
+    candidate = manifest(sentences)
+    reading = l1_scripture.detect(candidate)["spans"][0]
+    assert reading["decision"]["reasons"] == ["verse_across_units", "verse_boundary_inside_unit"]
+    cut = reading["recut"]
+    assert cut["needed"] and cut["mergeWithPrevious"] == ["u0004"]
+    assert [item["sourceUnitId"] for item in cut["splitBefore"]] == ["u0005"]
+    revised, record = l1_anchor.revise_manifest(candidate, {k: cut[k] for k in ("splitBefore", "mergeWithPrevious")})
+    assert record["splits"][0]["pieces"] == ["u0005", "u0005.2"]
+    words = lambda m: [(w["text"], w["start"], w["end"]) for u in m["sourceUnits"] for w in u["words"]]
+    assert words(revised) == words(candidate), "the re-cut only regroups words"
+    assert len(revised["sourceUnits"]) == len(candidate["sourceUnits"])     # one merge, one split
+    again = l1_scripture.detect(revised)["spans"][0]
+    assert again["canonicalRef"] == "REV 21:9-11" and again["decision"]["status"] == "proposed"
+    assert [v["sourceUnitIds"] for v in again["verses"]] == [["u0003"], ["u0004"], ["u0005"]] and not again["recut"]["needed"]
+
+
+def test_a_unit_whose_text_does_not_match_its_words_is_not_cut():
+    candidate = manifest(merged(READING, 5, 6))
+    candidate["sourceUnits"][4]["english"] += " (sic)"
+    with pytest.raises(SystemExit, match="one token per word"):
+        l1_anchor.revise_manifest(candidate, {"splitBefore": [{"sourceUnitId": "u0005", "word": 3}]})
 
 
 # ---------------------------------------------------------------- Layer 2

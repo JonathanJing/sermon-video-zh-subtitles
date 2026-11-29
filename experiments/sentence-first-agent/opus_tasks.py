@@ -53,6 +53,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 EXP = Path(__file__).resolve().parent
+if str(EXP) not in sys.path:
+    sys.path.insert(0, str(EXP))
+import l2_scripture  # noqa: E402  (pinned scripture verses are left alone by every rewrite)
+
 TERMINOLOGY = ROOT / "docs" / "series-terminology.zh.md"
 ESTABLISHED = EXP / "established-terms.json"            # renderings already used on published pages
 MODEL = "opus"
@@ -460,10 +464,11 @@ def select_rows(run: Path, how: str, *, margin: float = 0.3, limit: int = 160) -
                   for row in schedule}
     order = [row["id"] for row in sentences]
     english = {row["id"]: row["english"] for row in sentences}
+    pinned = l2_scripture.pinned_sentences(run)            # pinned scripture verses are never reworded
     picked = []
     for index, unit in enumerate(order):
         slot, dub, lag = timing.get(unit, (0.0, 0.0, 0.0))
-        if slot <= 0 or (dub - slot <= margin and lag <= 1.0):
+        if unit in pinned or slot <= 0 or (dub - slot <= margin and lag <= 1.0):
             continue
         picked.append({"id": unit, "english": english[unit], "target": targets[unit], "sourceSeconds": round(slot, 2),
                        "dubSeconds": round(dub, 2), "before": targets.get(order[index - 1]) if index else None,
@@ -591,6 +596,7 @@ def cmd_repair(args) -> int:
                      "after": targets.get(order[index + 1]) if index + 1 < len(order) else None,
                      "tags": [ISSUE_TAGS.get(name, name) for name in mark.get("tags") or []], "note": str(mark.get("note") or "").strip()})
     by_id = {row["id"]: row for row in rows}
+    pinned = l2_scripture.pinned_sentences(args.run)
     report_path = folder / f"repair-{tag}-report.json"
     accepted, attempts, pending = {}, [], rows
     for attempt in (1, 2):                                  # one more call for the rows that failed the check, then stop
@@ -609,6 +615,8 @@ def cmd_repair(args) -> int:
             if before is None or row["id"] in accepted:
                 continue
             why = check_repair(before, row)
+            if not why and row.get("action") == "retranslate" and row["id"] in pinned:
+                why = "pinned scripture verse: change the English review's decision instead"
             if why:
                 refused[row["id"]] = why
             else:

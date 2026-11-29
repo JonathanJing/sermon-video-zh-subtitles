@@ -158,8 +158,78 @@
     "before": null,
     "secondPass": null,
     "audio": "slices/u0010.wav"
+   },
+   {
+    "id": "u0011",
+    "start": 53.7,
+    "end": 56.9,
+    "seconds": 3.2,
+    "english": "Let me read it to you once more.",
+    "flags": [],
+    "before": null,
+    "secondPass": null,
+    "audio": "slices/u0011.wav"
+   },
+   {
+    "id": "u0012",
+    "start": 57.5,
+    "end": 66.3,
+    "seconds": 8.8,
+    "english": "Then one of the seven angels who held the seven bowls full of the seven last plagues came and spoke to me.",
+    "flags": [
+     "scripture"
+    ],
+    "before": null,
+    "secondPass": null,
+    "audio": "slices/u0012.wav",
+    "scripture": "s01"
+   },
+   {
+    "id": "u0013",
+    "start": 66.9,
+    "end": 71.7,
+    "seconds": 4.8,
+    "english": "Come, I will show you the bride, the wife of the Lamb.",
+    "flags": [
+     "scripture"
+    ],
+    "before": null,
+    "secondPass": null,
+    "audio": "slices/u0013.wav",
+    "scripture": "s01"
    }
-  ]
+  ],
+  "scripture": {
+   "scriptureJsonSha256": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+   "spans": [
+    {
+     "spanId": "s01",
+     "canonicalRef": "REV 21:9",
+     "displayRef": "启示录 21:9",
+     "kind": "direct_quote",
+     "status": "pending",
+     "reasons": [
+      "一节跨了几句"
+     ],
+     "recutNeeded": true,
+     "sourceUnitIds": [
+      "u0012",
+      "u0013"
+     ],
+     "verses": [
+      {
+       "verse": 9,
+       "sourceUnitIds": [
+        "u0012",
+        "u0013"
+       ],
+       "wholeVerse": true
+      }
+     ],
+     "carried": null
+    }
+   ]
+  }
  },
  "lastDecision": null
 }

@@ -1,6 +1,6 @@
 # Layer 1 经文识别与按节对齐：英文保留转写，各译文用各自的标准经文
 
-状态：**设计稿（2026-11-29），第一步已实现。** 本页把用户 2026-11-29 的口径写成可实现的契约与流水线。已实现并有离线测试的是识别与按节对齐（`experiments/sentence-first-agent/l1_scripture.py`）和中文 CUV 逐节替换（`l2_scripture.py`），见[实现状态](#十一实现状态)；还没有接入周六自动流程和英文表页面，没有固定新版本，没有改变任何已发布内容。现有引文裁定路径（[经文审核路径](../scripture-adjudication-path.zh.md)）仍然只覆盖 Layer 2、只接受 CUV，本设计不修改它，而是把「识别与对齐」提前到 Layer 1。
+状态：**设计稿（2026-11-29），已实现并接入周六流程（离线测试），真实周次未跑。** 本页把用户 2026-11-29 的口径写成可实现的契约与流水线。已实现并有离线测试的是识别与按节对齐（`experiments/sentence-first-agent/l1_scripture.py`）和中文 CUV 逐节替换（`l2_scripture.py`），见[实现状态](#十一实现状态)；没有固定新版本，没有改变任何已发布内容。现有引文裁定路径（[经文审核路径](../scripture-adjudication-path.zh.md)）仍然只覆盖 Layer 2、只接受 CUV，本设计不修改它，而是把「识别与对齐」提前到 Layer 1。
 
 ## 一、口径（用户决定）
 
@@ -88,6 +88,14 @@
 - `pending` 的 span 在页面上排在最前；批准英文表时若仍有 `pending`，页面明确列出并要求逐条处理（或明确选择「按原话处理」）。
 - 机器识别与对齐是**机器证据**（`humanApproval=false`），人工确认后才进入下游替换；没有人工确认时按原话翻译，并在运行报告里记原因。
 
+### 3.4 按节重切（用户 2026-11-29 决定：放在英文表）
+
+- `l1_scripture.py` 给每个 span 一份 `recut`：在节的起点切开单元（`splitBefore`，切出的后段叫 `<单元>.2`），一节跨几句就把后面几句并入前一句（`mergeWithPrevious`）。只重组词，英文字和词时间都不变。
+- `l1_anchor.py revise` 支持 `splitBefore`；单元文字与词数对不上（人工改过字）时拒绝切分，不猜。
+- 英文表页每段读经一块：书卷章节、每节对应哪些句子、要看的原因，以及「确认是读经」「按原话处理」两个按钮。`pending` 的段没有结论时不能批准。
+- 批准时，只要有已确认、且需要重切的直接读经（或审核人同时并句/删句，单元会重新编号），驱动就把重切和审核人的修改一起应用、重跑 `l1.scripture`，并按经文出处（不是段号）带上一轮的结论（`layer1/scripture-carry.json`），再开一版英文表请人批准。这一次不开始翻译。
+- 不需要重切时，驱动写 `layer1/scripture.json` 和收据 `layer1/scripture-review.json`（`sermon-scripture-span-review-v1`，绑定 `scripture.json` 哈希；没选的段记为 `as_spoken`），然后照常生成英文来源包。英文审核的 bindings 也包含 `scriptureJsonSha256`，标记变了就按过期处理。
+
 ### 3.3 `sermon-scripture-locale-application-v1`（Layer 2 产物，按语言）
 
 对每个 locale 在翻译之后、口播稿之前生成：
@@ -107,7 +115,8 @@
 
 - 只对 `decision.status = confirmed` 且 `kind = direct_quote` 的 span 替换；`partial_quote`/`paraphrase`/`reference_only` 不替换。
 - 替换文本必须与固定版本**逐字相等**（沿用现有裁定器的精确匹配校验）；找不到或不等就拒绝该 span（`skipped_*`），不改写、不拼凑。
-- **按节断句**：每节必须正好落在一句里、每句只含整节（一句可含连续几节）；否则该 span 拒绝（`skipped_verse_across_units`），不在 Layer 2 拼接或拆分。ASR 把一节拆成两句（21:9 → u0086/u0087）时，按节重切放在哪一层是待定问题（§七第 4 条）；推荐在英文表确认读经时一并按节重切（英文字不变，只合并/拆分单元），这样下游仍是一句一单元。
+- **按节断句**：每节必须正好落在一句里、每句只含整节（一句可含连续几节）；否则该 span 拒绝（`skipped_verse_across_units`），不在 Layer 2 拼接或拆分。ASR 把一节拆成两句（21:9 → u0086/u0087）时，在英文表确认读经后按节重切（用户 2026-11-29 决定，见 §3.4），下游仍是一句一单元。
+- **之后的改写不碰经文**：同步口语化、精简（`opus_tasks.py rewrite`）、落后回环（`lag_loop.py`）都跳过已替换的句子；整轨返修（`opus_tasks.py repair`）要求改写已替换的句子时拒绝，要改只能回英文表改结论。周六流程重建 `spokenForms` 时保留经文补字括号的读法。
 - **写入方式**：`l2_scripture.py --review-out` 把替换文本写成 `review.json` 的 `revisions`（备注 `scripture: cmn-cu89s REV 21:10`，原有修订记为 `replaces: …`），由 `build_speech.py` 同时写进 `translations.jsonl` 和 `speech.jsonl`，所以字幕、正文、口播同源。CUV 的补字括号（`[圣]灵`）字幕保留，口播用 `spokenForms` 读作「圣灵」。
 - 没有固定版本（当前 ko/es）：`status = skipped_no_edition`，正常翻译并在语言审核页标注「本语言未启用标准经文替换」。
 - 收据绑定：`scripture.json` 哈希、span 决定哈希、edition 哈希、替换后文本哈希；任一变化使该语言的下游审核作废（Layer 2/3 失效规则不变）。
@@ -116,7 +125,7 @@
 
 ```
 L1：… l1.whisperx（词级时间）→ l1.anchor（拆句）→ 【新增 l1.scripture（识别 + 按节对齐）】→ l1.rows → 英文表审核
-L2：翻译 → 【新增 l2.scripture（按语言替换整节、按节断句）】→ 口播稿/预检 → 独立审核 → 口播稿
+L2：翻译 → 独立审计 → 【新增 l2.scripture（按语言替换整节）】→ 口播稿/预检
 L3：配音/合轨/对齐/整轨听审（替换后的批次重配）
 ```
 
@@ -144,7 +153,7 @@ L3：配音/合轨/对齐/整轨听审（替换后的批次重配）
 1. ~~英文边界参考固定 WEB 正文~~：仓库已有，直接沿用（见 §2.3）。
 2. **韩语/西语**固定哪个版本（需公有领域或明确授权）：韩语（개역한글/其他公有领域译本）、西语（Reina-Valera 1909 等）。
 3. 本周是否补做（与 Pew 修正合并），还是从下一周开始生效。
-4. 一节被 ASR 拆成两句时，按节重切放在哪一层：英文表确认时在 Layer 1 重切（推荐），或 Layer 2 合并单元，或跨句的节先不替换。
+4. ~~一节被 ASR 拆成两句时按节重切放在哪一层~~：用户 2026-11-29 选了英文表确认时在 Layer 1 重切（§3.4）。
 5. 现有引文裁定路径的政策表把韩语/西语写成 NKRV-1998、RVR60-1960，这两个都是有版权的版本、也没有出版方核验；选版本时一并决定是否改成公有领域版本（如 개역한글、Reina-Valera 1909）。
 
 ## 八、验收标准
@@ -176,10 +185,13 @@ L3：配音/合轨/对齐/整轨听审（替换后的批次重配）
 
 | 部分 | 状态 | 位置 |
 |---|---|---|
-| 识别 + 按节对齐，`sermon-scripture-alignment-v1` | 已实现，离线测试 | `experiments/sentence-first-agent/l1_scripture.py`，`schemas/sermon-scripture-alignment-v1.schema.json` |
-| 英文审核收据 `sermon-scripture-span-review-v1` | 契约已定，Layer 2 校验绑定与 `humanApproval`；页面还不产出 | `schemas/sermon-scripture-span-review-v1.schema.json` |
-| 中文 CUV 逐节替换，`sermon-scripture-locale-application-v1` | 已实现，离线测试；ko/es 一律 `skipped_no_edition` | `experiments/sentence-first-agent/l2_scripture.py`，`schemas/sermon-scripture-locale-application-v1.schema.json` |
-| 周六流程接入（`l1.scripture`、`l2.scripture` 阶段）、英文表页「直接读经」标记与确认、按节重切 | 未做，等 §七第 4 条 | `tools/ops/weekly_auto.py`、`l1_review_rows.py`、`apps/review-web/english.html` |
-| 真实周次验收（A1–A5） | 未做；本机命令见 PR | — |
+| 识别 + 按节对齐 + 重切方案，`sermon-scripture-alignment-v1` | 已实现，离线测试 | `experiments/sentence-first-agent/l1_scripture.py`，`schemas/sermon-scripture-alignment-v1.schema.json` |
+| 按节重切 | 已实现（`splitBefore`） | `experiments/sentence-first-agent/l1_anchor.py revise` |
+| 英文表「直接读经」标记与确认 | 已实现（行数据 + 页面 + 演示数据） | `l1_review_rows.py --scripture`，`apps/review-web/english.mjs` |
+| 审核收据 `sermon-scripture-span-review-v1` | 周六流程在批准时写 | `tools/ops/weekly_auto.py`（`scripture_recut`），`schemas/sermon-scripture-span-review-v1.schema.json` |
+| 中文 CUV 逐节替换，`sermon-scripture-locale-application-v1` | 已实现，周六流程 `l2.scripture`；ko/es 一律 `skipped_no_edition` | `experiments/sentence-first-agent/l2_scripture.py` |
+| 改写、精简、落后回环、返修不碰已替换的句子 | 已实现 | `opus_tasks.py`、`lag_loop.py` |
+| 开工时声明经文段（`--passage`） | 驱动读 `record.episode.passages`，开工页面还没有这一项 | `tools/ops/weekly_auto.py` |
+| 真实周次验收（A1–A5）、手机上的英文表页面 | 未做 | — |
 
-测试：`tests/test_scripture_spans.py`（跨译本识别、节边界与共有词、片段与评论不误判、重跑字节一致、拒绝码、ko/es 不替换、`review.json` 写入）。
+测试：`tests/test_scripture_spans.py`（跨译本识别、节边界与共有词、片段与评论不误判、重跑字节一致、重切只重组词、拒绝码、ko/es 不替换、`review.json` 写入），`tests/test_weekly_auto_scripture.py`（标记 → 确认 → 重切再批准 → 收据 → 中文轨用 CUV，韩/西不变；待定段不能批准；按原话；没有读经的周次不变）。关掉识别：`config/weekly-sermon-auto.json` 加 `"scripture": {"detect": false}`。

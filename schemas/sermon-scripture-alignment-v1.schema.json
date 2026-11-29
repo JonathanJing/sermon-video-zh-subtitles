@@ -133,7 +133,9 @@
         "verseCoverage",
         "lengthRatio",
         "wholeVerse",
-        "negationMismatch"
+        "negationMismatch",
+        "startWord",
+        "endWord"
       ],
       "properties": {
         "verse": {
@@ -179,6 +181,14 @@
         },
         "negationMismatch": {
           "type": "boolean"
+        },
+        "startWord": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "endWord": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -197,7 +207,8 @@
         "verses",
         "skippedVerses",
         "evidence",
-        "decision"
+        "decision",
+        "recut"
       ],
       "properties": {
         "spanId": {
@@ -315,6 +326,47 @@
                   "verse_boundary_inside_unit",
                   "negation_mismatch"
                 ]
+              }
+            }
+          }
+        },
+        "recut": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "needed",
+            "splitBefore",
+            "mergeWithPrevious"
+          ],
+          "properties": {
+            "needed": {
+              "type": "boolean"
+            },
+            "splitBefore": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sourceUnitId",
+                  "word"
+                ],
+                "properties": {
+                  "sourceUnitId": {
+                    "type": "string"
+                  },
+                  "word": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            },
+            "mergeWithPrevious": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
               }
             }
           }

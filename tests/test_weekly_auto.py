@@ -153,7 +153,7 @@ def test_a_new_file_runs_by_itself_up_to_the_two_review_steps(driver, tmp_path):
     record = start(driver)
     assert record["production"] == "20261121-sermon" and record["state"] == "running"
     assert {name: s["state"] for name, s in record["stages"].items()} == {
-        **{name: "done" for name in weekly_auto.STAGES[:10]}, "wait.review": "waiting"}
+        **{name: "done" for name in weekly_auto.STAGES[:weekly_auto.STAGES.index("wait.review")]}, "wait.review": "waiting"}
     run = tmp_path / "artifacts" / "sentence-first-agent" / "20261121-sermon-source"
     identity = json.loads((run / "source" / "source.json").read_text())
     assert identity["sizeBytes"] == len(MEDIA) and identity["sha256"] == weekly_auto.sha256_file(run / "source" / "episode.mp4")

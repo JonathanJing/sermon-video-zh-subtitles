@@ -233,7 +233,8 @@ def align_span(units: list[dict], chapter: Chapter, verse_lo: int, verse_hi: int
     for unit in units:
         for position, word in enumerate(unit["words"]):
             words.append({"text": word["text"], "start": word["start"], "end": word["end"],
-                          "unit": unit["sourceUnitId"], "unitStart": position == 0, "token": _token(word["text"])})
+                          "unit": unit["sourceUnitId"], "position": position, "unitStart": position == 0,
+                          "token": _token(word["text"])})
     if not words:
         return None
     verses = [v for v in chapter.verses if verse_lo <= v <= verse_hi]
@@ -267,7 +268,8 @@ def align_span(units: list[dict], chapter: Chapter, verse_lo: int, verse_hi: int
             if word["unit"] not in unit_ids:
                 unit_ids.append(word["unit"])
         rows.append({"verse": verses[k], "startSeconds": words[begin]["start"], "endSeconds": words[finish]["end"],
-                     "sourceUnitIds": unit_ids, "startsInsideUnit": not words[begin]["unitStart"],
+                     "sourceUnitIds": unit_ids, "startWord": words[begin]["position"], "endWord": words[finish]["position"],
+                     "startsInsideUnit": not words[begin]["unitStart"],
                      "endsInsideUnit": finish + 1 < len(words) and not words[finish + 1]["unitStart"],
                      "spokenEnglish": spoken, "verseCoverage": measure["verseCoverage"],
                      "lengthRatio": measure["lengthRatio"], "wholeVerse": measure["wholeVerse"],
@@ -283,6 +285,24 @@ def align_span(units: list[dict], chapter: Chapter, verse_lo: int, verse_hi: int
     return {"verses": rows, "skippedVerses": skipped,
             "matched": sum(len(matched[k]) for k in heard),
             "contentWords": sum(1 for word in words if word["token"])}
+
+
+def recut(rows: list[dict]) -> dict:
+    """The English-table edits that give every verse of the span its own unit (l1_anchor.py revise).
+
+    The reviewer chose (2026-11-29) to re-cut the English table at verse boundaries once a reading
+    is confirmed, so the downstream sentence-first route keeps one unit per sentence. Words are
+    only regrouped, never changed. A piece made by a cut is named `<unit>.2`, `<unit>.3`, ...; a
+    verse that runs over several units merges their first pieces into the piece before them."""
+    cuts: dict[str, set[int]] = {}
+    for position, row in enumerate(rows):
+        if row["startsInsideUnit"]:
+            cuts.setdefault(row["sourceUnitIds"][0], set()).add(row["startWord"])
+        if position == len(rows) - 1 and row["endsInsideUnit"]:
+            cuts.setdefault(row["sourceUnitIds"][-1], set()).add(row["endWord"] + 1)
+    merges = [unit_id for row in rows for unit_id in row["sourceUnitIds"][1:]]
+    split = [{"sourceUnitId": unit_id, "word": word} for unit_id in cuts for word in sorted(cuts[unit_id])]
+    return {"needed": bool(split or merges), "splitBefore": split, "mergeWithPrevious": merges}
 
 
 def detect(manifest: dict, *, passages: list[str] = (), edition: coverage_lib.CoverageEdition | None = None) -> dict:
@@ -344,6 +364,7 @@ def detect(manifest: dict, *, passages: list[str] = (), edition: coverage_lib.Co
             "sourceUnitIds": unit_ids,
             "startSeconds": rows[0]["startSeconds"], "endSeconds": rows[-1]["endSeconds"],
             "verses": rows, "skippedVerses": aligned["skippedVerses"],
+            "recut": recut(rows),
             "evidence": {"method": "content_word_alignment", "matched": aligned["matched"],
                          "contentWords": aligned["contentWords"],
                          "unitPrecision": [windows[i]["precision"] for i in run],

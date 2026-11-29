@@ -12,7 +12,8 @@ never spliced into the word stream; `build` aligns it per unit and records where
 disagree, so the reviewer sees both readings.
 
 `revise` works on the candidate the reviewer saw, with that candidate's unit ids: replace a
-unit's English, merge a unit into the previous one, or drop a unit. Units are renumbered after
+unit's English, cut a unit before a word (splitBefore, used to give each scripture verse its own
+unit), merge a unit into the previous one, or drop a unit. Units are renumbered after
 it, so the receipt must bind the revised manifest, not the candidate.
 
 This is the 2026-11-21 week-11 script with the episode-specific values turned into arguments.
@@ -314,6 +315,44 @@ def build(args) -> dict:
     return summary
 
 
+def split_units(units: list[dict], splits: list[dict]) -> list[dict]:
+    """Cut units before the named word, in place: the first piece keeps the id, the next ones are `<id>.2`, `<id>.3`.
+
+    Used to give each scripture verse its own unit (docs/design/l1-scripture-alignment.zh.md). The
+    English words are not changed: a unit is cut only when its text has one token per timed word,
+    so both pieces keep exactly the words they are heard with. Later edits (mergeWithPrevious,
+    drop) may name a piece by its `<id>.N` id."""
+    wanted: dict[str, list[int]] = {}
+    for item in splits:
+        unit_id, word = item.get("sourceUnitId"), item.get("word")
+        if not isinstance(word, int) or isinstance(word, bool):
+            raise SystemExit(f"edits: bad split {item}")
+        wanted.setdefault(unit_id, []).append(word)
+    index = {unit["sourceUnitId"]: position for position, unit in enumerate(units)}
+    record = []
+    for unit_id in sorted(wanted, key=lambda uid: index.get(uid, -1)):
+        if unit_id not in index:
+            raise SystemExit(f"edits: cannot split unknown unit {unit_id}")
+        position = index[unit_id]
+        unit = units[position]
+        tokens, words = unit["english"].split(), unit["words"]
+        cuts = sorted(set(wanted[unit_id]))
+        if len(tokens) != len(words):
+            raise SystemExit(f"edits: {unit_id} text does not have one token per word; cannot split it")
+        if cuts[0] < 1 or cuts[-1] > len(words) - 1:
+            raise SystemExit(f"edits: split of {unit_id} must leave words on both sides")
+        pieces = []
+        for number, (lo, hi) in enumerate(zip([0, *cuts], [*cuts, len(words)]), start=1):
+            text = " ".join(tokens[lo:hi])
+            pieces.append({**json.loads(json.dumps(unit)), "sourceUnitId": unit_id if number == 1 else f"{unit_id}.{number}",
+                           "english": text, "words": words[lo:hi], "start": words[lo]["start"], "end": words[hi - 1]["end"],
+                           "boundary": {"pauseAfterSeconds": 0.0, "clauseComplete": text.rstrip(CLOSERS).endswith(END)}})
+        units[position:position + 1] = pieces
+        index = {u["sourceUnitId"]: i for i, u in enumerate(units)}
+        record.append({"sourceUnitId": unit_id, "beforeWords": cuts, "pieces": [p["sourceUnitId"] for p in pieces]})
+    return record
+
+
 def revise_manifest(manifest: dict, edits: dict) -> tuple[dict, dict]:
     """Apply the reviewer's edits to the candidate they reviewed. Returns (revised manifest, record)."""
     units = json.loads(json.dumps(manifest["sourceUnits"]))
@@ -329,6 +368,9 @@ def revise_manifest(manifest: dict, edits: dict) -> tuple[dict, dict]:
             replaced.append({"sourceUnitId": unit_id, "before": unit["english"], "after": text})
             unit["english"] = text
             unit["boundary"]["clauseComplete"] = text.rstrip(CLOSERS).endswith(END)
+    split = split_units(units, edits.get("splitBefore") or [])
+    index = {unit["sourceUnitId"]: unit for unit in units}
+    order = [unit["sourceUnitId"] for unit in units]
     dropped = set(edits.get("drop") or [])
     groups: list[list[str]] = []
     for unit_id in sorted(set(edits.get("mergeWithPrevious") or []), key=order.index if order else None):
@@ -345,7 +387,7 @@ def revise_manifest(manifest: dict, edits: dict) -> tuple[dict, dict]:
     revised = {**manifest, "counts": {**manifest["counts"], "sourceUnits": len(units)}, "sourceUnits": units}
     record = {"candidateAnchorManifestJsonSha256": json_sha(manifest),
               "revisedAnchorManifestJsonSha256": json_sha(revised),
-              "replaced": replaced, "merges": merged, "dropped": sorted(dropped)}
+              "replaced": replaced, "splits": split, "merges": merged, "dropped": sorted(dropped)}
     return revised, record
 
 
@@ -356,7 +398,7 @@ def revise(args) -> dict:
     summary = write_outputs(args.out, revised)
     (args.out / "english-edits-applied.json").write_text(
         json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    summary.update(replaced=len(record["replaced"]), merges=len(record["merges"]), dropped=len(record["dropped"]))
+    summary.update(replaced=len(record["replaced"]), splits=len(record["splits"]), merges=len(record["merges"]), dropped=len(record["dropped"]))
     if args.text_chunks and args.text_chunks.exists():
         check = second_pass(revised["sourceUnits"], json.loads(args.text_chunks.read_text(encoding="utf-8")))
         (args.out / "english-crosscheck.json").write_text(json.dumps(
@@ -386,7 +428,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="manifest input.source; use raw-whisperx.json for WhisperX timing")
     r = commands.add_parser("revise", help="apply the reviewer's edits to a candidate manifest")
     r.add_argument("--candidate", type=Path, required=True)
-    r.add_argument("--edits", type=Path, required=True, help="JSON: replace / mergeWithPrevious / drop")
+    r.add_argument("--edits", type=Path, required=True, help="JSON: replace / splitBefore / mergeWithPrevious / drop")
     r.add_argument("--out", type=Path, required=True)
     r.add_argument("--text-chunks", type=Path, help="gpt-4o-chunks.json: rewrite the per-unit cross-check for the revised units")
     return parser
