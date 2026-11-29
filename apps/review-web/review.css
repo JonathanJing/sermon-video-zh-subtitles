@@ -24,7 +24,7 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif;
-  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  padding-bottom: calc(118px + env(safe-area-inset-bottom));
 }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 19px; line-height: 1.3; }
@@ -69,14 +69,16 @@ details.bindings .kv { margin-top: 8px; }
 /* Buttons and inputs */
 button, .button {
   font: inherit; color: var(--ink); background: var(--surface-soft); border: 1px solid var(--control-line);
-  border-radius: 9px; padding: 9px 14px; min-height: 42px; cursor: pointer;
+  border-radius: 10px; padding: 9px 14px; min-height: 44px; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
+button:not(:disabled):active { transform: scale(.97); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 button.primary:not(:disabled):hover { background: var(--accent-hover); }
 button.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
 button.ghost { background: transparent; border-color: var(--line); min-height: 34px; padding: 5px 10px; font-size: 13px; }
-button.small { min-height: 32px; padding: 4px 9px; font-size: 13px; }
+button.small { min-height: 38px; padding: 5px 11px; font-size: 14px; }
 button[aria-pressed="true"] { background: var(--selected); color: var(--selected-ink); border-color: var(--accent); }
 input[type="text"], input[type="number"], textarea, select {
   font: inherit; color: var(--ink); background: var(--input); border: 1px solid var(--control-line);
@@ -86,9 +88,12 @@ textarea { min-height: 76px; resize: vertical; }
 label.field { display: grid; gap: 4px; font-size: 14px; }
 label.field > span { color: var(--muted); }
 
-/* Segmented choice and filter chips */
+/* Segmented choice and filter chips. Filter rows scroll sideways on a phone instead of stacking four lines high. */
 .seg, .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips button { min-height: 34px; padding: 4px 11px; font-size: 13px; border-radius: 999px; }
+.chips button { min-height: 38px; padding: 4px 13px; font-size: 14px; border-radius: 999px; white-space: nowrap; }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px; padding: 2px 14px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.chips.scroll::-webkit-scrollbar { display: none; }
+.chips.scroll button { flex: none; scroll-snap-align: start; }
 
 /* Flags */
 .flag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
@@ -115,6 +120,11 @@ label.field > span { color: var(--muted); }
 .row .secondary { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .row .before { color: var(--muted); font-size: 13px; text-decoration: line-through; }
 .row-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.row-tools .push { margin-left: auto; }
+button.link { min-height: 30px; padding: 2px 8px; font-size: 13px; background: transparent; border-color: var(--line); color: var(--accent); border-radius: 999px; }
+details.card:not([open]) { gap: 0; }
+button.issue-toggle[aria-pressed="true"] { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); font-weight: 600; }
+.row.issue .issue-box { display: grid; gap: 8px; padding: 8px; border-radius: 9px; background: var(--danger-bg); }
 .play { min-width: 42px; }
 
 /* Checks */
@@ -140,6 +150,13 @@ label.field > span { color: var(--muted); }
 .gate-item[data-state="pending"], .gate-item[data-state="skipped"] { opacity: .6; }
 .gate-item .gate-title { font-weight: 600; }
 .gate-item .gate-summary { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.gate-item[data-state="open"] .gate-title { font-size: 17px; }
+.gate-item[data-state="open"] .gate-state { color: var(--warning); font-weight: 600; }
+.gate-item[data-state="open"] .gate-go { grid-column: 1 / -1; justify-self: stretch; text-align: center; margin-top: 6px; padding: 11px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.gate-list.compact .gate-item { padding: 9px 12px; }
+.gate-list.compact .gate-summary { font-size: 12px; }
+.overall { display: grid; gap: 6px; }
+.overall .count { font-size: 14px; color: var(--muted); }
 .gate-state { font-size: 13px; white-space: nowrap; }
 
 /* Progress */
@@ -147,16 +164,42 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
 audio, video { width: 100%; }
 video { border-radius: 10px; background: #000; max-height: 46vh; }
 
-/* Sticky decision bar */
+/* Sticky decision bar: within thumb reach. Approve is the wide button on the right. */
 .actions {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line);
-  padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); display: grid; gap: 6px;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); display: grid; gap: 6px;
+  box-shadow: 0 -6px 18px #0000002a;
 }
-.actions .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 960px; width: 100%; margin: 0 auto; }
+.actions .buttons { display: grid; grid-template-columns: 1fr 1.7fr; gap: 10px; max-width: 960px; width: 100%; margin: 0 auto; }
+.actions .buttons button { min-height: 50px; font-size: 16px; }
 .actions .hint { font-size: 13px; color: var(--muted); text-align: center; min-height: 18px; }
+.actions .hint[data-blocked="true"] { color: var(--warning); }
+.actions[data-closed="true"] .buttons { display: none; }
+.actions .player { display: grid; gap: 4px; max-width: 960px; width: 100%; margin: 0 auto; }
+.actions .player audio { height: 40px; }
+.actions .player .player-line { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.actions .player .player-line progress { flex: 1; height: 6px; }
+body[data-kind="track"] { padding-bottom: calc(200px + env(safe-area-inset-bottom)); }
+
+/* What approving confirms: read, not ticked */
+.affirms { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.affirms li { display: grid; grid-template-columns: 22px 1fr; gap: 6px; padding: 6px 2px; font-size: 14px; }
+.affirms li::before { content: "✓"; color: var(--success); font-weight: 700; text-align: center; }
+.affirms small { display: block; color: var(--muted); font-size: 13px; }
+.default-note { font-size: 14px; padding: 10px 12px; border-radius: 9px; background: var(--success-bg); color: var(--success); }
+
+/* Long explanations fold away on a phone */
+details.explain > summary { cursor: pointer; color: var(--muted); font-size: 13px; list-style: none; }
+details.explain > summary::before { content: "ⓘ "; }
+details.explain[open] > summary { margin-bottom: 6px; }
 
 /* Confirm dialog */
 dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); padding: 18px; width: min(560px, calc(100vw - 32px)); }
+/* On a phone the confirm dialog is a bottom sheet, so "确认提交" lands where the thumb already is. */
+@media (max-width: 719px) {
+  dialog[open] { margin: auto 0 0; width: 100vw; max-width: 100vw; border-radius: 16px 16px 0 0; padding: 18px 16px calc(14px + env(safe-area-inset-bottom)); max-height: 85vh; overflow: auto; }
+  dialog .buttons button { min-height: 50px; }
+}
 dialog::backdrop { background: var(--backdrop); }
 dialog h2 { margin-bottom: 10px; }
 dialog ul { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 4px; }

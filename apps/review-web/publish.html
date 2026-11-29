@@ -50,24 +50,20 @@
     <div class="rows" id="deployments"></div>
   </section>
 
-  <section class="card" aria-labelledby="after-title">
-    <header><h2 id="after-title">发布之后自动做的事</h2></header>
+  <details class="card explain">
+    <summary id="after-title">发布之后自动做的事</summary>
     <ul class="status-list" id="after"></ul>
-  </section>
+  </details>
 
   <section class="card" aria-labelledby="decision-title">
     <header><h2 id="decision-title">结论</h2></header>
-    <fieldset class="checks" id="checks">
-      <legend>授权前逐项确认</legend>
-      <label class="check"><input type="checkbox" data-check="metadata">
-        <span>页面信息无误<small>三种语言的标题、系列、经文、讲员、日期和标注都对。</small></span></label>
-      <label class="check"><input type="checkbox" data-check="reviewed">
-        <span>发布的是我审过的版本<small>英文表、三条音轨和译文都是我给过结论的那一版。</small></span></label>
-      <label class="check"><input type="checkbox" data-check="deployments">
-        <span>授权这几次部署<small>只授权上面列出的部署，只属于这一个发布意图。</small></span></label>
-      <label class="check" id="other-pages-check"><input type="checkbox" data-check="otherPages">
-        <span>知道会改动其他页面<small>其中有部署会改到别的页面也在用的字段，内容见上面的说明。</small></span></label>
-    </fieldset>
+    <h3>点「授权发布」即表示你确认</h3>
+    <ul class="affirms" id="affirms">
+      <li data-affirm="metadata"><span>页面信息无误<small>三种语言的标题、系列、经文、讲员、日期和标注都对。</small></span></li>
+      <li data-affirm="reviewed"><span>发布的是我审过的版本<small>英文表、三条音轨和译文都是我给过结论的那一版。</small></span></li>
+      <li data-affirm="deployments"><span>授权这几次部署<small>只授权上面列出的部署，只属于这一个发布意图。</small></span></li>
+      <li data-affirm="otherPages" id="other-pages-check"><span>知道会改动其他页面<small>其中有部署会改到别的页面也在用的字段，内容见上面的说明。</small></span></li>
+    </ul>
     <label class="field"><span>备注（暂不发布时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">
       <summary>这次决定绑定的版本</summary>

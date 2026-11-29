@@ -3,8 +3,9 @@
 import { $, h, loadGate, showFatal, setupDecision, createDraft, fmtWhen, LOCALE_NAMES } from "./gate.mjs";
 
 let gate, data, decision, draft;
-const state = { items: {}, notes: {} };             // items: "<locale>:<key>" -> "ok" | "problem"
-const STATES = { ok: "正常", problem: "有问题" };
+// items: "<locale>:<key>" -> "problem". Only problems are marked; an unmarked item is recorded as
+// "default_ok" (normal by default), which the receipt keeps apart from an item marked by hand.
+const state = { items: {}, notes: {} };
 
 function render() {
   $("locales").replaceChildren(...data.locales.map(locale => h("article", { class: "row" },
@@ -13,13 +14,15 @@ function render() {
       locale.appUrl ? [" · ", h("a", { href: locale.appUrl, target: "_blank", rel: "noopener", text: "在 App 里打开" })] : null),
     data.items.map(item => {
       const key = `${locale.locale}:${item.key}`;
+      const problem = state.items[key] === "problem";
       return h("div", { class: "row-tools" },
-        h("span", {}, item.label, item.required ? h("span", { class: "flag", text: "必看" }) : null),
-        h("div", { class: "seg", role: "group", "aria-label": item.label }, Object.entries(STATES).map(([value, label]) =>
-          h("button", { type: "button", class: "small", "aria-pressed": String(state.items[key] === value), disabled: gate.state !== "open",
-            dataset: { item: key, value }, text: label }))));
+        h("span", {}, item.label, item.required ? h("span", { class: "flag", text: "重点看" }) : null),
+        h("button", { type: "button", class: "small issue-toggle push", "aria-pressed": String(problem), disabled: gate.state !== "open",
+          "aria-label": `${item.label}有问题`, dataset: { item: key, value: "problem" }, text: problem ? "✕ 有问题" : "有问题" }));
     }),
-    h("input", { type: "text", placeholder: "有问题时写下看到了什么", value: state.notes[locale.locale] || "", disabled: gate.state !== "open",
+    // The note box appears once something in this language is marked, so an all-normal check stays short.
+    !(data.items.some(item => state.items[`${locale.locale}:${item.key}`] === "problem") || (state.notes[locale.locale] || "").trim()) ? null
+      : h("input", { type: "text", placeholder: "写下看到了什么", value: state.notes[locale.locale] || "", disabled: gate.state !== "open",
       "aria-label": `${LOCALE_NAMES[locale.locale] || locale.locale}的问题说明`, dataset: { noteLocale: locale.locale } }))));
 }
 
@@ -30,21 +33,20 @@ function device() {
 
 function collect(verdict) {
   const problems = Object.entries(state.items).filter(([, value]) => value === "problem").map(([key]) => key);
-  const missing = data.locales.flatMap(locale => data.items.filter(item => item.required && state.items[`${locale.locale}:${item.key}`] !== "ok")
-    .map(item => `${LOCALE_NAMES[locale.locale] || locale.locale}的「${item.label}」`));
-  const total = data.locales.length * data.items.length, checked = Object.values(state.items).filter(Boolean).length;
+  const total = data.locales.length * data.items.length;
   let blocked = null;
   if (problems.length) blocked = `有 ${problems.length} 项标了有问题，请用「报告问题」提交`;
-  else if (missing.length) blocked = `必看的项目还没确认正常：${missing[0]}${missing.length > 1 ? ` 等 ${missing.length} 项` : ""}`;
   return {
     blocked, hasIssues: problems.length > 0,
+    ready: `没标问题的 ${total} 项按正常记录`,
     payload: { pageId: data.pageId, locales: Object.fromEntries(data.locales.map(locale => [locale.locale, {
-      items: Object.fromEntries(data.items.map(item => [item.key, state.items[`${locale.locale}:${item.key}`] || "not_checked"])),
-      note: (state.notes[locale.locale] || "").trim() }])), device: device() },
+      items: Object.fromEntries(data.items.map(item => [item.key, state.items[`${locale.locale}:${item.key}`] === "problem" ? "problem" : "default_ok"])),
+      note: (state.notes[locale.locale] || "").trim() }])), device: device(),
+      approval: { mode: "default_approve_unmarked", items: total, problemItems: problems.length } },
     summary: [
       verdict === "approved" ? "确认：在这台设备上看到的都正常" : "报告问题",
-      `检查了 ${checked} / ${total} 项，其中有问题 ${problems.length} 项，没检查 ${total - checked} 项`,
-      "没检查的项目会如实记为没检查",
+      `共 ${total} 项：标了有问题 ${problems.length} 项，其余 ${total - problems.length} 项按默认正常`,
+      "默认正常的项目在收据里记为 default_ok，和标了问题的分开",
       "这是设备上的确认，不代表现场使用的验收",
     ],
   };
@@ -77,7 +79,7 @@ async function main() {
   $("locales").addEventListener("click", event => {
     const button = event.target.closest("button[data-item]");
     if (!button) return;
-    state.items[button.dataset.item] = state.items[button.dataset.item] === button.dataset.value ? null : button.dataset.value;
+    if (state.items[button.dataset.item] === "problem") delete state.items[button.dataset.item]; else state.items[button.dataset.item] = "problem";
     render(); decision.refresh();
   });
   $("locales").addEventListener("input", event => {

@@ -24,7 +24,7 @@
 <main>
   <section class="card" aria-labelledby="about-title">
     <header><h2 id="about-title">大纲与默想</h2></header>
-    <p class="lead">每个正式页面都带本语言的大纲和默想。草稿由代理根据已批准的英文和定稿译文写成，只有你批准才会发布；不批准，页面就不带学习内容。每种语言单独给结论。</p>
+    <details class="explain"><summary>这一步是什么</summary><p class="lead">每个正式页面都带本语言的大纲和默想。草稿由代理根据已批准的英文和定稿译文写成，只有你批准才会发布；不批准，页面就不带学习内容。每种语言单独给结论。</p></details>
     <div class="tabs" id="tabs" role="tablist" aria-label="语言"></div>
     <dl class="kv" id="locale-facts"></dl>
   </section>
@@ -41,24 +41,21 @@
 
   <section class="card" aria-labelledby="verdict-title">
     <header><h2 id="verdict-title">这种语言的结论</h2></header>
+    <p class="default-note">只在有问题的那一节写意见。没写意见、也没标「整体要修改」的语言，在你点「批准」时按默认通过。</p>
     <div class="seg" id="locale-verdict" role="group" aria-label="这种语言的结论">
-      <button type="button" data-verdict="approved" aria-pressed="false">批准这种语言</button>
-      <button type="button" data-verdict="changes_requested" aria-pressed="false">这种语言要修改</button>
+      <button type="button" class="issue-toggle" data-verdict="changes_requested" aria-pressed="false">这种语言整体要修改</button>
     </div>
     <ul class="status-list" id="locale-status"></ul>
   </section>
 
   <section class="card" aria-labelledby="decision-title">
     <header><h2 id="decision-title">结论</h2></header>
-    <fieldset class="checks" id="checks">
-      <legend>批准前逐项确认</legend>
-      <label class="check"><input type="checkbox" data-check="faithful">
-        <span>内容都出自讲道<small>没有改经文，没有添加讲道里没有的论点；每一节都能在「依据」里找到出处。</small></span></label>
-      <label class="check"><input type="checkbox" data-check="scripture">
-        <span>经文出处正确<small>书卷、章节和引文都对。</small></span></label>
-      <label class="check"><input type="checkbox" data-check="terms">
-        <span>术语一致<small>系列名、人名和神学用词与术语表、当周译文一致。</small></span></label>
-    </fieldset>
+    <h3>点「批准」即表示你确认</h3>
+    <ul class="affirms" id="affirms">
+      <li data-affirm="faithful"><span>内容都出自讲道<small>没有改经文，没有添加讲道里没有的论点；每一节都能在「依据」里找到出处。</small></span></li>
+      <li data-affirm="scripture"><span>经文出处正确<small>书卷、章节和引文都对。</small></span></li>
+      <li data-affirm="terms"><span>术语一致<small>系列名、人名和神学用词与术语表、当周译文一致。</small></span></li>
+    </ul>
     <label class="field"><span>备注（有语言要修改时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">
       <summary>这次决定绑定的版本</summary>
@@ -73,7 +70,7 @@
   <p class="hint" id="hint" role="status"></p>
   <div class="buttons">
     <button type="button" class="danger" id="request-changes">有语言要修改</button>
-    <button type="button" class="primary" id="approve">批准全部语言</button>
+    <button type="button" class="primary" id="approve">批准</button>
   </div>
 </footer>
 
