@@ -28,7 +28,10 @@ function render(index) {
     h("dt", { text: "生产" }), h("dd", { class: "mono", text: index.production }),
     h("dt", { text: "当前阶段" }), h("dd", { text: worker.stage || "—" }),
     h("dt", { text: "进度" }), h("dd", { text: worker.detail || "—" }),
-    h("dt", { text: "状态" }), h("dd", { text: stale ? "超过 2 分钟没有报告，生产机可能离线或卡住" : (worker.state || "—") }));
+    h("dt", { text: "状态" }), h("dd", { text: stale ? "超过 2 分钟没有报告，生产机可能离线或卡住" : (worker.state || "—") }),
+    ...(index.sync ? [h("dt", { text: "云端同步" }), h("dd", { text: index.sync.lastSyncAt
+      ? `${ago(index.sync.lastSyncAt)}${Date.now() - new Date(index.sync.lastSyncAt).getTime() > 180000 ? "（生产机超过 3 分钟没有同步，提交的决定会排队等它上线）" : ""}`
+      : "还没有同步过" })] : []));
 
   $("waiting").textContent = `共 ${index.gates.length} 步`;
   $("gates").replaceChildren(...index.gates.map(gate => {
