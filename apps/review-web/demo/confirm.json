@@ -68,11 +68,6 @@
     "required": false
    },
    {
-    "key": "study",
-    "label": "大纲与默想显示",
-    "required": false
-   },
-   {
     "key": "app",
     "label": "App 里能看到本页",
     "required": false

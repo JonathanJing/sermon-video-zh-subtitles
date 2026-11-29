@@ -11,7 +11,7 @@ WEB = ROOT / "apps" / "review-web"
 sys.path.insert(0, str(ROOT / "tools" / "ops"))
 import production_notices as notices  # noqa: E402
 
-GATE_KINDS = ["decisions", "english", "speakers", "track", "study", "publish", "confirm", "poster"]
+GATE_KINDS = ["decisions", "english", "speakers", "track", "publish", "confirm", "poster"]
 PAGES = ["index", *GATE_KINDS]
 
 
@@ -135,7 +135,5 @@ def test_unmarked_items_pass_by_default_and_the_decision_says_so():
     assert '"default_ok"' in confirm and '"not_checked"' not in confirm
     speakers = (WEB / "speakers.mjs").read_text(encoding="utf-8")
     assert "defaultedUnits" in speakers and "两个标签不能是同一位讲员" in speakers
-    study = (WEB / "study.mjs").read_text(encoding="utf-8")
-    assert "byDefault" in study
     gate = (WEB / "gate.mjs").read_text(encoding="utf-8")
     assert '"[data-affirm]"' in gate and 'verdict === "approved"' in gate
