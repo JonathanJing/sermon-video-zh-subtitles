@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/schemas/review-decision-intent-v1.schema.json",
+  "title": "One reviewer's decision, waiting for the production Mac to check it",
+  "description": "An intent is not a receipt. The Mac compares gateId, revision and bindings with the files it has and only then writes a local receipt.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "intentId", "production", "gateId", "gateKind", "revision", "bindings", "verdict",
+               "idempotencyKey", "submitter", "client"],
+  "properties": {
+    "schemaVersion": { "const": "review-decision-intent-v1" },
+    "intentId": { "type": "string", "minLength": 8, "maxLength": 64 },
+    "production": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+    "gateId": { "type": "string", "pattern": "^l[0-9]\\.[A-Za-z0-9.-]+$" },
+    "gateKind": { "enum": ["decisions", "english", "speakers", "track", "study", "publish", "confirm", "poster"] },
+    "revision": { "type": "integer", "minimum": 1 },
+    "bindings": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": { "type": "string", "minLength": 1 },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "verdict": { "enum": ["approved", "changes_requested"] },
+    "checks": {
+      "type": "object",
+      "additionalProperties": { "type": "boolean" },
+      "description": "The boxes the reviewer ticked; a gate decides which ones an approval needs"
+    },
+    "payload": { "type": "object", "description": "Gate-specific content, e.g. text edits, per-locale verdicts" },
+    "note": { "type": "string", "maxLength": 4000 },
+    "idempotencyKey": { "type": "string", "minLength": 16, "maxLength": 64 },
+    "submitter": {
+      "type": "object", "additionalProperties": false, "required": ["uid", "display", "emailVerified"],
+      "properties": {
+        "uid": { "type": "string", "minLength": 6, "maxLength": 128 },
+        "display": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "emailVerified": { "type": "boolean" }
+      }
+    },
+    "client": {
+      "type": "object", "additionalProperties": false, "required": ["submittedAt"],
+      "properties": {
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "userAgent": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "receivedAt": { "type": "string", "format": "date-time", "description": "Set by Cloud Firestore, never by the client" }
+  }
+}

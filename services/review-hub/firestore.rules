@@ -1,0 +1,69 @@
+rules_version = '2';
+service cloud.firestore {
+  // Cloud is the inbox and the mirror, never the state machine: intents are appended here,
+  // receipts are written only by the production Mac (admin SDK), and nothing here changes a gate.
+  match /databases/{database}/documents {
+    match /{document=**} { allow read, write: if false; }
+
+    function isReviewer() {
+      return request.auth != null
+        && request.auth.token.reviewer == true
+        && request.auth.token.email_verified == true;
+    }
+
+    function intentFits(intentId) {
+      let intent = request.resource.data;
+      return intent.keys().hasOnly(['schemaVersion', 'intentId', 'production', 'gateId', 'gateKind', 'revision',
+                                    'bindings', 'verdict', 'checks', 'payload', 'note', 'idempotencyKey',
+                                    'submitter', 'client'])
+        && intent.schemaVersion == 'review-decision-intent-v1'
+        && intent.intentId == intentId
+        && intent.submitter.keys().hasOnly(['uid', 'display', 'emailVerified'])
+        && intent.submitter.uid == request.auth.uid
+        && intent.submitter.emailVerified == true
+        && intent.submitter.display is string
+        && intent.submitter.display.size() > 0 && intent.submitter.display.size() <= 80
+        && intent.revision is int && intent.revision >= 1
+        && intent.verdict in ['approved', 'changes_requested']
+        && intent.bindings is map && intent.bindings.size() > 0 && intent.bindings.size() <= 8
+        && intent.payload is map && intent.payload.size() <= 200
+        && intent.note is string && intent.note.size() <= 4000
+        && intent.idempotencyKey is string
+        && intent.idempotencyKey.size() >= 16 && intent.idempotencyKey.size() <= 64
+        && intent.client.keys().hasOnly(['submittedAt', 'userAgent'])
+        && intent.client.submittedAt is string && intent.client.submittedAt.size() <= 40
+        && (!('userAgent' in intent.client) || intent.client.userAgent.size() <= 400);
+    }
+
+    match /productions/{production}/gates/{gateId} {
+      // The Mac mirrors the open revision here so a stale intent can be refused before it is stored.
+      // The Mac still re-checks revision and bindings against its own files before applying anything.
+      allow read: if isReviewer();
+      allow write: if false;
+    }
+
+    match /productions/{production}/intents/{intentId} {
+      allow read: if isReviewer();
+      // One reviewer, one append: the uid must be the caller, the revision must be the open one,
+      // and an intent is never rewritten (a changed mind is a new intent with a new idempotency key).
+      allow create: if isReviewer()
+        && intentFits(intentId)
+        && request.resource.data.production == production
+        && request.resource.data.gateId is string
+        && request.resource.data.gateKind in ['decisions', 'english', 'speakers', 'track', 'study', 'publish', 'confirm', 'poster']
+        && request.resource.data.revision == get(/databases/$(database)/documents/productions/$(production)/gates/$(request.resource.data.gateId)).data.revision;
+      allow update, delete: if false;
+    }
+
+    match /productions/{production}/receipts/{intentId} {
+      // Mirrors of the Mac's receipts: readable by reviewers, writable only outside the client rules.
+      allow read: if isReviewer();
+      allow write: if false;
+    }
+
+    match /productions/{production}/presence/{uid} {
+      allow read: if isReviewer();
+      allow write: if isReviewer() && uid == request.auth.uid;
+    }
+  }
+}
