@@ -1,0 +1,138 @@
+{
+  "schemaVersion": "weekly-feedback-catalog-rebind-v1",
+  "production": "20261128-sermon",
+  "reason": "2026-11-08 / 2026-11-15 两周的已发布字幕在统计目录生成后被重发；目录拒绝静默改动历史来源。用户 2026-11-28 决定按线上现状重绑并留回执（选项 A）。",
+  "baseline": {
+    "source": "gs://gcf-v2-sources-592777073282-us-west1/sermon-feedback-api/function-source.zip#1795712478561481",
+    "sources": 67
+  },
+  "rebuilt": {
+    "sources": 67,
+    "changedTracks": 6
+  },
+  "unchangedGuaranteed": [
+    "week",
+    "trackId",
+    "audioSha256",
+    "cueIds"
+  ],
+  "changed": [
+    {
+      "week": "2026-11-08",
+      "trackId": "revelation-jesus-is-just-20261108-es-a6849bad780c",
+      "pageId": "revelation-jesus-is-just-20261108",
+      "audioLocale": "es",
+      "fields": [
+        "audioLocale",
+        "cues",
+        "pageId"
+      ],
+      "durationSeconds": {
+        "before": 2147.055,
+        "after": 2147.055
+      },
+      "cueCount": 460,
+      "cuesSha256": {
+        "before": "b4151e23f97b09368fd661795c95efd3929ec6d148c7374a6090057c9ad4035a",
+        "after": "57777c98102ec94ecec6464f73be5567be8a3ddcc5ff2ff29487f9b76a0aac71"
+      }
+    },
+    {
+      "week": "2026-11-08",
+      "trackId": "revelation-jesus-is-just-20261108-ko-1b5578f1cb98",
+      "pageId": "revelation-jesus-is-just-20261108",
+      "audioLocale": "ko",
+      "fields": [
+        "audioLocale",
+        "cues",
+        "pageId"
+      ],
+      "durationSeconds": {
+        "before": 2147.055,
+        "after": 2147.055
+      },
+      "cueCount": 460,
+      "cuesSha256": {
+        "before": "b4151e23f97b09368fd661795c95efd3929ec6d148c7374a6090057c9ad4035a",
+        "after": "e8fedbc99c372994e3802e3db5dd747bc38d1b36b90e932e0a9478967a28cdd9"
+      }
+    },
+    {
+      "week": "2026-11-08",
+      "trackId": "revelation-jesus-is-just-20261108-zh-Hans-ee08ac76472c",
+      "pageId": "revelation-jesus-is-just-20261108",
+      "audioLocale": "zh-Hans",
+      "fields": [
+        "audioLocale",
+        "cues",
+        "pageId"
+      ],
+      "durationSeconds": {
+        "before": 2147.055,
+        "after": 2147.055
+      },
+      "cueCount": 460,
+      "cuesSha256": {
+        "before": "b4151e23f97b09368fd661795c95efd3929ec6d148c7374a6090057c9ad4035a",
+        "after": "8cda5e0d6e86842364953a8c673841c923d15211042bc0311aadb6dddc2797dd"
+      }
+    },
+    {
+      "week": "2026-11-15",
+      "trackId": "revelation-jesus-is-better-20261115-es-54779bd14c06",
+      "pageId": "revelation-jesus-is-better-20261115",
+      "audioLocale": "es",
+      "fields": [
+        "cues",
+        "durationSeconds"
+      ],
+      "durationSeconds": {
+        "before": 1945.125333,
+        "after": 1945.125
+      },
+      "cueCount": 435,
+      "cuesSha256": {
+        "before": "50a9cd4f6e025709a4a3db26ead58005ed754ca84b080ff0e1bfb85a67c687ce",
+        "after": "be447856c67f5af1e62d34ad7c4630dd80db1cc38f6bb47dee554f813521555c"
+      }
+    },
+    {
+      "week": "2026-11-15",
+      "trackId": "revelation-jesus-is-better-20261115-ko-1fb98835adc9",
+      "pageId": "revelation-jesus-is-better-20261115",
+      "audioLocale": "ko",
+      "fields": [
+        "cues",
+        "durationSeconds"
+      ],
+      "durationSeconds": {
+        "before": 1945.125333,
+        "after": 1945.125
+      },
+      "cueCount": 435,
+      "cuesSha256": {
+        "before": "50a9cd4f6e025709a4a3db26ead58005ed754ca84b080ff0e1bfb85a67c687ce",
+        "after": "42b942859d228aaff98872388099e84ef3893ea48e4c841c7eab4a4a4af850d8"
+      }
+    },
+    {
+      "week": "2026-11-15",
+      "trackId": "revelation-jesus-is-better-20261115-zh-Hans-4f0c61bef653",
+      "pageId": "revelation-jesus-is-better-20261115",
+      "audioLocale": "zh-Hans",
+      "fields": [
+        "cues",
+        "durationSeconds"
+      ],
+      "durationSeconds": {
+        "before": 1945.125333,
+        "after": 1945.125
+      },
+      "cueCount": 435,
+      "cuesSha256": {
+        "before": "50a9cd4f6e025709a4a3db26ead58005ed754ca84b080ff0e1bfb85a67c687ce",
+        "after": "0edc03a51c2cf9aa7cdb645f6d4b01a1947bd5f4d6b811f3945d2a3f79653853"
+      }
+    }
+  ]
+}

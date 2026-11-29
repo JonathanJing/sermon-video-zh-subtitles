@@ -1,0 +1,89 @@
+{
+  "checks": [
+    {
+      "pass": true,
+      "path": "/pages/revelation-jesus-will-make-all-things-new-20261129/zh-Hans/index.html",
+      "sha256": "e45a49c3aadbfd9d2ea983aae35ed3df8f45fdc8eb1323e711e6044447e3a518",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/content/revelation-jesus-will-make-all-things-new-20261129/zh-Hans.json",
+      "sha256": "0f0036713557e224f4ff11210ffc9b52cad7f62b4c6b681242e510fadb9d898e",
+      "status": 200
+    },
+    {
+      "contentRange": "bytes 0-1023/37063244",
+      "contentType": "audio/mpeg",
+      "pass": true,
+      "path": "/media/revelation-jesus-will-make-all-things-new-20261129/zh-Hans.mp3",
+      "rangeStatus": 206,
+      "sha256": "3cbf6432e547ef986d3d0b58815e4a96bcca5a3c23ab08b11ecd06ec166980ef",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/captions/revelation-jesus-will-make-all-things-new-20261129/zh-Hans.json",
+      "sha256": "67ebc024508a3864cfd48c7ddaea4cac9850aeb1aa060217bfd71ea19ff7283a",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/pages/revelation-jesus-will-make-all-things-new-20261129/ko/index.html",
+      "sha256": "2280f6b481762b7bd11bc859ba6d4702d68e0664a29627d22d8699820e37114d",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/content/revelation-jesus-will-make-all-things-new-20261129/ko.json",
+      "sha256": "c00edc6caa80c2519ae660844307be5d38b80a1fef2b4521fb59ea1b8e034a2a",
+      "status": 200
+    },
+    {
+      "contentRange": "bytes 0-1023/37063244",
+      "contentType": "audio/mpeg",
+      "pass": true,
+      "path": "/media/revelation-jesus-will-make-all-things-new-20261129/ko.mp3",
+      "rangeStatus": 206,
+      "sha256": "f715574e0043748bf276ca738f4613642bc7e7453b986f7375f7d6cd2a202c77",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/captions/revelation-jesus-will-make-all-things-new-20261129/ko.json",
+      "sha256": "7fbaa3967c6a5048d33cde1bdf28e6a23e15f53b0dbf33e3b25efcdea517137b",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/pages/revelation-jesus-will-make-all-things-new-20261129/es/index.html",
+      "sha256": "9b4133e880390877c87a5190065ac21867a043040fe4e6880ccd4307275bf1a2",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/content/revelation-jesus-will-make-all-things-new-20261129/es.json",
+      "sha256": "733b6b1a504575de0f0e25d9458c439c0fef9e4bfb9eb6563b560bcb40de0aad",
+      "status": 200
+    },
+    {
+      "contentRange": "bytes 0-1023/37063244",
+      "contentType": "audio/mpeg",
+      "pass": true,
+      "path": "/media/revelation-jesus-will-make-all-things-new-20261129/es.mp3",
+      "rangeStatus": 206,
+      "sha256": "7e75bcff5b5ee60eaa2d06383b8c2dcadc9353ee7ff1a421856a9a79542f5751",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/captions/revelation-jesus-will-make-all-things-new-20261129/es.json",
+      "sha256": "03d452e40dae269422f7a61332516f2875fde694cd7dd4984abb3cfaac8dec84",
+      "status": 200
+    }
+  ],
+  "origin": "https://ai-for-god-sermon-audio.web.app",
+  "pageId": "revelation-jesus-will-make-all-things-new-20261129",
+  "schemaVersion": "sentence-first-episode-http-verification-v1",
+  "status": "pass"
+}
