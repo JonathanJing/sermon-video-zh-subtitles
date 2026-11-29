@@ -20,8 +20,8 @@ function spanPanel(span) {
     h("p", { class: "secondary", text: verses.join("；") }),
     span.reasons.length ? h("p", { class: "secondary", text: `要看：${span.reasons.join("、")}` }) : null,
     span.kind === "direct_quote"
-      ? h("p", { class: "secondary", text: span.recutNeeded ? "确认后英文表会按节重切（英文字不变），再请你批准一次；中文用和合本逐节替换，韩语、西语按原话翻译。"
-        : "确认后中文用和合本逐节替换；韩语、西语按原话翻译。" })
+      ? h("p", { class: "secondary", text: span.recutNeeded ? "确认后英文表会按节重切（英文字不变），再请你批准一次；中文用和合本、韩语用개역개정、西语用 RVR60 逐节替换。"
+        : "确认后中文用和合本、韩语用개역개정、西语用 RVR60 逐节替换。" })
       : h("p", { class: "secondary", text: "片段引用按讲员原话翻译，不替换经文。" }),
     span.carried ? h("p", { class: "secondary", text: `上一版你的结论：${span.carried === "confirmed" ? "确认是读经" : "按原话处理"}` }) : null,
     h("div", { class: "row-tools" }, button("confirmed", "确认是读经"), button("as_spoken", "按原话处理")));

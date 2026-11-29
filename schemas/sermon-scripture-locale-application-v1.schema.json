@@ -39,7 +39,8 @@
             "name",
             "license",
             "contentSha256",
-            "verification"
+            "verification",
+            "useAuthorization"
           ],
           "properties": {
             "id": {
@@ -58,6 +59,40 @@
               "enum": [
                 "verified_pinned_source",
                 "third_party_claim_pending_publisher_comparison"
+              ]
+            },
+            "useAuthorization": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "use",
+                    "authorizedBy",
+                    "authorizedAt",
+                    "basis"
+                  ],
+                  "properties": {
+                    "use": {
+                      "const": "whole_verse_replacement"
+                    },
+                    "authorizedBy": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "authorizedAt": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "basis": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
               ]
             }
           }

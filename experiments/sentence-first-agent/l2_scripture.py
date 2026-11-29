@@ -17,9 +17,11 @@ Rules (each refusal is a code on the span, never a silent rewrite):
 - only a locale with a pinned, verified edition is replaced. zh-Hans uses CUV
   (data/scripture/cmn-cu89s.json, public domain). ko and es use the editions the repository
   already registers in scripts/scripture_editions.py (NKRV-1998, RVR60-1960): hash-pinned files
-  kept outside Git in artifacts/scripture-downloads/. While an edition's status is not
-  `verified_pinned_source` its spans are `skipped_edition_not_verified`; a verified edition whose
-  file is absent or changed is `skipped_edition_unavailable`. Any other locale is
+  kept outside Git in artifacts/scripture-downloads/. An edition is used when its registry status
+  is `verified_pinned_source`, or when config/scripture-edition-use.json carries the owner's
+  authorization for it (2026-11-29: both); the registry status is recorded either way and is not
+  relabelled. Otherwise its spans are `skipped_edition_not_verified`; a usable edition whose file
+  is absent or changed is `skipped_edition_unavailable`. Any other locale is
   `skipped_no_edition`;
 - each verse must sit in exactly one sentence and each sentence in the span must hold whole verses
   (`skipped_verse_across_units`); a verse split by the transcription is re-cut in the English table
@@ -57,18 +59,35 @@ VERSION = "2026-11-29-v1"
 CUV = {"id": cuv_scripture.EDITION_ID, "name": "新标点和合本（简体，神版）", "license": "Public Domain",
        "contentSha256": cuv_scripture.LIBRARY_CONTENT_SHA256, "verification": scripture_editions.VERIFIED}
 REGISTERED = {"ko": "NKRV-1998", "es": "RVR60-1960"}
+# The owner's authorization to use a registered edition before its publisher comparison is recorded.
+# It never relabels the edition: the registry status is written into every application as it is.
+USE_AUTHORIZATIONS = ROOT / "config" / "scripture-edition-use.json"
 
 
-def edition_for(locale: str) -> dict | None:
+def use_authorization(edition_id: str, locale: str, path: Path | None = None) -> dict | None:
+    try:
+        data = json.loads(Path(path or USE_AUTHORIZATIONS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    entry = (data.get("editions") or {}).get(edition_id)
+    if (data.get("schemaVersion") != "scripture-edition-use-v1" or not isinstance(entry, dict)
+            or entry.get("locale") != locale or entry.get("use") != "whole_verse_replacement"
+            or not all(str(entry.get(key) or "").strip() for key in ("authorizedBy", "authorizedAt", "basis"))):
+        return None
+    return {key: entry[key] for key in ("use", "authorizedBy", "authorizedAt", "basis")}
+
+
+def edition_for(locale: str, authorizations: Path | None = None) -> dict | None:
     """The locale's edition record, with its verification status as the registry states it now."""
     if locale == "zh-Hans":
-        return dict(CUV)
+        return {**CUV, "useAuthorization": None}
     edition_id = REGISTERED.get(locale)
     if edition_id is None:
         return None
     spec = scripture_editions.EDITIONS[edition_id]
     return {"id": edition_id, "name": edition_id, "license": "not in Git; citation use recorded in config/target-language-policies",
-            "contentSha256": spec["sha256"], "verification": spec["verification"]}
+            "contentSha256": spec["sha256"], "verification": spec["verification"],
+            "useAuthorization": use_authorization(edition_id, locale, authorizations)}
 
 
 def load_library(locale: str, directory: Path | None = None):
@@ -158,14 +177,16 @@ def unit_verses(span: dict) -> tuple[dict[str, list[int]], str | None]:
 
 
 def apply(alignment: dict, *, locale: str, sentences: list[dict], translations: list[dict],
-          review: dict | None, library=None, editions_directory: Path | None = None) -> dict:
+          review: dict | None, library=None, editions_directory: Path | None = None,
+          authorizations: Path | None = None) -> dict:
     if alignment.get("schemaVersion") != ALIGNMENT_SCHEMA:
         raise ApplicationError("alignment_schema")
     decisions = check_review(review, alignment)
     by_unit = {row["sourceUnitId"]: row["id"] for row in sentences if row.get("sourceUnitId")}
     targets = {row["id"]: row for row in translations}
-    edition = edition_for(locale)
-    verified = bool(edition) and edition["verification"] == scripture_editions.VERIFIED
+    edition = edition_for(locale, authorizations)
+    # Usable when the registry says verified, or when the owner authorized its use as it stands.
+    verified = bool(edition) and (edition["verification"] == scripture_editions.VERIFIED or bool(edition["useAuthorization"]))
     unavailable = False
     if verified and library is None:
         try:

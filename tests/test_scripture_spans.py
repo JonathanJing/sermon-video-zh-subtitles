@@ -192,13 +192,16 @@ def test_review_json_carries_the_verses_for_build_speech():
     assert updated["spokenForms"] == {"[圣]": "圣"} and review["revisions"]["s0004"]["target"] == "旧"
 
 
+KO_VERSES = {9: "절 아홉", 10: "절 열", 11: "절 열하나"}       # placeholder words, not scripture text
+
+
 @pytest.mark.parametrize("locale,edition", [("ko", "NKRV-1998"), ("es", "RVR60-1960")])
-def test_a_registered_edition_that_is_not_verified_is_never_used(locale, edition):
+def test_a_registered_edition_neither_verified_nor_authorized_is_never_used(locale, edition, tmp_path):
     sentences = merged(READING, 3, 4)
     alignment = l1_scripture.detect(manifest(sentences))
     rows, translations = run_files(sentences)
     result = l2_scripture.apply(alignment, locale=locale, sentences=rows, translations=translations,
-                                review=receipt(alignment, {"s01": "confirmed"}))
+                                review=receipt(alignment, {"s01": "confirmed"}), authorizations=tmp_path / "none.json")
     jsonschema.validate(result, schema("sermon-scripture-locale-application-v1"))
     assert result["status"] == "skipped_edition_not_verified" and result["edition"]["id"] == edition
     assert result["edition"]["verification"] == "third_party_claim_pending_publisher_comparison"
@@ -206,7 +209,32 @@ def test_a_registered_edition_that_is_not_verified_is_never_used(locale, edition
     assert all(span["units"] == [] for span in result["spans"])
 
 
-KO_VERSES = {9: "절 아홉", 10: "절 열", 11: "절 열하나"}       # placeholder words, not scripture text
+def test_the_owner_authorization_enables_ko_and_es_without_relabelling_the_registry(tmp_path, monkeypatch):
+    for locale, edition in (("ko", "NKRV-1998"), ("es", "RVR60-1960")):
+        record = l2_scripture.edition_for(locale)
+        assert record["id"] == edition and record["verification"] == "third_party_claim_pending_publisher_comparison"
+        assert record["useAuthorization"]["authorizedAt"] == "2026-11-29" and record["useAuthorization"]["use"] == "whole_verse_replacement"
+    assert l2_scripture.scripture_editions.EDITIONS["NKRV-1998"]["verification"] == l2_scripture.scripture_editions.PENDING
+    # With the authorization, the stand-in file is read after its hash check and its verses are written.
+    records = [{"book": "계", "chapter": 21, "verse": verse, "content": text} for verse, text in KO_VERSES.items()]
+    (tmp_path / "NKRV-1998.json").write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
+    spec = {**l2_scripture.scripture_editions.EDITIONS["NKRV-1998"],
+            "sha256": l2_scripture.scripture_editions._sha256(tmp_path / "NKRV-1998.json")}
+    monkeypatch.setitem(l2_scripture.scripture_editions.EDITIONS, "NKRV-1998", spec)
+    sentences = merged(READING, 3, 4)
+    alignment = l1_scripture.detect(manifest(sentences))
+    rows, translations = run_files(sentences)
+    result = l2_scripture.apply(alignment, locale="ko", sentences=rows, translations=translations,
+                                review=receipt(alignment, {"s01": "confirmed"}), editions_directory=tmp_path)
+    jsonschema.validate(result, schema("sermon-scripture-locale-application-v1"))
+    assert result["status"] == "applied" and result["humanApproval"] is False
+    assert result["edition"]["verification"] == "third_party_claim_pending_publisher_comparison"
+    assert [unit["text"] for unit in result["spans"][0]["units"]] == [KO_VERSES[9], KO_VERSES[10], KO_VERSES[11]]
+    # A wrong locale or a missing field authorizes nothing.
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"schemaVersion": "scripture-edition-use-v1", "editions": {"NKRV-1998": {"locale": "es", "use": "whole_verse_replacement",
+                   "authorizedBy": "x", "authorizedAt": "2026-11-29", "basis": "x"}}}), encoding="utf-8")
+    assert l2_scripture.use_authorization("NKRV-1998", "ko", bad) is None
 
 
 def verified_ko(tmp_path, monkeypatch):
