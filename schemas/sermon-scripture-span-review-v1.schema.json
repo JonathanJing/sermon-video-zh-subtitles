@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/schemas/sermon-scripture-span-review-v1.schema.json",
+  "title": "The English reviewer's decision on each scripture span of one scripture.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "scriptureJsonSha256",
+    "humanApproval",
+    "reviewedBy",
+    "reviewedAt",
+    "spans"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "sermon-scripture-span-review-v1"
+    },
+    "scriptureJsonSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "humanApproval": {
+      "const": true
+    },
+    "reviewedBy": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reviewedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "spans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "spanId",
+          "decision"
+        ],
+        "properties": {
+          "spanId": {
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "confirmed",
+              "as_spoken"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "direct_quote",
+              "partial_quote",
+              "paraphrase",
+              "reference_only"
+            ]
+          },
+          "reference": {
+            "$ref": "#/$defs/reference"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "book",
+        "chapter",
+        "verseStart",
+        "verseEnd"
+      ],
+      "properties": {
+        "book": {
+          "type": "string",
+          "pattern": "^[0-9A-Z]{3}$"
+        },
+        "chapter": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "verseStart": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "verseEnd": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

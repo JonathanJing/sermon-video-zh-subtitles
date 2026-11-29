@@ -1,0 +1,217 @@
+"""Layer 1 scripture spans (l1_scripture.py) and the Layer 2 pinned-verse replacement (l2_scripture.py).
+
+The sermon lines are written for this test: they read Revelation 21:9-11 in a wording that is
+neither the World English Bible nor any other published translation, so the alignment is tested
+across translations the way a real reading is.
+"""
+import json
+from pathlib import Path
+import sys
+
+import jsonschema
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "experiments" / "sentence-first-agent"))
+import l1_scripture  # noqa: E402
+import l2_scripture  # noqa: E402
+from scripts import cuv_scripture  # noqa: E402
+
+READING = [
+    "Good morning, church.",
+    "This morning we are in Revelation chapter 21, starting in verse 9.",
+    "Then one of the seven angels who held the seven bowls full of the seven last plagues came and spoke to me,",
+    "Come, I will show you the bride, the wife of the Lamb.",
+    "He then carried me away in the Spirit to a great and high mountain and showed me the holy city Jerusalem, coming down out of heaven from God.",
+    "It shone with the glory of God, and her radiance was like a precious jewel, like jasper, clear as crystal.",
+    "Isn't that a picture of hope?",
+    "Our cities are noisy and broken, and we long for something better.",
+    "Solomon put it this way in Ecclesiastes 3:11.",
+    "He has made everything beautiful in its time.",
+    "So hold on to that this week.",
+]
+
+
+def schema(name):
+    return json.loads((ROOT / "schemas" / f"{name}.schema.json").read_text(encoding="utf-8"))
+
+
+def manifest(sentences=READING):
+    t, units = 1.0, []
+    for index, sentence in enumerate(sentences):
+        words = []
+        for token in sentence.split():
+            words.append({"text": token, "start": round(t, 2), "end": round(t + 0.3, 2)})
+            t += 0.4
+        units.append({"sourceUnitId": f"u{index + 1:04d}", "english": sentence, "start": words[0]["start"],
+                      "end": words[-1]["end"], "words": words})
+        t += 0.5
+    return {"schemaVersion": "sermon-sentence-anchor-manifest-v2", "input": {"mediaSha256": "ab" * 32}, "sourceUnits": units}
+
+
+def merged(sentences, first, second):
+    """The table after the reviewer merged unit `first` and `second` (1-based) at a verse boundary."""
+    out = list(sentences)
+    out[first - 1] = out[first - 1] + " " + out.pop(second - 1)
+    return out
+
+
+def test_a_reading_is_found_aligned_to_verses_and_flagged_where_a_verse_spans_two_sentences():
+    result = l1_scripture.detect(manifest())
+    jsonschema.validate(result, schema("sermon-scripture-alignment-v1"))
+    assert result["humanApproval"] is False and result["candidateChapters"][:2] == ["REV 21", "REV 22"]
+    reading = result["spans"][0]
+    assert reading["canonicalRef"] == "REV 21:9-11" and reading["kind"] == "direct_quote"
+    assert reading["sourceUnitIds"] == ["u0003", "u0004", "u0005", "u0006"]
+    assert [(v["verse"], v["sourceUnitIds"]) for v in reading["verses"]] == [
+        (9, ["u0003", "u0004"]), (10, ["u0005"]), (11, ["u0006"])]
+    # Verse times are the first and last word of the verse's own words.
+    units = {u["sourceUnitId"]: u for u in manifest()["sourceUnits"]}
+    assert reading["verses"][0]["startSeconds"] == units["u0003"]["start"]
+    assert reading["verses"][0]["endSeconds"] == units["u0004"]["end"]
+    assert reading["verses"][2]["startSeconds"] == units["u0006"]["start"]
+    # A word both verses share ("God" ends verse 10 and opens verse 11) does not pull the boundary inside a unit.
+    assert not reading["verses"][1]["endsInsideUnit"] and not reading["verses"][2]["startsInsideUnit"]
+    assert reading["decision"] == {"status": "pending", "by": "machine", "humanApproval": False,
+                                   "reasons": ["verse_across_units"]}
+
+
+def test_a_fragment_is_a_partial_quote_and_commentary_is_not_scripture():
+    spans = l1_scripture.detect(manifest())["spans"]
+    assert [s["canonicalRef"] for s in spans] == ["REV 21:9-11", "ECC 3:11"]
+    fragment = spans[1]
+    assert fragment["kind"] == "partial_quote" and fragment["sourceUnitIds"] == ["u0010"]
+    assert fragment["decision"]["reasons"] == ["verse_not_read_whole"]
+    marked = {unit for span in spans for unit in span["sourceUnitIds"]}
+    assert not marked & {"u0001", "u0002", "u0007", "u0008", "u0009", "u0011"}
+
+
+def test_no_mention_and_no_declared_passage_means_no_span():
+    plain = [s for s in READING if "Revelation" not in s and "Ecclesiastes" not in s]
+    assert l1_scripture.detect(manifest(plain))["spans"] == []
+    declared = l1_scripture.detect(manifest(plain), passages=["Revelation 21:9-21"])
+    assert declared["declaredPassages"][0]["book"] == "REV" and declared["spans"][0]["canonicalRef"] == "REV 21:9-11"
+
+
+def test_the_english_text_and_times_are_untouched_and_a_rerun_writes_the_same_bytes(tmp_path):
+    source = manifest()
+    path = tmp_path / "anchor-manifest.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    before = path.read_bytes()
+    for name in ("a.json", "b.json"):
+        assert l1_scripture.main(["--manifest", str(path), "--out", str(tmp_path / name)]) == 0
+    assert path.read_bytes() == before
+    assert (tmp_path / "a.json").read_bytes() == (tmp_path / "b.json").read_bytes()
+    written = json.loads((tmp_path / "a.json").read_text(encoding="utf-8"))
+    assert written["anchorManifestJsonSha256"] == l1_scripture.canonical_sha(source)
+
+
+def test_an_unparsed_passage_is_refused_with_a_code(tmp_path, capsys):
+    path = tmp_path / "m.json"
+    path.write_text(json.dumps(manifest()), encoding="utf-8")
+    assert l1_scripture.main(["--manifest", str(path), "--passage", "Hezekiah 4", "--out", str(tmp_path / "s.json")]) == 2
+    assert json.loads(capsys.readouterr().out)["code"] == "passage_unparsed"
+
+
+# ---------------------------------------------------------------- Layer 2
+
+def run_files(sentences):
+    """sentences.jsonl and translations.jsonl of a zh-Hans run made from the English table."""
+    rows = [{"id": f"s{i + 1:04d}", "english": text, "sourceUnitId": f"u{i + 1:04d}"} for i, text in enumerate(sentences)]
+    translations = [{"id": row["id"], "locale": "zh-Hans", "target": f"译文{i + 1}", "reviewNote": "pass"}
+                    for i, row in enumerate(rows)]
+    return rows, translations
+
+
+def receipt(alignment, decisions):
+    return {"schemaVersion": "sermon-scripture-span-review-v1", "scriptureJsonSha256": l2_scripture.canonical_sha(alignment),
+            "humanApproval": True, "reviewedBy": "reviewer", "reviewedAt": "2026-11-29T20:00:00+00:00",
+            "spans": [{"spanId": span_id, "decision": decision} for span_id, decision in decisions.items()]}
+
+
+def test_confirmed_whole_verses_become_cuv_text_one_verse_per_sentence():
+    sentences = merged(READING, 3, 4)               # the reviewer re-cut 21:9 into one sentence
+    alignment = l1_scripture.detect(manifest(sentences))
+    reading = alignment["spans"][0]
+    assert reading["decision"]["status"] == "proposed" and reading["sourceUnitIds"] == ["u0003", "u0004", "u0005"]
+    review = receipt(alignment, {"s01": "confirmed", "s02": "confirmed"})
+    jsonschema.validate(review, schema("sermon-scripture-span-review-v1"))
+    rows, translations = run_files(sentences)
+    result = l2_scripture.apply(alignment, locale="zh-Hans", sentences=rows, translations=translations, review=review)
+    jsonschema.validate(result, schema("sermon-scripture-locale-application-v1"))
+    assert result["status"] == "applied" and result["humanApproval"] is False
+    library = cuv_scripture.CuvLibrary.from_path()
+    units = result["spans"][0]["units"]
+    assert [(u["sentenceId"], u["canonicalRef"]) for u in units] == [
+        ("s0003", "REV 21:9"), ("s0004", "REV 21:10"), ("s0005", "REV 21:11")]
+    for unit in units:
+        assert unit["text"] == library.lookup(unit["canonicalRef"])["fullText"]
+    assert "[" not in units[1]["spokenText"] and "[圣]" in units[1]["text"]
+    # Confirmed, but a fragment: translated as spoken.
+    assert result["spans"][1]["status"] == "skipped_partial" and result["spans"][1]["units"] == []
+
+
+def test_review_json_carries_the_verses_for_build_speech():
+    sentences = merged(READING, 3, 4)
+    alignment = l1_scripture.detect(manifest(sentences))
+    rows, translations = run_files(sentences)
+    result = l2_scripture.apply(alignment, locale="zh-Hans", sentences=rows, translations=translations,
+                                review=receipt(alignment, {"s01": "confirmed"}))
+    review = {"locale": "zh-Hans", "speaker": "x", "revisions": {"s0004": {"target": "旧", "note": "revised: tone"}}}
+    updated = l2_scripture.review_with_verses(review, result)
+    assert updated["revisions"]["s0004"]["target"].startswith("我被[圣]灵感动")
+    assert updated["revisions"]["s0004"]["note"] == "scripture: cmn-cu89s REV 21:10; replaces: revised: tone"
+    assert updated["spokenForms"] == {"[圣]": "圣"} and review["revisions"]["s0004"]["target"] == "旧"
+
+
+@pytest.mark.parametrize("locale", ["ko", "es"])
+def test_a_locale_without_a_pinned_edition_is_never_replaced(locale):
+    sentences = merged(READING, 3, 4)
+    alignment = l1_scripture.detect(manifest(sentences))
+    rows, translations = run_files(sentences)
+    result = l2_scripture.apply(alignment, locale=locale, sentences=rows, translations=translations,
+                                review=receipt(alignment, {"s01": "confirmed"}))
+    jsonschema.validate(result, schema("sermon-scripture-locale-application-v1"))
+    assert result["status"] == "skipped_no_edition" and result["edition"] is None
+    assert {span["status"] for span in result["spans"]} == {"skipped_no_edition"}
+
+
+def test_refusals_unconfirmed_split_verse_changed_range_and_stale_receipt():
+    alignment = l1_scripture.detect(manifest())
+    rows, translations = run_files(READING)
+    unreviewed = l2_scripture.apply(alignment, locale="zh-Hans", sentences=rows, translations=translations, review=None)
+    assert [s["status"] for s in unreviewed["spans"]] == ["skipped_unconfirmed", "skipped_unconfirmed"]
+    split = l2_scripture.apply(alignment, locale="zh-Hans", sentences=rows, translations=translations,
+                               review=receipt(alignment, {"s01": "confirmed"}))
+    assert split["spans"][0]["status"] == "skipped_verse_across_units" and split["status"] == "skipped"
+    moved = receipt(alignment, {"s01": "confirmed"})
+    moved["spans"][0]["reference"] = {"book": "REV", "chapter": 21, "verseStart": 10, "verseEnd": 11}
+    assert l2_scripture.apply(alignment, locale="zh-Hans", sentences=rows, translations=translations,
+                              review=moved)["spans"][0]["status"] == "skipped_reference_changed"
+    stale = receipt(alignment, {"s01": "confirmed"})
+    stale["scriptureJsonSha256"] = "0" * 64
+    with pytest.raises(l2_scripture.ApplicationError, match="review_binding_changed"):
+        l2_scripture.apply(alignment, locale="zh-Hans", sentences=rows, translations=translations, review=stale)
+    machine = receipt(alignment, {"s01": "confirmed"})
+    machine["humanApproval"] = False
+    with pytest.raises(l2_scripture.ApplicationError, match="review_not_human"):
+        l2_scripture.apply(alignment, locale="zh-Hans", sentences=rows, translations=translations, review=machine)
+
+
+def test_cli_writes_the_application_and_the_review(tmp_path):
+    sentences = merged(READING, 3, 4)
+    alignment = l1_scripture.detect(manifest(sentences))
+    rows, translations = run_files(sentences)
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "sentences.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    (run / "translations.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in translations), encoding="utf-8")
+    (run / "review.json").write_text(json.dumps({"locale": "zh-Hans", "speaker": "x"}), encoding="utf-8")
+    (tmp_path / "scripture.json").write_text(json.dumps(alignment), encoding="utf-8")
+    (tmp_path / "review.json").write_text(json.dumps(receipt(alignment, {"s01": "confirmed"})), encoding="utf-8")
+    code = l2_scripture.main(["--alignment", str(tmp_path / "scripture.json"), "--span-review", str(tmp_path / "review.json"),
+                              "--run", str(run), "--locale", "zh-Hans", "--out", str(run / "scripture-zh-Hans.json"),
+                              "--review", str(run / "review.json"), "--review-out", str(run / "review.json")])
+    assert code == 0
+    assert json.loads((run / "scripture-zh-Hans.json").read_text(encoding="utf-8"))["summary"]["sentencesReplaced"] == 3
+    assert sorted(json.loads((run / "review.json").read_text(encoding="utf-8"))["revisions"]) == ["s0003", "s0004", "s0005"]

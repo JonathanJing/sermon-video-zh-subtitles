@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Layer 2 scripture replacement for one locale: confirmed whole-verse readings use the pinned edition.
+
+    scripture.json (l1_scripture.py) + span review receipt + one locale's run
+      -> scripture-<locale>.json (sermon-scripture-locale-application-v1)
+      -> optionally a review.json whose revisions carry the pinned verses (--review-out)
+
+Design: docs/design/l1-scripture-alignment.zh.md, section 3.3. Runs after the translation and its
+audit, before build_speech.py: build_speech applies review.json revisions to translations.jsonl and
+writes speech.jsonl from them, so subtitles, body text and dubbing all read the same verse text.
+
+Rules (each refusal is a code on the span, never a silent rewrite):
+
+- only a span the English review confirmed as a direct_quote is replaced (`skipped_unconfirmed`,
+  `skipped_partial`); a reviewer who changed the verse range must re-run l1_scripture.py with that
+  range first (`skipped_reference_changed`);
+- only a locale with a pinned, verified edition is replaced; today that is zh-Hans with CUV
+  (data/scripture/cmn-cu89s.json, public domain). Every other locale is `skipped_no_edition`;
+- each verse must sit in exactly one sentence and each sentence in the span must hold whole verses
+  (`skipped_verse_across_units`); a verse split by the transcription is re-cut in the English table
+  first, never patched here;
+- the text written is the pinned edition's verse text, checked equal character for character
+  (`skipped_edition_missing_verse` when the edition merges or lacks a verse).
+
+This is a machine step: the application records humanApproval=false. The language review and the
+full-track listen remain the human evidence for the replaced sentences.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts import cuv_scripture  # noqa: E402
+
+SCHEMA = "sermon-scripture-locale-application-v1"
+ALIGNMENT_SCHEMA = "sermon-scripture-alignment-v1"
+REVIEW_SCHEMA = "sermon-scripture-span-review-v1"
+VERSION = "2026-11-29-v1"
+# Locales with a pinned, hash-verified edition whose text may be published. Korean and Spanish
+# wait for an edition to be chosen and verified (design section 7); until then they are skipped.
+EDITIONS = {"zh-Hans": {"id": cuv_scripture.EDITION_ID, "name": "新标点和合本（简体，神版）", "license": "Public Domain",
+                        "contentSha256": cuv_scripture.LIBRARY_CONTENT_SHA256}}
+# CUV marks words supplied by the translators with brackets ("[圣]灵"); the subtitle keeps them,
+# the voice reads the word without them.
+BRACKETED = re.compile(r"\[([^\[\]]+)\]")
+
+
+class ApplicationError(ValueError):
+    """A reason code, never free text."""
+
+
+def canonical_sha(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def text_sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def rows(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def check_review(review: dict | None, alignment: dict) -> dict[str, dict]:
+    """The reviewer's span decisions by spanId, after checking the receipt is bound to this scripture.json."""
+    if review is None:
+        return {}
+    if review.get("schemaVersion") != REVIEW_SCHEMA:
+        raise ApplicationError("review_schema")
+    if review.get("scriptureJsonSha256") != canonical_sha(alignment):
+        raise ApplicationError("review_binding_changed")
+    if review.get("humanApproval") is not True or not str(review.get("reviewedBy") or "").strip():
+        raise ApplicationError("review_not_human")
+    known = {span["spanId"] for span in alignment["spans"]}
+    decisions = {}
+    for item in review.get("spans") or []:
+        if item.get("spanId") not in known or item["spanId"] in decisions:
+            raise ApplicationError("review_span_unknown_or_repeated")
+        decisions[item["spanId"]] = item
+    return decisions
+
+
+def unit_verses(span: dict) -> tuple[dict[str, list[int]], str | None]:
+    """Which whole verses each sentence of the span holds, or the reason it cannot be replaced as is."""
+    held: dict[str, list[int]] = {}
+    for verse in span["verses"]:
+        if len(verse["sourceUnitIds"]) != 1 or verse["startsInsideUnit"] or verse["endsInsideUnit"]:
+            return {}, "skipped_verse_across_units"
+        held.setdefault(verse["sourceUnitIds"][0], []).append(verse["verse"])
+    for numbers in held.values():
+        if numbers != list(range(numbers[0], numbers[-1] + 1)):
+            return {}, "skipped_verse_across_units"
+    if set(held) != set(span["sourceUnitIds"]):
+        return {}, "skipped_verse_across_units"
+    return held, None
+
+
+def apply(alignment: dict, *, locale: str, sentences: list[dict], translations: list[dict],
+          review: dict | None, library: cuv_scripture.CuvLibrary | None = None) -> dict:
+    if alignment.get("schemaVersion") != ALIGNMENT_SCHEMA:
+        raise ApplicationError("alignment_schema")
+    decisions = check_review(review, alignment)
+    by_unit = {row["sourceUnitId"]: row["id"] for row in sentences if row.get("sourceUnitId")}
+    targets = {row["id"]: row for row in translations}
+    edition = EDITIONS.get(locale)
+    out_spans, replaced = [], []
+    for span in alignment["spans"]:
+        record = {"spanId": span["spanId"], "reference": span["reference"], "canonicalRef": span["canonicalRef"],
+                  "sourceUnitIds": span["sourceUnitIds"], "units": []}
+        decision = decisions.get(span["spanId"]) or {}
+        kind = decision.get("kind") or span["kind"]
+        if edition is None:
+            record["status"] = "skipped_no_edition"
+        elif decision.get("decision") != "confirmed":
+            record["status"] = "skipped_unconfirmed"
+        elif kind != "direct_quote":
+            record["status"] = "skipped_partial"
+        elif decision.get("reference") not in (None, span["reference"]):
+            record["status"] = "skipped_reference_changed"
+        else:
+            held, reason = unit_verses(span)
+            units = []
+            for unit_id in span["sourceUnitIds"]:
+                if reason:
+                    break
+                sentence_id = by_unit.get(unit_id)
+                if sentence_id is None or sentence_id not in targets:
+                    reason = "skipped_unit_not_in_run"
+                    break
+                numbers = held[unit_id]
+                ref = cuv_scripture.Reference(span["reference"]["book"], span["reference"]["chapter"], numbers[0], numbers[-1])
+                library = library or cuv_scripture.CuvLibrary.from_path()
+                try:
+                    text = library.lookup(ref)["fullText"]
+                    found = library.verify_text(ref, text)      # exact, character for character
+                except cuv_scripture.CuvError:
+                    reason = "skipped_edition_missing_verse"
+                    break
+                before = targets[sentence_id]["target"]
+                units.append({"sourceUnitId": unit_id, "sentenceId": sentence_id, "verseStart": numbers[0],
+                              "verseEnd": numbers[-1], "canonicalRef": found["canonicalRef"], "text": text,
+                              "textSha256": text_sha(text), "spokenText": BRACKETED.sub(r"\1", text),
+                              "targetBefore": before, "targetBeforeSha256": text_sha(before)})
+            if reason:
+                record["status"] = reason
+            else:
+                record["status"], record["units"] = "applied", units
+                replaced.extend(units)
+        out_spans.append(record)
+    applied = [span for span in out_spans if span["status"] == "applied"]
+    status = ("skipped_no_edition" if edition is None else "applied" if applied
+              else "nothing_to_apply" if not out_spans else "skipped")
+    return {
+        "schemaVersion": SCHEMA,
+        "implementation": {"script": "experiments/sentence-first-agent/l2_scripture.py", "version": VERSION,
+                           "sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()},
+        "locale": locale,
+        "edition": dict(edition) if edition else None,
+        "bindings": {"scriptureJsonSha256": canonical_sha(alignment),
+                     "spanReviewSha256": canonical_sha(review) if review is not None else None,
+                     "translationsSha256": canonical_sha(translations),
+                     "replacedTextSha256": canonical_sha([[u["sentenceId"], u["text"]] for u in replaced])},
+        "humanApproval": False,
+        "status": status,
+        "spans": out_spans,
+        "summary": {"spans": len(out_spans), "applied": len(applied), "sentencesReplaced": len(replaced)},
+    }
+
+
+def review_with_verses(review_json: dict, application: dict) -> dict:
+    """review.json with a revision per replaced sentence, so build_speech.py writes the verse text."""
+    updated = json.loads(json.dumps(review_json))
+    revisions = updated.setdefault("revisions", {})
+    spoken = updated.setdefault("spokenForms", {})
+    for span in application["spans"]:
+        for unit in span["units"]:
+            earlier = revisions.get(unit["sentenceId"], {}).get("note")
+            note = f"scripture: {application['edition']['id']} {unit['canonicalRef']}" + (f"; replaces: {earlier}" if earlier else "")
+            revisions[unit["sentenceId"]] = {"target": unit["text"], "note": note}
+            for match in BRACKETED.finditer(unit["text"]):
+                spoken.setdefault(match.group(0), match.group(1))
+    return updated
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--alignment", type=Path, required=True, help="scripture.json from l1_scripture.py")
+    parser.add_argument("--span-review", type=Path, help="sermon-scripture-span-review-v1 receipt; without it nothing is replaced")
+    parser.add_argument("--run", type=Path, required=True, help="the locale's run directory (sentences.jsonl, translations.jsonl)")
+    parser.add_argument("--locale", required=True)
+    parser.add_argument("--out", type=Path, required=True, help="scripture-<locale>.json to write")
+    parser.add_argument("--review", type=Path, help="the run's review.json, read for --review-out")
+    parser.add_argument("--review-out", type=Path, help="write review.json with the verse revisions here (may equal --review)")
+    args = parser.parse_args(argv)
+    alignment = json.loads(args.alignment.read_text(encoding="utf-8"))
+    review = json.loads(args.span_review.read_text(encoding="utf-8")) if args.span_review else None
+    try:
+        result = apply(alignment, locale=args.locale, sentences=rows(args.run / "sentences.jsonl"),
+                       translations=rows(args.run / "translations.jsonl"), review=review)
+    except ApplicationError as exc:
+        print(json.dumps({"status": "refused", "code": str(exc)}))
+        return 2
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    if args.review_out:
+        if not args.review:
+            parser.error("--review-out needs --review")
+        updated = review_with_verses(json.loads(args.review.read_text(encoding="utf-8")), result)
+        args.review_out.write_text(json.dumps(updated, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(json.dumps({"status": result["status"], "out": str(args.out), **result["summary"]}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

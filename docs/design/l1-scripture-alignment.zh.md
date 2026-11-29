@@ -1,6 +1,6 @@
 # Layer 1 经文识别与按节对齐：英文保留转写，各译文用各自的标准经文
 
-状态：**设计稿（2026-11-29）。** 本页把用户 2026-11-29 的口径写成可实现的契约与流水线；没有代码、没有固定新版本、没有改变任何已发布内容。现有引文裁定路径（[经文审核路径](../scripture-adjudication-path.zh.md)）仍然只覆盖 Layer 2、只接受 CUV，本设计不修改它，而是把「识别与对齐」提前到 Layer 1。
+状态：**设计稿（2026-11-29），第一步已实现。** 本页把用户 2026-11-29 的口径写成可实现的契约与流水线。已实现并有离线测试的是识别与按节对齐（`experiments/sentence-first-agent/l1_scripture.py`）和中文 CUV 逐节替换（`l2_scripture.py`），见[实现状态](#十一实现状态)；还没有接入周六自动流程和英文表页面，没有固定新版本，没有改变任何已发布内容。现有引文裁定路径（[经文审核路径](../scripture-adjudication-path.zh.md)）仍然只覆盖 Layer 2、只接受 CUV，本设计不修改它，而是把「识别与对齐」提前到 Layer 1。
 
 ## 一、口径（用户决定）
 
@@ -33,13 +33,13 @@
 | 资产 | 内容 | 许可 | 用途 |
 |---|---|---|---|
 | `data/scripture/cmn-cu89s.json` + provenance | CUV（新标点和合本）**逐节全文**，含来源与哈希 | Public Domain | 中文整节替换（可发布） |
-| `data/scripture/eng-web.coverage.json` + provenance | WEB **只有节覆盖与边界**，无正文 | Public Domain | 目前只用于引文边界核对 |
+| `data/scripture/eng-web.coverage.json` + provenance | WEB **逐节正文**（31,098 节，载入时校验内容哈希），用途标为 `quotation_boundary_coverage_only` | Public Domain | 只用于判断引文是否整节、节边界在哪里；不显示、不配音、不翻译 |
 | `docs/scripture-adjudication-path.zh.md` + `review/scripture*.py` | Layer 2 引文裁定：候选队列、机器裁定、付费前门、收据格式 | — | 可直接复用的原则与校验器 |
 | 英文表审核页（`apps/review-web/english.html`） | 逐句改字、两遍差异、标记过滤 | — | 增补「读经」标记与节范围确认 |
 
 ### 2.3 缺什么
 
-1. 英文**边界参考正文**：只有覆盖没有正文，无法把 ASR 词对到节。需要固定一份**仅内部使用、不发布**的英文正文（建议 WEB，公有领域、与现有 provenance 同一提交）。
+1. ~~英文边界参考正文~~：已有。上面的 WEB 文件带逐节正文，2026-10-08 起就只用于边界判断、不发布；对齐直接用它，不另引入新版本。
 2. 韩语/西语**各自的标准版本**：需要选一个公有领域或有授权的版本，并固定来源、哈希与许可；未固定前这两个语言不做替换。
 3. 识别与对齐的实现、契约、审核页面与测试。
 
@@ -52,20 +52,23 @@
 ```
 {
   "schemaVersion": "sermon-scripture-alignment-v1",
+  "implementation": {"script": "experiments/sentence-first-agent/l1_scripture.py", "version": "…", "sha256": "…"},
+  "anchorManifestJsonSha256": "<anchor-manifest.json 规范哈希>",
   "sourceMediaSha256": "<media sha256>",
-  "wordTimingsSha256": "<words.json 哈希>",
-  "editions": {
-    "eng-web": {"role": "boundary_reference_only", "sha256": "<内部正文哈希>", "license": "Public Domain",
-                 "purpose": "不发布；只用于判定节边界"}
-  },
-  "passage": {"book": "REV", "chapters": [21, 22], "declared": "启示录 21:9–21"},
+  "editions": {"eng-web": {"role": "boundary_reference_only", "contentSha256": "<WEB 内容哈希>", "license": "Public Domain"}},
+  "declaredPassages": [{"book": "REV", "chapter": 21, "verseStart": 9, "verseEnd": 21, "declared": "Revelation 21:9-21"}],
+  "mentions": [{"sourceUnitId": "u0002", "book": "REV", "chapter": 21, "text": "Revelation chapter 21"}],
+  "humanApproval": false,
   "spans": [
-    {"spanId": "s01", "kind": "direct_quote",            // direct_quote | partial_quote | paraphrase | reference_only
-     "reference": {"book": "REV", "chapter": 21, "verseStart": 9, "verseEnd": 11},
-     "unitIds": ["u0086", "u0087", "u0088", "u0089"],
+    {"spanId": "s01", "kind": "direct_quote",                   // direct_quote | partial_quote（机器只判这两类）
+     "reference": {"book": "REV", "chapter": 21, "verseStart": 9, "verseEnd": 11}, "canonicalRef": "REV 21:9-11",
+     "sourceUnitIds": ["u0086", "u0087", "u0088", "u0089"],
      "startSeconds": 487.0, "endSeconds": 516.4,
-     "evidence": {"method": "token_alignment", "matched": 71, "total": 78, "threshold": 0.85},
-     "decision": {"status": "confirmed", "by": "human", "at": "<ISO>"}}
+     "verses": [{"verse": 9, "sourceUnitIds": ["u0086", "u0087"], "startSeconds": 487.0, "endSeconds": 498.0,
+                 "startsInsideUnit": false, "endsInsideUnit": false,
+                 "verseCoverage": 0.87, "lengthRatio": 1.0, "wholeVerse": true, …}, …],
+     "evidence": {"method": "content_word_alignment", "matched": 41, "contentWords": 52, "unitPrecision": […], "thresholds": {…}},
+     "decision": {"status": "pending", "by": "machine", "humanApproval": false, "reasons": ["verse_across_units"]}}
   ]
 }
 ```
@@ -74,13 +77,14 @@
 
 - **英文文字不改**；`unitIds` 只做标记与节绑定，句子内容来自转写。
 - `kind` 沿用现有裁定制：整节 `direct_quote`；只念片段 `partial_quote`（按原话翻译）；明显转述 `paraphrase`；只提出处 `reference_only`。
-- **对齐**：先识别（候选 + 信号 + 逐词比对），再把 span 内的词时间映射到节边界；节边界时间取该节首个词/末个词的词级时间。
-- **未定 / 不一致**（匹配不足、跨节拼接、引号不配对、版本缺节）：`decision.status = pending`，在英文表页标出并要求人工处理；**不阻塞整轮**，但该 span 不做下游替换。
+- **识别**：候选章来自讲道里明说的「书卷 + 章」（如 "Revelation chapter 21"、"Ecclesiastes 3:11"）和开工时声明的经文（`--passage`），明说的章同时带上下一章（读经常跨章）。一个单元的实词有 ≥60%（且至少 3 个）落在某章连续 3 节以内，就算读经单元；连续的读经单元组成一个 span。讲员念的不是 WEB（例：讲员 "Come, I will show you the bride"，WEB "Come here. I will show you the wife, the Lamb's bride"），所以不用逐词相等，沿用 `english_scripture_coverage` 的实词覆盖度：每节实词覆盖 ≥0.4、长度比 0.7–1.5、否定词一致才算整节。
+- **对齐**：span 内每个词用单调对齐（节号只增不减）标到一节；相邻两节的分界只看各自独有的词（两节共有的词，如 21:10 末尾和 21:11 开头的 God，不会把分界拉进句子中间），优先落在单元起点，其次落在标点之后。节的起止时间取该节首个词/末个词的词级时间。
+- **机器结论**：`decision.by = machine`、`humanApproval = false`；没有问题时 `status = proposed`，有原因时 `status = pending` 并写 `reasons`（`verse_not_read_whole`、`verse_skipped_inside_span`、`verse_across_units`、`verse_boundary_inside_unit`、`negation_mismatch`）。`confirmed` 只出现在英文审核的收据里，不写回 `scripture.json`。**不阻塞整轮**：没有确认的 span 按原话翻译。
 
 ### 3.2 英文表审核（Layer 1 门）
 
 - 英文表页新增标记 **「直接读经 · 启 21:9–11」**，可展开显示：转写原句、节范围、匹配证据（命中词数/总数）、对齐到的起止时间。
-- 审核人可以：确认、改节范围（例如 21:9 起）、或改判为转述；每个 span 的决定写入收据 `sermon-scripture-span-review-v1`（绑定 `scripture.json` 哈希与节范围）。
+- 审核人可以：确认、改节范围（例如 21:9 起）、或改判为转述；每个 span 的决定写入收据 `sermon-scripture-span-review-v1`（绑定 `scripture.json` 规范哈希；每条 `decision` 为 `confirmed` 或 `as_spoken`，可带改判后的 `kind` 与 `reference`）。改了节范围的 span 要用新范围重跑 `l1.scripture`，Layer 2 遇到范围与对齐不一致会拒绝（`skipped_reference_changed`），不会按改后的范围猜单元。
 - `pending` 的 span 在页面上排在最前；批准英文表时若仍有 `pending`，页面明确列出并要求逐条处理（或明确选择「按原话处理」）。
 - 机器识别与对齐是**机器证据**（`humanApproval=false`），人工确认后才进入下游替换；没有人工确认时按原话翻译，并在运行报告里记原因。
 
@@ -93,27 +97,31 @@
  "locale": "zh-Hans", "edition": {"id": "cmn-cu89s", "sha256": "<哈希>", "license": "Public Domain"},
  "spans": [{"spanId": "s01", "reference": {"book": "REV", "chapter": 21, "verseStart": 9, "verseEnd": 11},
             "units": [{"unitId": "u0086", "verse": 9, "text": "<CUV 该节原文>", "sourceUnitIds": ["u0086","u0087"]}, ...]}],
- "status": "applied"      // applied | skipped_no_edition | skipped_partial | skipped_unconfirmed
+ "status": "applied"      // 整体：applied | skipped_no_edition | nothing_to_apply | skipped
 }
+// 每个 span 的 status：applied | skipped_no_edition | skipped_unconfirmed | skipped_partial |
+//   skipped_reference_changed | skipped_verse_across_units | skipped_unit_not_in_run | skipped_edition_missing_verse
 ```
 
 规则：
 
 - 只对 `decision.status = confirmed` 且 `kind = direct_quote` 的 span 替换；`partial_quote`/`paraphrase`/`reference_only` 不替换。
 - 替换文本必须与固定版本**逐字相等**（沿用现有裁定器的精确匹配校验）；找不到或不等就拒绝该 span（`skipped_*`），不改写、不拼凑。
-- **按节断句**：整节引用每节一个单元（或连续节合并为一个单元，若合并后口播时长可控）；替换后的单元进入 `speech.jsonl`，TTS 重新合成本批次；字幕/正文按同一单元生成，保证「译文—口播—字幕」同一节边界。
+- **按节断句**：每节必须正好落在一句里、每句只含整节（一句可含连续几节）；否则该 span 拒绝（`skipped_verse_across_units`），不在 Layer 2 拼接或拆分。ASR 把一节拆成两句（21:9 → u0086/u0087）时，按节重切放在哪一层是待定问题（§七第 4 条）；推荐在英文表确认读经时一并按节重切（英文字不变，只合并/拆分单元），这样下游仍是一句一单元。
+- **写入方式**：`l2_scripture.py --review-out` 把替换文本写成 `review.json` 的 `revisions`（备注 `scripture: cmn-cu89s REV 21:10`，原有修订记为 `replaces: …`），由 `build_speech.py` 同时写进 `translations.jsonl` 和 `speech.jsonl`，所以字幕、正文、口播同源。CUV 的补字括号（`[圣]灵`）字幕保留，口播用 `spokenForms` 读作「圣灵」。
 - 没有固定版本（当前 ko/es）：`status = skipped_no_edition`，正常翻译并在语言审核页标注「本语言未启用标准经文替换」。
 - 收据绑定：`scripture.json` 哈希、span 决定哈希、edition 哈希、替换后文本哈希；任一变化使该语言的下游审核作废（Layer 2/3 失效规则不变）。
 
 ## 四、流水线位置
 
 ```
-L1：… l1.whisperx（词级时间）→ 【新增 l1.scripture（识别 + 按节对齐）】→ l1.anchor（拆句）→ l1.rows → 英文表审核
+L1：… l1.whisperx（词级时间）→ l1.anchor（拆句）→ 【新增 l1.scripture（识别 + 按节对齐）】→ l1.rows → 英文表审核
 L2：翻译 → 【新增 l2.scripture（按语言替换整节、按节断句）】→ 口播稿/预检 → 独立审核 → 口播稿
 L3：配音/合轨/对齐/整轨听审（替换后的批次重配）
 ```
 
-- `l1.scripture` 只写 `scripture.json` 与英文表标记，不改英文、不改时间轴；重跑必须确定（同输入同输出）。
+- `l1.scripture` 要引用单元编号，所以在 `l1.anchor` 之后、`l1.rows` 之前；它只写 `scripture.json` 与英文表标记，不改英文、不改时间轴；重跑字节一致（测试覆盖）。
+- `l2.scripture` 在周六流程里放在 `l2.audit` 之后、`l2.speech` 之前（审计的修订先落进 `review.json`，再由经文替换覆盖对应句）。
 - `l2.scripture` 在翻译之后运行（此时译文已存在，替换只覆盖整节引用；片段仍用译文）；之后的 `speech` 按新单元重建，受影响的 TTS 批次重配。
 - 字幕与正文使用替换后的文本；音频与文本同源，避免「字幕是 CUV、音频是意译」的分叉。
 
@@ -133,9 +141,11 @@ L3：配音/合轨/对齐/整轨听审（替换后的批次重配）
 
 ## 七、需要决定
 
-1. **英文边界参考**固定 WEB 正文（公有领域、仅内部使用、不发布），可以吗？
+1. ~~英文边界参考固定 WEB 正文~~：仓库已有，直接沿用（见 §2.3）。
 2. **韩语/西语**固定哪个版本（需公有领域或明确授权）：韩语（개역한글/其他公有领域译本）、西语（Reina-Valera 1909 等）。
 3. 本周是否补做（与 Pew 修正合并），还是从下一周开始生效。
+4. 一节被 ASR 拆成两句时，按节重切放在哪一层：英文表确认时在 Layer 1 重切（推荐），或 Layer 2 合并单元，或跨句的节先不替换。
+5. 现有引文裁定路径的政策表把韩语/西语写成 NKRV-1998、RVR60-1960，这两个都是有版权的版本、也没有出版方核验；选版本时一并决定是否改成公有领域版本（如 개역한글、Reina-Valera 1909）。
 
 ## 八、验收标准
 
@@ -161,3 +171,15 @@ L3：配音/合轨/对齐/整轨听审（替换后的批次重配）
 - [逐句优先 runbook](../../experiments/sentence-first-agent/AGENTS.md)：Layer 1/2/3 的人工门与恢复方式。
 - [四层合同](../multilingual-production-interfaces.zh.md)：身份、失效与审核绑定。
 - [自动周产](../weekly-auto-production.zh.md)：阶段顺序与发布授权。
+
+## 十一、实现状态
+
+| 部分 | 状态 | 位置 |
+|---|---|---|
+| 识别 + 按节对齐，`sermon-scripture-alignment-v1` | 已实现，离线测试 | `experiments/sentence-first-agent/l1_scripture.py`，`schemas/sermon-scripture-alignment-v1.schema.json` |
+| 英文审核收据 `sermon-scripture-span-review-v1` | 契约已定，Layer 2 校验绑定与 `humanApproval`；页面还不产出 | `schemas/sermon-scripture-span-review-v1.schema.json` |
+| 中文 CUV 逐节替换，`sermon-scripture-locale-application-v1` | 已实现，离线测试；ko/es 一律 `skipped_no_edition` | `experiments/sentence-first-agent/l2_scripture.py`，`schemas/sermon-scripture-locale-application-v1.schema.json` |
+| 周六流程接入（`l1.scripture`、`l2.scripture` 阶段）、英文表页「直接读经」标记与确认、按节重切 | 未做，等 §七第 4 条 | `tools/ops/weekly_auto.py`、`l1_review_rows.py`、`apps/review-web/english.html` |
+| 真实周次验收（A1–A5） | 未做；本机命令见 PR | — |
+
+测试：`tests/test_scripture_spans.py`（跨译本识别、节边界与共有词、片段与评论不误判、重跑字节一致、拒绝码、ko/es 不替换、`review.json` 写入）。
