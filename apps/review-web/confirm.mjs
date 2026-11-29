@@ -3,9 +3,8 @@
 import { $, h, loadGate, showFatal, setupDecision, createDraft, fmtWhen, LOCALE_NAMES } from "./gate.mjs";
 
 let gate, data, decision, draft;
-// items: "<locale>:<key>" -> "problem" | "ok". Only problems are marked, except the items the gate marks
-// required (playback, subtitles following): those need one tap on 正常, since seeing them work on this
-// device is what the step is for. Any other unmarked item is recorded as "default_ok".
+// items: "<locale>:<key>" -> "problem". Only problems are marked; an unmarked item is recorded as
+// "default_ok" (normal by default), which the receipt keeps apart from an item marked by hand.
 const state = { items: {}, notes: {} };
 
 function render() {
@@ -15,12 +14,10 @@ function render() {
       locale.appUrl ? [" · ", h("a", { href: locale.appUrl, target: "_blank", rel: "noopener", text: "在 App 里打开" })] : null),
     data.items.map(item => {
       const key = `${locale.locale}:${item.key}`;
-      const problem = state.items[key] === "problem", ok = state.items[key] === "ok";
+      const problem = state.items[key] === "problem";
       return h("div", { class: "row-tools" },
-        h("span", {}, item.label, item.required ? h("span", { class: "flag warn", text: "必看" }) : null),
-        item.required ? h("button", { type: "button", class: "small push", "aria-pressed": String(ok), disabled: gate.state !== "open",
-          "aria-label": `${item.label}正常`, dataset: { item: key, value: "ok" }, text: ok ? "✓ 正常" : "正常" }) : null,
-        h("button", { type: "button", class: `small issue-toggle${item.required ? "" : " push"}`, "aria-pressed": String(problem), disabled: gate.state !== "open",
+        h("span", {}, item.label, item.required ? h("span", { class: "flag", text: "重点看" }) : null),
+        h("button", { type: "button", class: "small issue-toggle push", "aria-pressed": String(problem), disabled: gate.state !== "open",
           "aria-label": `${item.label}有问题`, dataset: { item: key, value: "problem" }, text: problem ? "✕ 有问题" : "有问题" }));
     }),
     // The note box appears once something in this language is marked, so an all-normal check stays short.
@@ -37,22 +34,18 @@ function device() {
 function collect(verdict) {
   const problems = Object.entries(state.items).filter(([, value]) => value === "problem").map(([key]) => key);
   const total = data.locales.length * data.items.length;
-  const missing = data.locales.flatMap(locale => data.items.filter(item => item.required && !state.items[`${locale.locale}:${item.key}`])
-    .map(item => `${LOCALE_NAMES[locale.locale] || locale.locale}的「${item.label}」`));
-  const required = data.locales.length * data.items.filter(item => item.required).length;
   let blocked = null;
   if (problems.length) blocked = `有 ${problems.length} 项标了有问题，请用「报告问题」提交`;
-  else if (missing.length) blocked = `必看项还没点正常：${missing[0]}${missing.length > 1 ? ` 等 ${missing.length} 项` : ""}`;
   return {
     blocked, hasIssues: problems.length > 0,
-    ready: `必看 ${required} 项已点正常，其余 ${total - required} 项按默认正常`,
+    ready: `没标问题的 ${total} 项按正常记录`,
     payload: { pageId: data.pageId, locales: Object.fromEntries(data.locales.map(locale => [locale.locale, {
-      items: Object.fromEntries(data.items.map(item => [item.key, state.items[`${locale.locale}:${item.key}`] || (item.required ? "not_checked" : "default_ok")])),
+      items: Object.fromEntries(data.items.map(item => [item.key, state.items[`${locale.locale}:${item.key}`] === "problem" ? "problem" : "default_ok"])),
       note: (state.notes[locale.locale] || "").trim() }])), device: device(),
       approval: { mode: "default_approve_unmarked", items: total, problemItems: problems.length } },
     summary: [
       verdict === "approved" ? "确认：在这台设备上看到的都正常" : "报告问题",
-      `共 ${total} 项：必看 ${required} 项逐项点过，标了有问题 ${problems.length} 项，其余按默认正常`,
+      `共 ${total} 项：标了有问题 ${problems.length} 项，其余 ${total - problems.length} 项按默认正常`,
       "默认正常的项目在收据里记为 default_ok，和标了问题的分开",
       "这是设备上的确认，不代表现场使用的验收",
     ],
@@ -86,8 +79,7 @@ async function main() {
   $("locales").addEventListener("click", event => {
     const button = event.target.closest("button[data-item]");
     if (!button) return;
-    const { item, value } = button.dataset;
-    if (state.items[item] === value) delete state.items[item]; else state.items[item] = value;
+    if (state.items[button.dataset.item] === "problem") delete state.items[button.dataset.item]; else state.items[button.dataset.item] = "problem";
     render(); decision.refresh();
   });
   $("locales").addEventListener("input", event => {
