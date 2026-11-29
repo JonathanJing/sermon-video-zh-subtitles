@@ -120,11 +120,6 @@ label.field > span { color: var(--muted); }
 .row .secondary { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .row .before { color: var(--muted); font-size: 13px; text-decoration: line-through; }
 .row-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.row-tools .push { margin-left: auto; }
-button.link { min-height: 30px; padding: 2px 8px; font-size: 13px; background: transparent; border-color: var(--line); color: var(--accent); border-radius: 999px; }
-details.card:not([open]) { gap: 0; }
-button.issue-toggle[aria-pressed="true"] { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); font-weight: 600; }
-.row.issue .issue-box { display: grid; gap: 8px; padding: 8px; border-radius: 9px; background: var(--danger-bg); }
 .play { min-width: 42px; }
 
 /* Checks */
@@ -142,6 +137,13 @@ button.issue-toggle[aria-pressed="true"] { background: var(--danger-bg); color: 
 .status-list li[data-ok="false"] { border-color: var(--danger); }
 .status-list li[data-ok="false"] .mark { color: var(--danger); }
 .status-list small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Row actions: one problem toggle per row, pushed to the right edge */
+.row-tools .push { margin-left: auto; }
+button.link { min-height: 30px; padding: 2px 8px; font-size: 13px; background: transparent; border-color: var(--line); color: var(--accent); border-radius: 999px; }
+details.card:not([open]) { gap: 0; }
+button.issue-toggle[aria-pressed="true"] { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); font-weight: 600; }
+.row.issue .issue-box { display: grid; gap: 8px; padding: 8px; border-radius: 9px; background: var(--danger-bg); }
 
 .gate-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .gate-item { display: grid; grid-template-columns: 1fr max-content; gap: 4px 12px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; text-decoration: none; }
