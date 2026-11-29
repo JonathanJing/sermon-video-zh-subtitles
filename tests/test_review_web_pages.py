@@ -132,7 +132,7 @@ def test_unmarked_items_pass_by_default_and_the_decision_says_so():
     assert '"data-act": "pass"' not in track and 'mode: "default_approve_unmarked"' in track
     assert 'info.mode === "partial"' in track, "the measured listening requirement still blocks an approval"
     confirm = (WEB / "confirm.mjs").read_text(encoding="utf-8")
-    assert '"default_ok"' in confirm and '"not_checked"' not in confirm
+    assert '"default_ok"' in confirm and 'item.required' in confirm, "required items (playback, subtitles) still need an explicit 正常"
     speakers = (WEB / "speakers.mjs").read_text(encoding="utf-8")
     assert "defaultedUnits" in speakers and "两个标签不能是同一位讲员" in speakers
     study = (WEB / "study.mjs").read_text(encoding="utf-8")
