@@ -26,7 +26,7 @@
 现状问题（两点都必须由本设计解决）：
 
 - **断句与节边界无关**：ASR 按停顿切句，21:9 被拆成 u0086/u0087；下游译文与字幕因此无法按节稳定对齐。
-- **下游没有版本可依据**：中文可以核对 CUV，韩语/西语没有固定版本；现有裁定制对这两种语言直接拒绝。
+- **下游版本状态不一**：中文可以核对 CUV。韩语/西语在 `scripts/scripture_editions.py` 已登记 NKRV-1998（개역개정）和 RVR60-1960，按哈希固定，正文不进 Git（放 `artifacts/scripture-downloads/`），但状态仍是 `third_party_claim_pending_publisher_comparison`，政策表的 `citationUseStatus` 也是 `pending`；现有裁定制因此不收录这两种语言的整节。
 
 ### 2.2 现有资产
 
@@ -40,7 +40,7 @@
 ### 2.3 缺什么
 
 1. ~~英文边界参考正文~~：已有。上面的 WEB 文件带逐节正文，2026-10-08 起就只用于边界判断、不发布；对齐直接用它，不另引入新版本。
-2. 韩语/西语**各自的标准版本**：需要选一个公有领域或有授权的版本，并固定来源、哈希与许可；未固定前这两个语言不做替换。
+2. 韩语/西语的版本**已登记、未核验**（见 §2.1）：缺的是出版方比对和引用授权的结论，不是版本本身。
 3. 识别与对齐的实现、契约、审核页面与测试。
 
 ## 三、契约
@@ -105,9 +105,9 @@
  "locale": "zh-Hans", "edition": {"id": "cmn-cu89s", "sha256": "<哈希>", "license": "Public Domain"},
  "spans": [{"spanId": "s01", "reference": {"book": "REV", "chapter": 21, "verseStart": 9, "verseEnd": 11},
             "units": [{"unitId": "u0086", "verse": 9, "text": "<CUV 该节原文>", "sourceUnitIds": ["u0086","u0087"]}, ...]}],
- "status": "applied"      // 整体：applied | skipped_no_edition | nothing_to_apply | skipped
+ "status": "applied"      // 整体：applied | skipped_no_edition | skipped_edition_not_verified | skipped_edition_unavailable | nothing_to_apply | skipped
 }
-// 每个 span 的 status：applied | skipped_no_edition | skipped_unconfirmed | skipped_partial |
+// 每个 span 的 status：applied | skipped_no_edition | skipped_edition_not_verified | skipped_edition_unavailable | skipped_unconfirmed | skipped_partial |
 //   skipped_reference_changed | skipped_verse_across_units | skipped_unit_not_in_run | skipped_edition_missing_verse
 ```
 
@@ -118,7 +118,7 @@
 - **按节断句**：每节必须正好落在一句里、每句只含整节（一句可含连续几节）；否则该 span 拒绝（`skipped_verse_across_units`），不在 Layer 2 拼接或拆分。ASR 把一节拆成两句（21:9 → u0086/u0087）时，在英文表确认读经后按节重切（用户 2026-11-29 决定，见 §3.4），下游仍是一句一单元。
 - **之后的改写不碰经文**：同步口语化、精简（`opus_tasks.py rewrite`）、落后回环（`lag_loop.py`）都跳过已替换的句子；整轨返修（`opus_tasks.py repair`）要求改写已替换的句子时拒绝，要改只能回英文表改结论。周六流程重建 `spokenForms` 时保留经文补字括号的读法。
 - **写入方式**：`l2_scripture.py --review-out` 把替换文本写成 `review.json` 的 `revisions`（备注 `scripture: cmn-cu89s REV 21:10`，原有修订记为 `replaces: …`），由 `build_speech.py` 同时写进 `translations.jsonl` 和 `speech.jsonl`，所以字幕、正文、口播同源。CUV 的补字括号（`[圣]灵`）字幕保留，口播用 `spokenForms` 读作「圣灵」。
-- 没有固定版本（当前 ko/es）：`status = skipped_no_edition`，正常翻译并在语言审核页标注「本语言未启用标准经文替换」。
+- 韩语/西语用仓库已登记的 NKRV-1998、RVR60-1960（与引文裁定路径同一个登记表、同一套哈希校验）。登记状态不是 `verified_pinned_source` 时 `skipped_edition_not_verified`，正常翻译；状态改成已核验后自动启用，文件缺失或哈希不符则 `skipped_edition_unavailable`。没有登记版本的语言 `skipped_no_edition`。
 - 收据绑定：`scripture.json` 哈希、span 决定哈希、edition 哈希、替换后文本哈希；任一变化使该语言的下游审核作废（Layer 2/3 失效规则不变）。
 
 ## 四、流水线位置
@@ -145,16 +145,16 @@ L3：配音/合轨/对齐/整轨听审（替换后的批次重配）
 
 - 命中 span：启 21:9–11、启 22:1–3、启 22:18–20、传 3:11（约 12–14 个单元）。
 - 中文：按 CUV 逐节替换这三个启示录 span（传 3:11 为部分引用，按原话）；重配受影响批次、重开中文整轨审核。
-- 韩语/西语：版本未固定前保持正常翻译，不替换。
+- 韩语/西语：登记版本未核验前保持正常翻译，不替换。
 - 与 `u0020 peer → Pew` 的 Layer 1 修正合并成一次修订（同一次英文表 revision），避免两次重配与两次发布。
 
 ## 七、需要决定
 
 1. ~~英文边界参考固定 WEB 正文~~：仓库已有，直接沿用（见 §2.3）。
-2. **韩语/西语**固定哪个版本（需公有领域或明确授权）：韩语（개역한글/其他公有领域译本）、西语（Reina-Valera 1909 等）。
+2. **韩语/西语**：是否启用已登记的 NKRV-1998 / RVR60-1960。两个都是有版权的译本，启用前需要引用授权的结论和出版方比对；启用就是把登记表的 `verification` 改成 `verified_pinned_source`，代码不用再改。也可以改登记公有领域译本（개역한글、Reina-Valera 1909）。
 3. 本周是否补做（与 Pew 修正合并），还是从下一周开始生效。
 4. ~~一节被 ASR 拆成两句时按节重切放在哪一层~~：用户 2026-11-29 选了英文表确认时在 Layer 1 重切（§3.4）。
-5. 现有引文裁定路径的政策表把韩语/西语写成 NKRV-1998、RVR60-1960，这两个都是有版权的版本、也没有出版方核验；选版本时一并决定是否改成公有领域版本（如 개역한글、Reina-Valera 1909）。
+5. （并入第 2 条。）
 
 ## 八、验收标准
 
@@ -163,7 +163,7 @@ L3：配音/合轨/对齐/整轨听审（替换后的批次重配）
 | A1 | `l1.scripture` 在真实周次产出 `scripture.json`：span 的单元、节范围、起止时间齐全；英文文字与时间轴未被改动；同输入重跑字节一致 |
 | A2 | 英文表页显示「直接读经 · 书卷 章:节」；人工确认后收据绑定 `scripture.json` 与 span 决定；未确认的 span 按原话处理并记录原因 |
 | A3 | 中文整节引用与 CUV 逐字相等、按节断句；`speech`/字幕/正文同一单元；受影响 TTS 批次重配；整轨听审收据绑定替换后哈希 |
-| A4 | 无固定版本的语言 `status=skipped_no_edition`，页面与报告写明；不出现伪造标准经文 |
+| A4 | 版本未核验的语言 `skipped_edition_not_verified`、没有登记版本的语言 `skipped_no_edition`，页面与报告写明；不出现伪造标准经文 |
 | A5 | 片段引用、跨节拼接、版本缺节、匹配不足等场景有明确拒绝码与测试；改动一处 span 只使该语言下游失效 |
 
 ## 九、风险
@@ -189,9 +189,9 @@ L3：配音/合轨/对齐/整轨听审（替换后的批次重配）
 | 按节重切 | 已实现（`splitBefore`） | `experiments/sentence-first-agent/l1_anchor.py revise` |
 | 英文表「直接读经」标记与确认 | 已实现（行数据 + 页面 + 演示数据） | `l1_review_rows.py --scripture`，`apps/review-web/english.mjs` |
 | 审核收据 `sermon-scripture-span-review-v1` | 周六流程在批准时写 | `tools/ops/weekly_auto.py`（`scripture_recut`），`schemas/sermon-scripture-span-review-v1.schema.json` |
-| 中文 CUV 逐节替换，`sermon-scripture-locale-application-v1` | 已实现，周六流程 `l2.scripture`；ko/es 一律 `skipped_no_edition` | `experiments/sentence-first-agent/l2_scripture.py` |
+| 中文 CUV 逐节替换，`sermon-scripture-locale-application-v1` | 已实现，周六流程 `l2.scripture`；ko/es 接到已登记的 NKRV-1998 / RVR60-1960，未核验前 `skipped_edition_not_verified` | `experiments/sentence-first-agent/l2_scripture.py` |
 | 改写、精简、落后回环、返修不碰已替换的句子 | 已实现 | `opus_tasks.py`、`lag_loop.py` |
 | 开工时声明经文段（`--passage`） | 驱动读 `record.episode.passages`，开工页面还没有这一项 | `tools/ops/weekly_auto.py` |
 | 真实周次验收（A1–A5）、手机上的英文表页面 | 未做 | — |
 
-测试：`tests/test_scripture_spans.py`（跨译本识别、节边界与共有词、片段与评论不误判、重跑字节一致、重切只重组词、拒绝码、ko/es 不替换、`review.json` 写入），`tests/test_weekly_auto_scripture.py`（标记 → 确认 → 重切再批准 → 收据 → 中文轨用 CUV，韩/西不变；待定段不能批准；按原话；没有读经的周次不变）。关掉识别：`config/weekly-sermon-auto.json` 加 `"scripture": {"detect": false}`。
+测试：`tests/test_scripture_spans.py`（跨译本识别、节边界与共有词、片段与评论不误判、重跑字节一致、重切只重组词、拒绝码、ko/es 未核验不替换而核验后从哈希校验过的文件取经文、`review.json` 写入），`tests/test_weekly_auto_scripture.py`（标记 → 确认 → 重切再批准 → 收据 → 中文轨用 CUV，韩/西不变；待定段不能批准；按原话；没有读经的周次不变）。关掉识别：`config/weekly-sermon-auto.json` 加 `"scripture": {"detect": false}`。

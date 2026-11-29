@@ -192,16 +192,61 @@ def test_review_json_carries_the_verses_for_build_speech():
     assert updated["spokenForms"] == {"[圣]": "圣"} and review["revisions"]["s0004"]["target"] == "旧"
 
 
-@pytest.mark.parametrize("locale", ["ko", "es"])
-def test_a_locale_without_a_pinned_edition_is_never_replaced(locale):
+@pytest.mark.parametrize("locale,edition", [("ko", "NKRV-1998"), ("es", "RVR60-1960")])
+def test_a_registered_edition_that_is_not_verified_is_never_used(locale, edition):
     sentences = merged(READING, 3, 4)
     alignment = l1_scripture.detect(manifest(sentences))
     rows, translations = run_files(sentences)
     result = l2_scripture.apply(alignment, locale=locale, sentences=rows, translations=translations,
                                 review=receipt(alignment, {"s01": "confirmed"}))
     jsonschema.validate(result, schema("sermon-scripture-locale-application-v1"))
+    assert result["status"] == "skipped_edition_not_verified" and result["edition"]["id"] == edition
+    assert result["edition"]["verification"] == "third_party_claim_pending_publisher_comparison"
+    assert {span["status"] for span in result["spans"]} == {"skipped_edition_not_verified"}
+    assert all(span["units"] == [] for span in result["spans"])
+
+
+KO_VERSES = {9: "절 아홉", 10: "절 열", 11: "절 열하나"}       # placeholder words, not scripture text
+
+
+def verified_ko(tmp_path, monkeypatch):
+    """A stand-in NKRV file in the registry's flat format, registered as verified with its own hash."""
+    records = [{"book": "계", "chapter": 21, "verse": verse, "content": text} for verse, text in KO_VERSES.items()]
+    path = tmp_path / "NKRV-1998.json"
+    path.write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
+    spec = {**l2_scripture.scripture_editions.EDITIONS["NKRV-1998"], "verification": l2_scripture.scripture_editions.VERIFIED,
+            "sha256": l2_scripture.scripture_editions._sha256(path)}
+    monkeypatch.setitem(l2_scripture.scripture_editions.EDITIONS, "NKRV-1998", spec)
+    return tmp_path
+
+
+def test_once_the_registry_says_verified_the_korean_verses_come_from_the_hash_checked_file(tmp_path, monkeypatch):
+    directory = verified_ko(tmp_path, monkeypatch)
+    sentences = merged(READING, 3, 4)
+    alignment = l1_scripture.detect(manifest(sentences))
+    rows, translations = run_files(sentences)
+    for row in translations:
+        row["locale"] = "ko"
+    review = receipt(alignment, {"s01": "confirmed"})
+    result = l2_scripture.apply(alignment, locale="ko", sentences=rows, translations=translations, review=review,
+                                editions_directory=directory)
+    jsonschema.validate(result, schema("sermon-scripture-locale-application-v1"))
+    assert result["status"] == "applied" and result["edition"]["id"] == "NKRV-1998"
+    assert [unit["text"] for unit in result["spans"][0]["units"]] == [KO_VERSES[9], KO_VERSES[10], KO_VERSES[11]]
+    # The file changed after it was registered: nothing is replaced.
+    (directory / "NKRV-1998.json").write_text("[]", encoding="utf-8")
+    changed = l2_scripture.apply(alignment, locale="ko", sentences=rows, translations=translations, review=review,
+                                 editions_directory=directory)
+    assert changed["status"] == "skipped_edition_unavailable" and changed["summary"]["sentencesReplaced"] == 0
+
+
+def test_a_locale_with_no_registered_edition_is_skipped():
+    sentences = merged(READING, 3, 4)
+    alignment = l1_scripture.detect(manifest(sentences))
+    rows, translations = run_files(sentences)
+    result = l2_scripture.apply(alignment, locale="fr", sentences=rows, translations=translations,
+                                review=receipt(alignment, {"s01": "confirmed"}))
     assert result["status"] == "skipped_no_edition" and result["edition"] is None
-    assert {span["status"] for span in result["spans"]} == {"skipped_no_edition"}
 
 
 def test_refusals_unconfirmed_split_verse_changed_range_and_stale_receipt():

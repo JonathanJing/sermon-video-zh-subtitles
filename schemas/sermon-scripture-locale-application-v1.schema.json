@@ -38,7 +38,8 @@
             "id",
             "name",
             "license",
-            "contentSha256"
+            "contentSha256",
+            "verification"
           ],
           "properties": {
             "id": {
@@ -52,6 +53,12 @@
             },
             "contentSha256": {
               "$ref": "#/$defs/sha256"
+            },
+            "verification": {
+              "enum": [
+                "verified_pinned_source",
+                "third_party_claim_pending_publisher_comparison"
+              ]
             }
           }
         }
@@ -96,7 +103,9 @@
         "applied",
         "skipped_no_edition",
         "nothing_to_apply",
-        "skipped"
+        "skipped",
+        "skipped_edition_not_verified",
+        "skipped_edition_unavailable"
       ]
     },
     "spans": {
@@ -140,7 +149,9 @@
               "skipped_reference_changed",
               "skipped_verse_across_units",
               "skipped_unit_not_in_run",
-              "skipped_edition_missing_verse"
+              "skipped_edition_missing_verse",
+              "skipped_edition_not_verified",
+              "skipped_edition_unavailable"
             ]
           },
           "units": {

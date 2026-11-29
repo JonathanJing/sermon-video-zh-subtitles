@@ -161,5 +161,5 @@ def test_confirmed_verses_reach_the_chinese_speech_rows_as_cuv_and_other_languag
     assert review["revisions"][zh["spans"][0]["units"][1]["sentenceId"]]["note"].startswith("scripture: cmn-cu89s REV 21:10")
     for suffix, locale in (("ko", "ko"), ("es", "es")):
         other = json.loads((runs / f"{NAME}-{suffix}" / f"scripture-{locale}.json").read_text())
-        assert other["status"] == "skipped_no_edition"
+        assert other["status"] == "skipped_edition_not_verified"
         assert not any("scripture:" in (r.get("note") or "") for r in json.loads((runs / f"{NAME}-{suffix}" / "review.json").read_text())["revisions"].values())

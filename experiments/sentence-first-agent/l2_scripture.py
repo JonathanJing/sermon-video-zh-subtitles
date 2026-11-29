@@ -14,8 +14,13 @@ Rules (each refusal is a code on the span, never a silent rewrite):
 - only a span the English review confirmed as a direct_quote is replaced (`skipped_unconfirmed`,
   `skipped_partial`); a reviewer who changed the verse range must re-run l1_scripture.py with that
   range first (`skipped_reference_changed`);
-- only a locale with a pinned, verified edition is replaced; today that is zh-Hans with CUV
-  (data/scripture/cmn-cu89s.json, public domain). Every other locale is `skipped_no_edition`;
+- only a locale with a pinned, verified edition is replaced. zh-Hans uses CUV
+  (data/scripture/cmn-cu89s.json, public domain). ko and es use the editions the repository
+  already registers in scripts/scripture_editions.py (NKRV-1998, RVR60-1960): hash-pinned files
+  kept outside Git in artifacts/scripture-downloads/. While an edition's status is not
+  `verified_pinned_source` its spans are `skipped_edition_not_verified`; a verified edition whose
+  file is absent or changed is `skipped_edition_unavailable`. Any other locale is
+  `skipped_no_edition`;
 - each verse must sit in exactly one sentence and each sentence in the span must hold whole verses
   (`skipped_verse_across_units`); a verse split by the transcription is re-cut in the English table
   first, never patched here;
@@ -40,15 +45,39 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import cuv_scripture  # noqa: E402
+from scripts import scripture_editions  # noqa: E402
 
 SCHEMA = "sermon-scripture-locale-application-v1"
 ALIGNMENT_SCHEMA = "sermon-scripture-alignment-v1"
 REVIEW_SCHEMA = "sermon-scripture-span-review-v1"
 VERSION = "2026-11-29-v1"
-# Locales with a pinned, hash-verified edition whose text may be published. Korean and Spanish
-# wait for an edition to be chosen and verified (design section 7); until then they are skipped.
-EDITIONS = {"zh-Hans": {"id": cuv_scripture.EDITION_ID, "name": "新标点和合本（简体，神版）", "license": "Public Domain",
-                        "contentSha256": cuv_scripture.LIBRARY_CONTENT_SHA256}}
+# The edition each locale uses. CUV is in Git and verified against its source archive. The ko and
+# es editions are the ones scripts/scripture_editions.py registers: the same registry, status and
+# hash check the Layer 2 adjudication gate uses, so the two scripture paths cannot disagree.
+CUV = {"id": cuv_scripture.EDITION_ID, "name": "新标点和合本（简体，神版）", "license": "Public Domain",
+       "contentSha256": cuv_scripture.LIBRARY_CONTENT_SHA256, "verification": scripture_editions.VERIFIED}
+REGISTERED = {"ko": "NKRV-1998", "es": "RVR60-1960"}
+
+
+def edition_for(locale: str) -> dict | None:
+    """The locale's edition record, with its verification status as the registry states it now."""
+    if locale == "zh-Hans":
+        return dict(CUV)
+    edition_id = REGISTERED.get(locale)
+    if edition_id is None:
+        return None
+    spec = scripture_editions.EDITIONS[edition_id]
+    return {"id": edition_id, "name": edition_id, "license": "not in Git; citation use recorded in config/target-language-policies",
+            "contentSha256": spec["sha256"], "verification": spec["verification"]}
+
+
+def load_library(locale: str, directory: Path | None = None):
+    """The verified verse library: CUV from Git, or a registered edition after its file's hash check."""
+    if locale == "zh-Hans":
+        return cuv_scripture.CuvLibrary.from_path()
+    return scripture_editions.load(REGISTERED[locale], **({"directory": directory} if directory else {}))
+
+
 # CUV marks words supplied by the translators with brackets ("[圣]灵"); the subtitle keeps them,
 # the voice reads the word without them.
 BRACKETED = re.compile(r"\[([^\[\]]+)\]")
@@ -129,13 +158,20 @@ def unit_verses(span: dict) -> tuple[dict[str, list[int]], str | None]:
 
 
 def apply(alignment: dict, *, locale: str, sentences: list[dict], translations: list[dict],
-          review: dict | None, library: cuv_scripture.CuvLibrary | None = None) -> dict:
+          review: dict | None, library=None, editions_directory: Path | None = None) -> dict:
     if alignment.get("schemaVersion") != ALIGNMENT_SCHEMA:
         raise ApplicationError("alignment_schema")
     decisions = check_review(review, alignment)
     by_unit = {row["sourceUnitId"]: row["id"] for row in sentences if row.get("sourceUnitId")}
     targets = {row["id"]: row for row in translations}
-    edition = EDITIONS.get(locale)
+    edition = edition_for(locale)
+    verified = bool(edition) and edition["verification"] == scripture_editions.VERIFIED
+    unavailable = False
+    if verified and library is None:
+        try:
+            library = load_library(locale, editions_directory)
+        except cuv_scripture.CuvError:                      # file absent or its hash differs from the registry
+            unavailable = True
     out_spans, replaced = [], []
     for span in alignment["spans"]:
         record = {"spanId": span["spanId"], "reference": span["reference"], "canonicalRef": span["canonicalRef"],
@@ -144,6 +180,10 @@ def apply(alignment: dict, *, locale: str, sentences: list[dict], translations: 
         kind = decision.get("kind") or span["kind"]
         if edition is None:
             record["status"] = "skipped_no_edition"
+        elif not verified:
+            record["status"] = "skipped_edition_not_verified"
+        elif unavailable:
+            record["status"] = "skipped_edition_unavailable"
         elif decision.get("decision") != "confirmed":
             record["status"] = "skipped_unconfirmed"
         elif kind != "direct_quote":
@@ -162,9 +202,9 @@ def apply(alignment: dict, *, locale: str, sentences: list[dict], translations: 
                     break
                 numbers = held[unit_id]
                 ref = cuv_scripture.Reference(span["reference"]["book"], span["reference"]["chapter"], numbers[0], numbers[-1])
-                library = library or cuv_scripture.CuvLibrary.from_path()
                 try:
-                    text = library.lookup(ref)["fullText"]
+                    looked = library.lookup(ref)
+                    text = looked.get("fullText", looked["text"])
                     found = library.verify_text(ref, text)      # exact, character for character
                 except cuv_scripture.CuvError:
                     reason = "skipped_edition_missing_verse"
@@ -181,7 +221,8 @@ def apply(alignment: dict, *, locale: str, sentences: list[dict], translations: 
                 replaced.extend(units)
         out_spans.append(record)
     applied = [span for span in out_spans if span["status"] == "applied"]
-    status = ("skipped_no_edition" if edition is None else "applied" if applied
+    status = ("skipped_no_edition" if edition is None else "skipped_edition_not_verified" if not verified
+              else "skipped_edition_unavailable" if unavailable else "applied" if applied
               else "nothing_to_apply" if not out_spans else "skipped")
     return {
         "schemaVersion": SCHEMA,
