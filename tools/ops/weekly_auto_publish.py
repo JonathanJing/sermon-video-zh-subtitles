@@ -131,9 +131,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 EXP = ROOT / "experiments" / "sentence-first-agent"
 PUBLISH_STAGES = ("l4.config", "l4.preflight", "l4.assets", "l4.fingerprint", "l4.stage1", "gate.publish", "wait.publish",
-                  "l4.deploy1", "l4.verify", "l4.stage2", "l4.deploy2", "l4.readback", "l4.gate", "gate.confirm", "wait.confirm")
+                  "l4.deploy1", "l4.verify", "l4.stage2", "l4.reading_pdf", "l4.deploy2", "l4.readback", "l4.gate",
+                  "gate.confirm", "wait.confirm")
 ENVIRONMENT = {"production_page": "production", "dev_review": "dev"}
 # What the kickoff page lists (weekly_auto.DELIVERABLES, by number) and where each one stands in this driver.
+DOWNLOADS_SCHEMA = "sermon-page-downloads-v1"
+
+
+def downloads_manifest(page_id, *, url, sha256, size, page_count, content_sha256, english_sha256, at):
+    """What the page reads to show a download link: one file, bound to the bytes it was built from."""
+    return {"schemaVersion": DOWNLOADS_SCHEMA, "pageId": page_id, "generatedAt": at,
+            "readingPdf": {"url": url, "sha256": sha256, "bytes": size, "pageCount": page_count,
+                           "qaStatus": "pass", "contentSha256": content_sha256,
+                           "englishReferenceSha256": english_sha256}}
+
+
 NOT_AUTOMATED = {6: "研读手册条目还没有接到自动流程，发布后按 runbook 10.7 手工补",
                  7: "统计目录还没有接到自动流程，发布后按 runbook 10.7 手工补（补之前本页的赞踩和收听统计不可用）"}
 EVIDENCE = {1: "资产目录 + 逐文件 HTTP 核对 SHA", 2: "资产目录里的 release 模板，第二次部署时定稿", 3: "第二份快照 + 回读线上目录",
@@ -426,6 +438,50 @@ class PublishStages:
             check = self.sfa_publish(record, "部署前核对 2", "publish-check", "--snapshot", folder / "stage2", "--baseline", folder / "baseline",
                                      "--require-english-reference")
         _write(folder / "stage2.json", {"staged": staged, "publishCheck": check, "sealSha256": _sha(folder / "stage2" / "seal-report.json")})
+        return "done"
+
+    def stage_l4_reading_pdf(self, record: dict) -> str:
+        """The bilingual reading PDF and the page's download manifest, added to the second snapshot
+        before it is deployed: the same authorized deployment carries them."""
+        folder, page = self.publish_dir(record), self.page(record)
+        public, pid = folder / "stage2" / "public", page["pageId"]
+        content, english = public / "content" / pid / "zh-Hans.json", public / "english-reference" / f"{pid}.json"
+        if not (content.is_file() and english.is_file()):
+            raise self.Error("process", "第二份快照里没有本页的中文正文或英文对照", stageName="中英对照 PDF")
+        out = folder / "reading-pdf" / f"{pid}-zh-hans-en.pdf"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        self.worker(record, "中英对照 PDF", "按已发布的正文和英文对照排版")
+        done = self.run_command([self.python, str(ROOT / "tools" / "ops" / "run.py"),
+                                 "workflows.dual_pdf.content_json_pdf", "--content", str(content),
+                                 "--english-reference", str(english), "--out", str(out)],
+                                cwd=str(self.work_root), capture_output=True, text=True, check=False)
+        report = {}
+        for line in (done.stdout or "").splitlines():
+            if line.startswith("{"):
+                try:
+                    report = json.loads(line)
+                except ValueError:
+                    continue
+        if done.returncode != 0 or report.get("qaStatus") != "pass" or not out.is_file():
+            tail = ((done.stderr or done.stdout or "").strip().splitlines() or ["没有输出"])[-1]
+            raise self.Error("process", f"阅读版 PDF 没有通过 QA：{tail}", stageName="中英对照 PDF")
+        url = f"/pdf/{pid}/zh-hans-en-reading.pdf"
+        target = public / url.lstrip("/")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(out, target)
+        manifest = downloads_manifest(pid, url=url, sha256=_sha(target), size=target.stat().st_size,
+                                      page_count=report.get("pageCount"), content_sha256=report.get("contentSha256"),
+                                      english_sha256=report.get("englishReferenceSha256"), at=self.now())
+        _write(public / "downloads" / f"{pid}.json", manifest)
+        self.step(record, "重新封存快照", [self.python, str(ROOT / "tools" / "ops" / "reseal_snapshot.py"),
+                                       "--snapshot", str(folder / "stage2")], cwd=self.work_root)
+        check = self.sfa_publish(record, "部署前核对 2", "publish-check", "--snapshot", folder / "stage2",
+                                 "--baseline", folder / "baseline", "--require-english-reference")
+        stage2 = _read(folder / "stage2.json", {})
+        _write(folder / "stage2.json", {**stage2, "publishCheck": check,
+                                        "sealSha256": _sha(folder / "stage2" / "seal-report.json"),
+                                        "readingPdf": {"url": url, "sha256": manifest["readingPdf"]["sha256"],
+                                                       "bytes": manifest["readingPdf"]["bytes"]}})
         return "done"
 
     def stage_l4_deploy2(self, record: dict) -> str:
