@@ -182,3 +182,13 @@ pre.json { margin: 0; padding: 10px; background: var(--input); border: 1px solid
   .grid-2 { grid-template-columns: 1fr 1fr; }
   .actions .hint { text-align: right; max-width: 960px; width: 100%; margin: 0 auto; }
 }
+
+/* The hub's layer strip: where the production is in the four-layer contract. */
+.layers { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.layers li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--line); font-size: 13px; color: var(--muted); white-space: nowrap; }
+.layers li .layer-id { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; opacity: .85; }
+.layers li .layer-mark { font-weight: 600; }
+.layers li[data-state="done"] { color: var(--success); border-color: var(--success); }
+.layers li[data-state="running"] { color: var(--ink); border-color: var(--warning); background: var(--warning-bg); }
+#locale-progress:empty { display: none; }

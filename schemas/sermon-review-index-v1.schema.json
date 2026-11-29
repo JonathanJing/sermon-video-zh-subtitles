@@ -143,6 +143,135 @@
     },
     "rehearsal": {
       "type": "boolean"
+    },
+    "stages": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "current": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "layer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "stage": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "enum": [
+                  "l0",
+                  "l1",
+                  "l2",
+                  "l3",
+                  "l4"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "done",
+                  "running",
+                  "pending"
+                ]
+              }
+            }
+          }
+        },
+        "locales": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "locale",
+              "sentences",
+              "translated",
+              "audited",
+              "speechReady",
+              "speechRows",
+              "ttsDone"
+            ],
+            "properties": {
+              "locale": {
+                "type": "string"
+              },
+              "sentences": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "translated": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "audited": {
+                "type": "boolean"
+              },
+              "speechReady": {
+                "type": "boolean"
+              },
+              "speechRows": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ttsDone": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

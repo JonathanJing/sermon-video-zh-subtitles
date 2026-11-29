@@ -113,5 +113,63 @@
    "openedAt": null,
    "decidedAt": null
   }
- ]
+ ],
+ "progress": {
+  "current": {
+   "layer": "l3",
+   "stage": "l3.tts.ko",
+   "startedAt": "2026-11-29T04:40:00+00:00"
+  },
+  "layers": [
+   {
+    "id": "l0",
+    "state": "done"
+   },
+   {
+    "id": "l1",
+    "state": "done"
+   },
+   {
+    "id": "l2",
+    "state": "done"
+   },
+   {
+    "id": "l3",
+    "state": "running"
+   },
+   {
+    "id": "l4",
+    "state": "pending"
+   }
+  ],
+  "locales": [
+   {
+    "locale": "zh-Hans",
+    "sentences": 435,
+    "translated": 435,
+    "audited": true,
+    "speechReady": true,
+    "speechRows": 435,
+    "ttsDone": 435
+   },
+   {
+    "locale": "ko",
+    "sentences": 435,
+    "translated": 435,
+    "audited": true,
+    "speechReady": true,
+    "speechRows": 435,
+    "ttsDone": 212
+   },
+   {
+    "locale": "es",
+    "sentences": 435,
+    "translated": 435,
+    "audited": true,
+    "speechReady": true,
+    "speechRows": 435,
+    "ttsDone": 0
+   }
+  ]
+ }
 }

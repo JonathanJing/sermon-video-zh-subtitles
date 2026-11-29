@@ -32,6 +32,36 @@ KINDS = ("decisions", "english", "speakers", "track", "study", "publish", "confi
 ORDER = ("l0.decisions", "l1.english-review", "l1.speakers", "l3.review.", "l4.study", "l4.publish.authorization", "l4.device-confirm", "l4.poster")
 VERDICTS = ("approved", "changes_requested")
 MAX_NOTE = 4000
+# Which layer of the four-layer contract a stage belongs to, and when that layer is finished.
+# Display only: the driver alone decides what to run next; the hub just has to say where it is.
+LAYER_ORDER = ("l0", "l1", "l2", "l3", "l4")
+LAYER_STAGES = {"l0": ("source.accept", "source.download", "source.derive", "gate.decisions"),
+                "l1": ("l1.prompt", "l1.transcribe", "l1.whisperx", "l1.anchor", "l1.rows", "gate.english", "wait.review"),
+                "l2": ("l2.start", "l2.brief", "l2.translate", "l2.audit", "l2.speech"),
+                "l3": ("wait.tracks", "l3.verdict"), "l4": ("handoff",)}
+LOCALE_RUN_SUFFIX = {"zh-Hans": "zh", "ko": "ko", "es": "es"}
+
+
+def layer_of(stage: str | None) -> str | None:
+    """The layer a stage belongs to; None when nothing has run yet."""
+    if not stage:
+        return None
+    if stage.startswith("source.") or stage == "gate.decisions":
+        return "l0"
+    if stage.startswith("l1.") or stage in ("gate.english", "wait.review"):
+        return "l1"
+    if stage.startswith("l2."):
+        return "l2"
+    if stage.startswith("l3.") or stage.startswith("gate.track.") or stage == "wait.tracks":
+        return "l3"
+    return "l4"
+
+
+def _line_count(path: Path) -> int:
+    if not path.is_file():
+        return 0
+    with path.open("rb") as handle:
+        return sum(1 for line in handle if line.strip())
 
 
 class GateError(Exception):
@@ -261,9 +291,49 @@ class Store:
             gates.append({"gateId": gate["gateId"], "kind": gate["kind"], "locale": gate["locale"], "title": gate["title"],
                           "state": gate["state"], "summary": gate.get("summary"), "openedAt": gate.get("openedAt"),
                           "decidedAt": gate.get("decidedAt")})
+        stages = record.get("stages") or {}
+        current = (next((name for name, state in stages.items() if state.get("state") == "running"), None)
+                   or next((name for name, state in stages.items() if state.get("state") == "waiting"), None)
+                   or next((name for name, state in reversed(list(stages.items()))
+                            if state.get("state") == "done" and name != "handoff"), None))
         return {"schemaVersion": "sermon-review-index-v1", "production": production, "rehearsal": bool(record.get("rehearsal")),
                 "episode": record.get("episode") or {},
-                "worker": record.get("worker") or {}, "gates": gates}
+                "worker": record.get("worker") or {}, "gates": gates,
+                "stages": {name: {"state": state.get("state"), "startedAt": state.get("startedAt"), "at": state.get("at")}
+                           for name, state in stages.items()},
+                "progress": {"current": {"layer": layer_of(current), "stage": current,
+                                         "startedAt": (stages.get(current) or {}).get("startedAt") or (stages.get(current) or {}).get("at")},
+                             "layers": [{"id": layer, "state": "done" if self._layer_done(layer, stages)
+                                         else ("running" if layer_of(current) == layer else "pending")}
+                                        for layer in LAYER_ORDER],
+                             "locales": self._locale_progress(record)}}
+
+    def _layer_done(self, layer: str, stages: dict) -> bool:
+        """All the stages that layer has in this run are done. A layer that has not started is not done."""
+        if layer == "l4":
+            return (stages.get("handoff") or {}).get("state") == "done"
+        if layer == "l3":
+            per_locale = [name for name in stages if name.startswith(("l3.", "gate.track."))]
+            return bool(per_locale) and all((stages.get(name) or {}).get("state") == "done" for name in per_locale) and all(
+                (stages.get(name) or {}).get("state") == "done" for name in LAYER_STAGES["l3"])
+        return all((stages.get(name) or {}).get("state") == "done" for name in LAYER_STAGES[layer])
+
+    def _locale_progress(self, record: dict) -> list:
+        """Per-language counts from the run folders: translated sentences, audit, speech rows and WAVs."""
+        folder, runs = self.production_dir(record["production"]), self.work_root / "artifacts" / "sentence-first-agent"
+        kickoff_path = folder / "kickoff.json"
+        kickoff = read_json(kickoff_path) if kickoff_path.is_file() else {}
+        locales = (kickoff.get("decisions") or {}).get("locales") or []
+        rows = []
+        for locale in locales:
+            run = runs / f"{record['production']}-{LOCALE_RUN_SUFFIX.get(locale, locale)}"
+            rows.append({"locale": locale, "sentences": _line_count(run / "sentences.jsonl"),
+                         "translated": _line_count(run / "translations.jsonl"),
+                         "audited": (run / "audit" / f"audit-{locale}.applied.json").is_file(),
+                         "speechReady": (run / "speech-ready.json").is_file(),
+                         "speechRows": _line_count(run / "speech.jsonl"),
+                         "ttsDone": len(list((run / "tts").glob("*.wav"))) if (run / "tts").is_dir() else 0})
+        return rows
 
     def asset(self, production: str, gate_id: str, relative: str) -> Path:
         """A media file under the gate's declared directory, and nothing outside it."""
