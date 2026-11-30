@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "review-hub-view-v1",
+  "production": "20261128-sermon",
+  "rehearsal": false,
+  "pushedAtMs": 1793932000000,
+  "sequence": 41,
+  "episode": { "sunday": "2026-11-29", "title": "耶稣必更新万有", "speaker": "Christine Caine" },
+  "worker": { "state": "在线", "stage": "翻译", "detail": "Opus 逐句翻译中", "lastSeenAt": "2026-11-29T04:26:00+00:00" },
+  "progress": {
+    "current": { "layer": "l2", "stage": "l2.translate", "startedAt": "2026-11-29T04:03:52+00:00" },
+    "layers": [
+      { "id": "l0", "state": "done" }, { "id": "l1", "state": "done" }, { "id": "l2", "state": "running" },
+      { "id": "l3", "state": "pending" }, { "id": "l4", "state": "pending" }
+    ],
+    "locales": [
+      { "locale": "zh-Hans", "sentences": 340, "translated": 340, "audited": true, "speechReady": true, "speechRows": 340, "ttsDone": 216 },
+      { "locale": "ko", "sentences": 340, "translated": 0, "audited": false, "speechReady": false, "speechRows": 0, "ttsDone": 0 },
+      { "locale": "es", "sentences": 340, "translated": 0, "audited": false, "speechReady": false, "speechRows": 0, "ttsDone": 0 }
+    ]
+  },
+  "gates": [
+    { "gateId": "l0.decisions", "kind": "decisions", "title": "开工确认", "locale": null, "state": "applied", "revision": 2,
+      "summary": "整期 · 三语 · 同步 · 正式页", "openedAt": "2026-11-29T04:00:03+00:00", "decidedAt": "2026-11-29T04:01:48+00:00",
+      "waitingOn": null, "submittedBy": [{ "display": "Jonathan", "verdict": "approved", "at": "2026-11-29T04:01:48+00:00" }] },
+    { "gateId": "l1.english-review", "kind": "english", "title": "英文表批准", "locale": null, "state": "applied", "revision": 1,
+      "summary": "343 句 · 91 句有标记", "openedAt": "2026-11-29T03:52:57+00:00", "decidedAt": "2026-11-29T04:01:11+00:00",
+      "waitingOn": null, "submittedBy": [{ "display": "Jonathan", "verdict": "approved", "at": "2026-11-29T04:01:11+00:00" }] }
+  ],
+  "receipts": [],
+  "counts": { "pendingIntents": 0 }
+}

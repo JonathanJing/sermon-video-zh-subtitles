@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/schemas/review-decision-receipt-v1.schema.json",
+  "title": "What the production Mac decided about one intent",
+  "description": "A mirror of the authoritative local receipt. The cloud stores it so viewers can see applied / rejected; it never changes production state by itself.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "intentId", "production", "gateId", "kind", "appliedAt", "identity"],
+  "properties": {
+    "schemaVersion": { "const": "review-decision-receipt-v1" },
+    "intentId": { "type": "string", "minLength": 8, "maxLength": 64 },
+    "production": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+    "gateId": { "type": "string", "pattern": "^l[0-9]\\.[A-Za-z0-9.-]+$" },
+    "gateRevision": { "type": "integer", "minimum": 1 },
+    "kind": { "enum": ["applied", "rejected_stale", "rejected_invalid", "duplicate"] },
+    "reason": { "type": ["string", "null"], "maxLength": 1000 },
+    "receiptSha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+    "appliedAt": { "type": "string", "format": "date-time", "description": "Mac clock; the authority for ordering" },
+    "identity": {
+      "type": "object", "additionalProperties": false, "required": ["uid", "display", "source"],
+      "properties": {
+        "uid": { "type": "string" },
+        "display": { "type": "string" },
+        "source": { "enum": ["firebase-uid", "tailscale", "local"] }
+      }
+    }
+  }
+}

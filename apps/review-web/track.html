@@ -6,73 +6,74 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#141b1a">
 <meta name="robots" content="noindex">
-<title>整轨听审 · 同行审核</title>
+<title data-en="Audio track review · Tongxing Review">整轨听审 · 同行审核</title>
 <script src="theme.js"></script>
 <link rel="stylesheet" href="review.css">
 </head>
 <body data-kind="track">
 <header class="top">
-  <a class="back" id="back" href="index.html">‹ 本周审核</a>
+  <a class="back" id="back" href="index.html" data-en="‹ This week">‹ 本周审核</a>
   <div class="top-title">
-    <h1>整轨听审</h1>
+    <h1 data-en="Audio track review">整轨听审</h1>
     <p class="sub" id="episode"></p>
   </div>
+  <button type="button" class="ghost" id="lang-toggle" lang="en" aria-label="Switch to English">EN</button>
   <button type="button" class="ghost" id="theme-toggle">深色</button>
 </header>
-<p class="label-strip" id="label-strip" role="status">正在读取…</p>
+<p class="label-strip" id="label-strip" role="status" data-en="Loading…">正在读取…</p>
 
 <main>
   <section class="card" aria-labelledby="track-title">
-    <header><h2 id="track-title">这一条音轨</h2></header>
+    <header><h2 id="track-title" data-en="This track">这一条音轨</h2></header>
     <dl class="kv" id="track-facts"></dl>
     <p class="small" id="coverage-text" role="status"></p>
     <div class="row-tools">
-      <button type="button" class="small" id="resume">从上次听到的地方继续</button>
-      <button type="button" class="small" id="follow" aria-pressed="true">播放时跟着滚动</button>
+      <button type="button" class="small" id="resume" data-en="Continue where I left off">从上次听到的地方继续</button>
+      <button type="button" class="small" id="follow" aria-pressed="true" data-en="Scroll along while playing">播放时跟着滚动</button>
     </div>
     <label class="check"><input type="checkbox" id="declared">
-      <span>我在别处完整听过这一版<small>例如下载到手机离线听。收据会写明这是你的声明，不是页面测到的。</small></span></label>
-    <details class="explain"><summary>听审方式怎么算</summary>
-      <p class="lead">由页面按实际播放记录：按 1 倍速听完整条，记为「整轨」；只听了有标记的句子，记为「只听标记」。两种都可以提交，收据（生产机核对后写下的记录）会如实写清楚是哪一种。</p></details>
+      <span data-en="I have listened to this version in full elsewhere">我已在别处完整听过这一版<small data-en="For example, downloaded and played offline. The review record will say this is your own statement, not something the page measured.">比如下载到手机上离线听。审核记录会写明这是审核者本人的声明，不是页面记录到的。</small></span></label>
+    <details class="explain"><summary data-en="How the listening is counted">听审方式怎么算</summary>
+      <p class="lead" data-en="The page records what was actually played. Hearing the whole track at 1× speed counts as “full track”; hearing only the flagged sentences counts as “flagged only”. Either can be submitted, and the review record says which it was.">页面会按实际播放情况记录：以 1 倍速听完整条音轨，记为「整轨」；只听了有标记的句子，记为「只听标记」。两种都可以提交，审核记录会如实写明。</p></details>
   </section>
 
   <section class="card" id="video-card" aria-labelledby="video-title" hidden>
-    <header><h2 id="video-title">对照原视频</h2></header>
-    <p class="lead">配音混回原视频的预览，用来抽查同步：看开头、中间、结尾，配音有没有明显落在画面后面。</p>
+    <header><h2 id="video-title" data-en="Compare with the original video">对照原视频</h2></header>
+    <p class="lead" data-en="This preview has the dub mixed back into the original video, for spot-checking sync: look at the beginning, middle and end, and see whether the dub falls noticeably behind the picture.">这是配音合回原视频之后的预览，用来抽查同步：请看看开头、中间和结尾，配音有没有明显落在画面后面。</p>
     <video id="video" controls preload="none" playsinline></video>
   </section>
 
   <section class="card" aria-labelledby="rows-title">
-    <header><h2 id="rows-title">逐句</h2><span class="small muted" id="shown"></span></header>
-    <p class="default-note">只在有问题的句子上点「标问题」。没标的句子在你点「通过」时按默认通过。</p>
+    <header><h2 id="rows-title" data-en="Sentence by sentence">逐句</h2><span class="small muted" id="shown"></span></header>
+    <p class="default-note" data-en="Tap “Mark problem” only on sentences that have one. Unmarked sentences pass by default when you approve.">只需要在有问题的句子上点「标问题」。没有标的句子会在你点「通过」时按默认通过。</p>
     <p class="lead" id="previous" hidden></p>
-    <div class="chips scroll" id="filters" role="group" aria-label="筛选">
-      <button type="button" data-filter="all" aria-pressed="true">全部</button>
-      <button type="button" data-filter="changed" aria-pressed="false" hidden>这次改的</button>
-      <button type="button" data-filter="unheard" aria-pressed="false">有标记但没听</button>
-      <button type="button" data-filter="flagged" aria-pressed="false">有标记</button>
-      <button type="button" data-filter="issue" aria-pressed="false">我标了问题</button>
-      <button type="button" data-filter="condensed" aria-pressed="false">译得比较短</button>
-      <button type="button" data-filter="lag" aria-pressed="false">配音落后画面</button>
+    <div class="chips scroll" id="filters" role="group" aria-label="筛选" data-en-aria-label="Filter">
+      <button type="button" data-filter="all" aria-pressed="true" data-en="All">全部</button>
+      <button type="button" data-filter="changed" aria-pressed="false" hidden data-en="Changed this time">这次改的</button>
+      <button type="button" data-filter="unheard" aria-pressed="false" data-en="Flagged, not heard">有标记但没听</button>
+      <button type="button" data-filter="flagged" aria-pressed="false" data-en="Flagged">有标记</button>
+      <button type="button" data-filter="issue" aria-pressed="false" data-en="Marked by me">我标了问题</button>
+      <button type="button" data-filter="condensed" aria-pressed="false" data-en="Condensed">精简过</button>
+      <button type="button" data-filter="lag" aria-pressed="false" data-en="Lagging">落后</button>
     </div>
     <div class="toolbar">
-      <input type="text" id="search" placeholder="搜索译文、英文或编号" aria-label="搜索译文、英文或编号" autocomplete="off">
-      <button type="button" class="small" id="next-unheard">下一句没听的标记 ↓</button>
+      <input type="text" id="search" placeholder="搜索译文、英文或编号" aria-label="搜索译文、英文或编号" autocomplete="off" data-en-placeholder="Search translation, English or ID" data-en-aria-label="Search translation, English or ID">
+      <button type="button" class="small" id="next-unheard" data-en="Next unheard flagged sentence ↓">下一句没听过的标记句 ↓</button>
     </div>
     <div class="rows" id="rows"></div>
   </section>
 
   <section class="card" aria-labelledby="decision-title">
-    <header><h2 id="decision-title">结论</h2></header>
-    <h3>点「通过」即表示你确认</h3>
+    <header><h2 id="decision-title" data-en="Decision">结论</h2></header>
+    <h3 data-en="Approving confirms that">点「通过」即表示你确认</h3>
     <ul class="affirms" id="affirms">
-      <li data-affirm="translation"><span>译文没问题<small>意思、否定、数字、人名、经文出处都对；精简过的句子没有删掉论点。</small></span></li>
-      <li data-affirm="voice"><span>声音没问题<small>是这位讲员的声音，没有串音、怪声或读错的字。</small></span></li>
-      <li data-affirm="sync" id="sync-check"><span>同步已抽查<small>开头、中间、结尾都看过，配音没有明显落后于画面。</small></span></li>
+      <li data-affirm="translation"><span data-en="The translation is sound">译文没有问题<small data-en="Meaning, negations, numbers, names and Scripture references are right; condensed sentences have not lost a point.">意思、否定、数字、人名、经文出处都正确；精简过的句子没有丢掉论点。</small></span></li>
+      <li data-affirm="voice"><span data-en="The voice is sound">声音没有问题<small data-en="It is this speaker's voice, with no bleed-through, odd noises or misread words.">是这位讲员的声音，没有串音、杂音或读错的字。</small></span></li>
+      <li data-affirm="sync" id="sync-check"><span data-en="Sync was spot-checked">同步已抽查<small data-en="The beginning, middle and end were checked, and the dub does not fall noticeably behind the picture.">开头、中间、结尾都看过，配音没有明显落后于画面。</small></span></li>
     </ul>
-    <label class="field"><span>备注（有问题，退回修改时必填）</span><textarea id="note"></textarea></label>
+    <label class="field"><span data-en="Note (required when requesting changes)">备注（退回修改时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">
-      <summary>这次决定绑定的版本</summary>
+      <summary data-en="Technical details: the file versions this decision applies to">技术信息：这次决定对应的文件版本</summary>
       <dl class="kv" id="bindings"></dl>
     </details>
   </section>
@@ -83,12 +84,12 @@
 <footer class="actions" id="actions">
   <div class="player">
     <audio id="track" controls preload="metadata"></audio>
-    <div class="player-line"><progress id="coverage" max="1" value="0" aria-label="已按 1 倍速听过的比例"></progress><span id="coverage-short"></span></div>
+    <div class="player-line"><progress id="coverage" max="1" value="0" aria-label="已按 1 倍速听过的比例" data-en-aria-label="Share heard at 1× speed"></progress><span id="coverage-short"></span></div>
   </div>
   <p class="hint" id="hint" role="status"></p>
   <div class="buttons">
-    <button type="button" class="danger" id="request-changes">退回修改</button>
-    <button type="button" class="primary" id="approve">通过这条音轨</button>
+    <button type="button" class="danger" id="request-changes" data-en="Request changes">退回修改</button>
+    <button type="button" class="primary" id="approve" data-en="Approve this track">通过这条音轨</button>
   </div>
 </footer>
 
@@ -97,8 +98,8 @@
   <ul id="confirm-summary"></ul>
   <p class="error" id="submit-error" role="alert"></p>
   <div class="buttons">
-    <button type="button" id="confirm-cancel">返回</button>
-    <button type="button" class="primary" id="confirm-send">确认提交</button>
+    <button type="button" id="confirm-cancel" data-en="Back">返回</button>
+    <button type="button" class="primary" id="confirm-send" data-en="Submit">确认提交</button>
   </div>
 </dialog>
 <audio id="clip" preload="none"></audio>

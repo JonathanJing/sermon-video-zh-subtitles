@@ -6,86 +6,87 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#141b1a">
 <meta name="robots" content="noindex">
-<title>开工确认 · 同行审核</title>
+<title data-en="Kickoff · Tongxing Review">开工确认 · 同行审核</title>
 <script src="theme.js"></script>
 <link rel="stylesheet" href="review.css">
 </head>
 <body data-kind="decisions">
 <header class="top">
-  <a class="back" id="back" href="index.html">‹ 本周审核</a>
+  <a class="back" id="back" href="index.html" data-en="‹ This week">‹ 本周审核</a>
   <div class="top-title">
-    <h1>开工确认</h1>
+    <h1 data-en="Kickoff decisions">开工确认</h1>
     <p class="sub" id="episode"></p>
   </div>
+  <button type="button" class="ghost" id="lang-toggle" lang="en" aria-label="Switch to English">EN</button>
   <button type="button" class="ghost" id="theme-toggle">深色</button>
 </header>
-<p class="label-strip" id="label-strip" role="status">正在读取…</p>
+<p class="label-strip" id="label-strip" role="status" data-en="Loading…">正在读取…</p>
 
 <main>
   <section class="card" aria-labelledby="source-title">
-    <header><h2 id="source-title">来源</h2></header>
+    <header><h2 id="source-title" data-en="Source">来源</h2></header>
     <dl class="kv" id="source"></dl>
-    <p class="lead">新文件一到，下载、转写、拆句就已经按默认设置开始跑了。这一页确认的是之后不再改的设置；你提交之前不会开始翻译。</p>
+    <p class="lead" data-en="When a new file arrives, work starts automatically with the default settings: downloading, transcribing and splitting into sentences are already under way. This page confirms the decisions that stay fixed from here on. Translation does not start until it is submitted.">新文件一到，系统就按默认设置自动开始：下载、转写、拆句都已经在进行。这一页要确认的是开工之后不再更改的几项决定；提交之前不会开始翻译。</p>
   </section>
 
   <section class="card" aria-labelledby="choices-title">
-    <header><h2 id="choices-title">开工决定</h2></header>
-    <p class="lead">每一项都按默认值填好了，你改过的会标「你改过」。开工之后再改，下游要返工。</p>
+    <header><h2 id="choices-title" data-en="Kickoff decisions">开工决定</h2></header>
+    <p class="lead" data-en="Every item is pre-filled with its default; change one only if this week is different. Changing any of them after kickoff means later steps have to be redone.">每一项都已按默认值填好，没有特殊情况不用改。开工之后再改任何一项，后面的步骤都要重做。</p>
     <div class="rows" id="choices"></div>
   </section>
 
   <section class="card" aria-labelledby="title-title">
-    <header><h2 id="title-title">标题</h2><span class="flag" id="title-basis"></span></header>
+    <header><h2 id="title-title" data-en="Title">标题</h2><span class="flag" id="title-basis"></span></header>
     <dl class="kv" id="title-facts"></dl>
     <div class="grid-2" id="titles"></div>
-    <div class="seg" id="title-format" role="group" aria-label="页面主标题格式">
-      <button type="button" data-format="title_only" aria-pressed="false">只显示讲题</button>
-      <button type="button" data-format="series_dot_title" aria-pressed="false">系列名 · 讲题</button>
+    <div class="seg" id="title-format" role="group" aria-label="页面主标题格式" data-en-aria-label="Main title format">
+      <button type="button" data-format="title_only" aria-pressed="false" data-en="Sermon title only">只显示讲题</button>
+      <button type="button" data-format="series_dot_title" aria-pressed="false" data-en="Series · Sermon title">系列名 · 讲题</button>
     </div>
-    <p class="small muted">标题表里有的篇目，直接用表里的三种语言标题；表里没有、或你在这里改了，就按例外记下原因。</p>
+    <p class="small muted" data-en="When the title table has this sermon, its three titles are used as they are. If it is missing, or a title is changed here, it is recorded as an exception — please give the reason in the note.">标题表里有这一篇时，直接采用表中的三语标题；表里没有，或在这里改过，就会登记为例外，请在备注里说明原因。</p>
   </section>
 
   <section class="card" id="passages-card" aria-labelledby="passages-title" hidden>
-    <header><h2 id="passages-title">本期经文</h2><span class="flag" id="passages-basis"></span></header>
-    <p class="lead">读经标记会在这几章里找讲员直接念的经文，英文表页上再由你确认。讲员自己说了出处的章不用填；没有就留空。</p>
-    <label class="field"><span>经文段（多段用分号隔开）</span>
-      <input type="text" id="passages" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 启 21:9–21；传 3:11"></label>
+    <header><h2 id="passages-title" data-en="This week's passage">本期经文</h2><span class="flag" id="passages-basis"></span></header>
+    <p class="lead" data-en="The system looks in these chapters for Scripture the speaker reads aloud; a reviewer confirms each reading later, on the English transcript step. Chapters the speaker names out loud do not need to be listed. Leave this empty if there are none.">系统会在这几章里查找讲员直接朗读的经文，之后在英文表那一步再请审核者确认。讲员自己说出出处的章节不用填；没有就留空。</p>
+    <label class="field"><span data-en="Passages (separate several with semicolons)">经文段（多段用分号隔开）</span>
+      <input type="text" id="passages" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 启 21:9–21；传 3:11" data-en-placeholder="e.g. Revelation 21:9-21; Ecclesiastes 3:11"></label>
     <p class="small muted" id="passages-read" role="status"></p>
   </section>
 
   <section class="card" aria-labelledby="window-title">
-    <header><h2 id="window-title">时间范围</h2></header>
-    <p class="lead">正式播放版通常整段都是证道，所以默认取整个文件。开头或结尾有不该翻译的内容（比如片头、广告），在这里改起止秒数。</p>
+    <header><h2 id="window-title" data-en="Section to translate">翻译范围</h2></header>
+    <p class="lead" data-en="The broadcast file is usually sermon from start to finish, so the whole file is used by default. If the beginning or end has material that should not be translated, adjust the start and end seconds here.">正式播放版通常整段都是证道，所以默认取整个文件。如果开头或结尾有不需要翻译的内容，请在这里调整起止秒数。</p>
     <div class="grid-2">
-      <label class="field"><span>起点（秒）</span><input type="number" id="window-start" min="0" step="0.1" inputmode="decimal"></label>
-      <label class="field"><span>终点（秒）</span><input type="number" id="window-end" min="0" step="0.1" inputmode="decimal"></label>
+      <label class="field"><span data-en="Start (seconds)">起点（秒）</span><input type="number" id="window-start" min="0" step="0.1" inputmode="decimal"></label>
+      <label class="field"><span data-en="End (seconds)">终点（秒）</span><input type="number" id="window-end" min="0" step="0.1" inputmode="decimal"></label>
     </div>
     <div class="row-tools" id="window-tools"></div>
     <p class="small muted" id="window-note"></p>
   </section>
 
   <section class="card" aria-labelledby="deliverables-title">
-    <header><h2 id="deliverables-title">这一期要交付的东西（共七件）</h2></header>
-    <p class="lead">周日证道默认一次完整发布，这七件都做；本轮不做的，写一句原因。</p>
+    <header><h2 id="deliverables-title" data-en="What gets delivered (seven items)">交付范围（七项）</h2></header>
+    <p class="lead" data-en="A Sunday sermon is a full release by default, with all seven items. If an item is left out this round, please give the reason.">周日证道默认完整发布，七项都做。这一轮不做的项目，请写明原因。</p>
     <div class="rows" id="deliverables"></div>
   </section>
 
   <details class="card explain">
-    <summary id="plan-title">审听计划（预计时间，每一步就绪会单独推送链接）</summary>
+    <summary id="plan-title" data-en="Review schedule (estimated; a link is sent when each step is ready)">审核时间安排（预计时间；每一步准备好时会单独发送链接）</summary>
     <ul class="status-list" id="plan"></ul>
   </details>
 
   <section class="card" aria-labelledby="decision-title">
-    <header><h2 id="decision-title">结论</h2></header>
-    <h3>点「按此开工」即表示你确认</h3>
+    <header><h2 id="decision-title" data-en="Decision">结论</h2></header>
+    <h3 data-en="Tapping “Start production” confirms that">点「按此开工」即表示你确认</h3>
     <ul class="affirms" id="affirms">
-      <li data-affirm="speaker"><span>讲员确认<small>这一场的讲员就是上面选的这位，声音已授权配音，选中的语言都有能力。</small></span></li>
-      <li data-affirm="workload"><span>我知道听审的工作量<small>正式发布要我听完每一种语言的整轨并审译文。</small></span></li>
-      <li data-affirm="frozen"><span>这些设置就此定下<small>开工后再改算变更，下游要返工。</small></span></li>
+      <li data-affirm="speaker"><span data-en="The speaker is right">讲员无误<small data-en="This sermon's speaker is the one selected above; their voice is authorized for dubbing and supports every selected language.">这一场的讲员就是上面选的这位；其声音已获授权用于配音，并且支持所选的每一种语言。</small></span></li>
+      <li data-affirm="workload"><span data-en="The review workload is understood">了解后续的审核工作量<small data-en="Before a formal release, someone has to listen to the full track in each language and review its translation.">正式发布之前，每种语言的整条音轨都需要有人听完，并审过译文。</small></span></li>
+      <li data-affirm="frozen"><span data-en="These decisions are now fixed">这些决定从此固定<small data-en="Changing any of them after kickoff counts as a change request, and later steps are redone.">开工之后再改其中任何一项，都算作一次变更，后面的步骤要重做。</small></span></li>
     </ul>
-    <label class="field"><span>备注（暂不开工时必填）</span><textarea id="note"></textarea></label>
+    <label class="field"><span data-en="Note (required if you hold the start)">备注（暂不开工时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">
-      <summary>这次决定绑定的版本</summary>
+      <summary data-en="Technical details: the file versions this decision applies to">技术信息：这次决定对应的文件版本</summary>
       <dl class="kv" id="bindings"></dl>
     </details>
   </section>
@@ -96,8 +97,8 @@
 <footer class="actions" id="actions">
   <p class="hint" id="hint" role="status"></p>
   <div class="buttons">
-    <button type="button" class="danger" id="request-changes">暂不开工</button>
-    <button type="button" class="primary" id="approve">按此开工</button>
+    <button type="button" class="danger" id="request-changes" data-en="Hold for now">暂不开工</button>
+    <button type="button" class="primary" id="approve" data-en="Start production">按此开工</button>
   </div>
 </footer>
 
@@ -106,8 +107,8 @@
   <ul id="confirm-summary"></ul>
   <p class="error" id="submit-error" role="alert"></p>
   <div class="buttons">
-    <button type="button" id="confirm-cancel">返回</button>
-    <button type="button" class="primary" id="confirm-send">确认提交</button>
+    <button type="button" id="confirm-cancel" data-en="Back">返回</button>
+    <button type="button" class="primary" id="confirm-send" data-en="Submit">确认提交</button>
   </div>
 </dialog>
 <audio id="clip" preload="none"></audio>

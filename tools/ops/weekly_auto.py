@@ -60,6 +60,7 @@ import notify  # noqa: E402
 import run_journal  # noqa: E402
 import production_notices as notices  # noqa: E402
 import review_gates  # noqa: E402
+from review_gates import T  # noqa: E402  (text a reviewer reads: Chinese that carries its English)
 from review_gate_server import tailnet_name  # noqa: E402
 import weekly_auto_publish  # noqa: E402
 sys.path.append(str(Path(__file__).resolve().parents[2] / "experiments" / "sentence-first-agent"))
@@ -77,11 +78,18 @@ AGENT_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 TZ = notices.TZ
 STAGES = ("source.accept", "source.download", "source.derive", "gate.decisions", "l1.prompt", "l1.transcribe",
           "l1.whisperx", "l1.anchor", "l1.scripture", "l1.rows", "gate.english", "wait.review", "handoff")
-DELIVERABLES = ("页面 + 三语 assets（page/content/audio/captions）", "release 包", "目录（multilingual-v5/v4/v3）",
-                "英文对照 /english-reference/<pageId>.json", "现场对齐（sidecar + 每语指纹索引）", "研读手册条目", "统计目录")
+DELIVERABLES = (T("页面 + 三语 assets（page/content/audio/captions）", "Page + assets in three languages (page/content/audio/captions)"),
+                T("release 包", "Release package"), T("目录（multilingual-v5/v4/v3）", "Catalog (multilingual-v5/v4/v3)"),
+                T("英文对照 /english-reference/<pageId>.json", "English reference /english-reference/<pageId>.json"),
+                T("现场对齐（sidecar + 每语指纹索引）", "Live alignment (sidecar + per-language fingerprint index)"),
+                T("研读手册条目", "Study guide entry"), T("统计目录", "Statistics catalog"))
 MAX_NOTICE_ATTEMPTS = 6
-NEXT_AFTER_ENGLISH = "翻译和配音（还没有自动化，按 runbook 从 sfa.py start 继续）"
-NEXT_AFTER_TRACKS = "发布授权（还没有自动化，按 runbook 第 10 步继续）"
+NEXT_AFTER_ENGLISH = T("翻译和配音（还没有自动化，按 runbook 从 sfa.py start 继续）", "translation and dubbing (not automated yet; continued by hand from sfa.py start in the runbook)")
+NEXT_AFTER_TRACKS = T("发布授权（还没有自动化，按 runbook 第 10 步继续）", "publish authorization (not automated yet; continued by hand from step 10 of the runbook)")
+
+
+def locale_name(locale: str) -> T:
+    return T(notices.LOCALE_NAMES.get(locale, locale), review_gates.LOCALE_NAMES_EN.get(locale, locale))
 SUFFIX = {"zh-Hans": "zh", "ko": "ko", "es": "es"}
 LOCALE_STAGES = ("l3.tts.", "l3.repair.", "l3.finish.", "l3.sync.", "gate.track.")   # one of each per language, in kickoff order
 LAG_THRESHOLD = 8.0
@@ -112,7 +120,7 @@ def read_json(path: Path, default=None):
 
 
 def clock_text(seconds: float) -> str:
-    return f"{int(seconds // 60)} 分 {int(seconds % 60)} 秒"
+    return T(f"{int(seconds // 60)} 分 {int(seconds % 60)} 秒", f"{int(seconds // 60)} min {int(seconds % 60)} s")
 
 
 # ---------------------------------------------------------------- weekly budget ledger
@@ -211,8 +219,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "notices": {"sent": len(record.get("notices", {})), "undelivered": len(record.get("outbox", {}))},
             "at": review_gates.now_iso()})
 
-    def worker(self, record: dict, stage: str, detail: str, state: str = "在线") -> None:
-        record["worker"] = {"lastSeenAt": review_gates.now_iso(), "state": state, "stage": stage, "detail": detail}
+    def worker(self, record: dict, stage: str, detail: str, state: str = T("在线", "Online")) -> None:
+        """What the overview shows under "production progress". Every reviewer reads it, so stage, detail and
+        state are T pairs wherever the driver wrote the words; a file name or a child's error stays as it is."""
+        record["worker"] = review_gates.with_english({"lastSeenAt": review_gates.now_iso(), "state": state, "stage": stage, "detail": detail})
         self.save(record)
 
     def source_run(self, record: dict) -> Path:
@@ -395,7 +405,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                             written += len(block)
                             if written - mark >= 100 * (1 << 20):
                                 mark = written
-                                self.worker(record, "下载", f"{written / 1e6:.0f} MB" + (f" / {expected / 1e6:.0f} MB" if expected else ""))
+                                self.worker(record, T("下载", "Downloading"), f"{written / 1e6:.0f} MB" + (f" / {expected / 1e6:.0f} MB" if expected else ""))
                 if not expected or part.stat().st_size >= expected:
                     break
                 last_error = f"只下到 {part.stat().st_size} / {expected} 字节"
@@ -415,9 +425,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         identity = folder / "source.json"
         if not identity.is_file():
             if not media.is_file():
-                self.worker(record, "下载", record["source"]["name"])
+                self.worker(record, T("下载", "Downloading"), record["source"]["name"])
                 self.download(record, media)
-            self.worker(record, "核对文件", "计算哈希和时长")
+            self.worker(record, T("核对文件", "Checking the file"), T("计算哈希和时长", "working out its checksum and length"))
             probe = self.step(record, "ffprobe", ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(media)])
             review_gates.write_json(identity, {
                 "schemaVersion": "weekly-auto-source-v1", "fileId": record["source"]["fileId"], "name": record["source"]["name"],
@@ -432,7 +442,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         folder = self.source_run(record) / "source"
         media, wav, mp3 = folder / "episode.mp4", folder / "source.wav", folder / "sermon-upload.mp3"
         if not wav.is_file():
-            self.worker(record, "切音频", "16 kHz 单声道")
+            self.worker(record, T("切音频", "Extracting the audio"), T("16 kHz 单声道", "16 kHz mono"))
             self.step(record, "ffmpeg wav", ["ffmpeg", "-v", "error", "-y", "-i", str(media), "-vn", "-ac", "1", "-ar", "16000",
                                              "-c:a", "pcm_s16le", str(wav) + ".tmp.wav"])
             os.replace(str(wav) + ".tmp.wav", wav)
@@ -500,24 +510,33 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         offered = l1_scripture.read_passages([row["scripture"]] if row and row.get("scripture") else [])
         if (record.get("scripture") or {}).get("source") != "kickoff_page":
             record["scripture"] = {"passages": offered["understood"], "source": "title_table" if offered["understood"] else "none"}
+        granted = self.config["authorizations"]["sourceAutoStart"]["grantedAt"]
         data = {
             "source": {"fileName": source["name"], "sizeBytes": source["sizeBytes"], "durationSeconds": duration,
                        "uploadedAt": source.get("uploadedAt"), "sha256": source["sha256"], "fileUrl": source.get("url"),
                        "attribution": self.config["source"]["attribution"],
-                       "authorization": f"默认配置里的来源自动开工授权（{self.config['authorizations']['sourceAutoStart']['grantedAt']} 用户决定）"},
+                       "authorization": T(f"默认配置里的来源自动开工授权（{granted} 用户决定）", f"The source auto-start authorization in the default configuration (the owner's decision of {granted})")},
             "choices": [
-                {"key": "form", "label": "形态", "multi": False, "value": defaults["form"],
-                 "options": [{"value": "full", "label": "整期"}, {"value": "clip", "label": "10 分钟片段", "help": "片段目前不能自动处理，选它会停下来等人工。"}]},
-                {"key": "locales", "label": "语言", "multi": True, "value": defaults["locales"],
-                 "options": [{"value": code, "label": notices.LOCALE_NAMES.get(code, code)} for code in ("zh-Hans", "ko", "es")]},
-                {"key": "sync", "label": "同步", "multi": False, "value": "synced" if defaults["sync"] else "independent", "options": [
-                    {"value": "synced", "label": "跟视频同步", "help": "每句放在英文的时间点上。放不下时先去静音，再逐句加速到 1.15 倍以内，最后才做最小删字。"},
-                    {"value": "independent", "label": "独立音轨", "help": "自然语速，不精简；配音比原片长，不跟画面。"}]},
-                {"key": "publish", "label": "发布", "multi": False, "value": defaults["publish"], "options": [
-                    {"value": "production_page", "label": "正式页", "help": "以 human_reviewed 发布，要你听完每条整轨并审译文。"},
-                    {"value": "dev_review", "label": "只出 Dev 审核"}, {"value": "none", "label": "不出页面"}]},
-                {"key": "speakerId", "label": "讲员", "multi": False, "value": speaker_id, "options": speakers,
-                 "evidence": (f"标题表这一周登记的讲员是 {row['speaker']}。" if named else "标题表没有登记这一周的讲员，先按默认值；请听开头 15 秒确认。")}],
+                {"key": "form", "label": T("形态", "Format"), "multi": False, "value": defaults["form"],
+                 "options": [{"value": "full", "label": T("整期", "Full sermon")},
+                             {"value": "clip", "label": T("10 分钟片段", "10-minute clip"),
+                              "help": T("片段目前不能自动处理，选它会停下来等人工处理。", "Clips can't be processed automatically yet; choosing this pauses for manual work.")}]},
+                {"key": "locales", "label": T("语言", "Languages"), "multi": True, "value": defaults["locales"],
+                 "options": [{"value": code, "label": locale_name(code)} for code in ("zh-Hans", "ko", "es")]},
+                {"key": "sync", "label": T("同步", "Sync"), "multi": False, "value": "synced" if defaults["sync"] else "independent", "options": [
+                    {"value": "synced", "label": T("跟视频同步", "Synced to the video"),
+                     "help": T("每句放在英文的时间点上。放不下时先去静音，再逐句加速到 1.15 倍以内，最后才做最小删字。",
+                               "Each sentence is placed at the time of its English original. When it does not fit, silences are trimmed first, then the "
+                               "sentence is sped up to at most 1.15×, and only as a last resort are a few words cut.")},
+                    {"value": "independent", "label": T("独立音轨", "Stand-alone audio"),
+                     "help": T("自然语速，不精简；配音比原片长，不跟画面。", "Natural pace with nothing condensed; the dub runs longer than the original and does not follow the picture.")}]},
+                {"key": "publish", "label": T("发布", "Publishing"), "multi": False, "value": defaults["publish"], "options": [
+                    {"value": "production_page", "label": T("正式页", "Public page"),
+                     "help": T("以 human_reviewed 发布：每条整轨都需要有人听完，并审过译文。", "Published as human_reviewed: someone has to listen to every full track and review its translation.")},
+                    {"value": "dev_review", "label": T("只出 Dev 审核", "Dev review only")}, {"value": "none", "label": T("不出页面", "No page")}]},
+                {"key": "speakerId", "label": T("讲员", "Speaker"), "multi": False, "value": speaker_id, "options": speakers,
+                 "evidence": (T(f"标题表这一周登记的讲员是 {row['speaker']}。", f"The title table lists {row['speaker']} as this week's speaker.") if named
+                              else T("标题表没有登记这一周的讲员，先按默认值；请听开头 15 秒确认。", "The title table has no speaker for this week, so the default is used; please listen to the first 15 seconds to confirm."))}],
             "title": {"basis": "title_table" if row else "missing", "week": row["week"] if row else None,
                       "english": row["english"] if row else None, "scripture": row["scripture"] if row else None,
                       "series": {"zh-Hans": row["series"]} if row and row["series"] else {}, "format": "title_only",
@@ -527,12 +546,16 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                          "detect": self.scripture_enabled(), "books": l1_scripture.book_table()},
             "window": {"start": 0.0, "end": duration, "mediaDuration": duration, "head": "window/head.mp3", "tail": "window/tail.mp3"},
             "deliverables": [{"n": n + 1, "label": label, "deliver": True, "reason": None} for n, label in enumerate(DELIVERABLES)],
-            "plan": [{"label": "英文表", "when": "转写和拆句完成后", "effort": "审 10–20 分钟"},
-                     {"label": "每种语言的整轨", "when": "英文表批准后逐条配好", "effort": f"每条整轨约 {minutes} 分钟，只跟标记约 {max(10, minutes // 2)} 分钟"},
-                     {"label": "发布授权", "when": "三条音轨都有结论之后", "effort": "约 5 分钟"},
-                     {"label": "发布后确认", "when": "发布之后", "effort": "约 10 分钟"}]}
-        summary = "整期 · 三语 · 同步 · 正式页" + ("" if row else " · 标题表里没有这一周")
-        gate = self.store.open_gate(record["production"], gate_id="l0.decisions", kind="decisions", title="开工确认", summary=summary,
+            "plan": [{"label": T("英文表", "English transcript"), "when": T("转写和拆句完成后", "once transcription and sentence splitting are done"),
+                      "effort": T("审 10–20 分钟", "10–20 minutes to review")},
+                     {"label": T("每种语言的整轨", "The full track in each language"), "when": T("英文表批准后逐条配好", "one at a time after the English transcript is approved"),
+                      "effort": T(f"每条整轨约 {minutes} 分钟，只跟标记约 {max(10, minutes // 2)} 分钟",
+                                  f"about {minutes} minutes for a full track, about {max(10, minutes // 2)} minutes for the flagged sentences only")},
+                     {"label": T("发布授权", "Publish authorization"), "when": T("每条音轨都有结论之后", "once every track has a decision"), "effort": T("约 5 分钟", "about 5 minutes")},
+                     {"label": T("发布后确认", "After-publish check"), "when": T("发布之后", "after publishing"), "effort": T("约 10 分钟", "about 10 minutes")}]}
+        summary = T("整期 · 三语 · 同步 · 正式页" + ("" if row else " · 标题表里没有这一周"),
+                    "Full sermon · three languages · synced · public page" + ("" if row else " · this week is not in the title table"))
+        gate = self.store.open_gate(record["production"], gate_id="l0.decisions", kind="decisions", title=T("开工确认", "Kickoff decisions"), summary=summary,
                                     bindings=self.kickoff_bindings(record), data=data, assets_root=assets)
         record["episode"].update(title=(row or {}).get("titles", {}).get("zh-Hans"),
                                  speaker=next((o["label"] for o in speakers if o["value"] == speaker_id), speaker_id))
@@ -568,7 +591,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         cost = lambda usage: sum(rates.get(model, 0.0) * row["audioSeconds"] / 60 for model, row in usage.items())
         estimate = minutes * (rates[limits["timingModel"]] + rates[limits["textModel"]] * limits["textMaxAttempts"])
         entry = budget.reserve(record["production"], "l1.transcribe", estimate)
-        self.worker(record, "英文转写", f"{clock_text(record['source']['durationSeconds'])} 的音频，两遍")
+        length = clock_text(record["source"]["durationSeconds"])
+        self.worker(record, T("英文转写", "English transcription"), T(f"{length} 的音频，两遍", f"{length.en} of audio, two passes"))
         env_file = Path(self.local.get("envFile") or self.work_root / ".env.openai")
         command = [self.python, str(ROOT / "tools" / "ops" / "run_with_openai_environment.py"), "--environment", limits["environment"],
                    "--env-file", str(env_file), "--",
@@ -606,7 +630,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                              stageName="WhisperX 对齐")
         adapter = ROOT / "tools" / "ops" / "whisperx_align_runtime.py"
         audio = self.source_run(record) / "source" / "source.wav"
-        self.worker(record, "WhisperX 对齐", "用批准文本前的词级时间替换 whisper-1")
+        self.worker(record, T("WhisperX 对齐", "WhisperX alignment"), T("用批准文本前的词级时间替换 whisper-1", "replacing the whisper-1 word timings before the text is approved"))
         command = [self.python, str(EXP / "l1_whisperx.py"),
                    "--raw-whisper", str(layer1 / "raw-whisper.json"), "--audio", str(audio),
                    "--out", str(output), "--words-out", str(layer1 / "words.json"),
@@ -641,7 +665,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def stage_l1_anchor(self, record: dict) -> str:
         run = self.source_run(record)
         if not (run / "layer1" / "candidate" / "anchor-manifest.json").is_file():
-            self.worker(record, "拆句", "按词时间切成句子")
+            self.worker(record, T("拆句", "Splitting into sentences"), T("按词时间切成句子", "cutting sentences at the word timings"))
             self.build_candidate(record)
         if self.timeline_backend() == "whisperx":
             self.sync_words(run / "layer1" / "candidate" / "anchor-manifest.json", run / "layer1" / "words.json")
@@ -661,7 +685,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if not self.scripture_enabled():
             out.unlink(missing_ok=True)
             return "done"
-        self.worker(record, "读经标记", "找直接读经的句子，对到节")
+        self.worker(record, T("读经标记", "Marking Scripture readings"), T("找直接读经的句子，对到节", "finding sentences read straight from Scripture and matching them to verses"))
         command = [self.python, str(EXP / "l1_scripture.py"), "--manifest", str(candidate / "anchor-manifest.json"), "--out", str(out)]
         for passage in self.declared_passages(record):
             command += ["--passage", passage]
@@ -679,7 +703,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def stage_l1_rows(self, record: dict) -> str:
         run = self.source_run(record)
         candidate, out = run / "layer1" / "candidate", run / "review" / "english"
-        self.worker(record, "准备英文审核页", "切每句的原声")
+        self.worker(record, T("准备英文审核页", "Preparing the English review page"), T("切每句的原声", "cutting the original audio for each sentence"))
         command = [self.python, str(EXP / "l1_review_rows.py"), "--manifest", str(candidate / "anchor-manifest.json"),
                    "--audio", str(run / "source" / "source.wav"), "--out", str(out), "--file-name", record["source"]["name"],
                    "--crosscheck", str(candidate / "english-crosscheck.json"), "--fixes-applied", str(candidate / "english-fixes-applied.json"),
@@ -696,12 +720,12 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         manifest = read_json(run / "layer1" / "candidate" / "anchor-manifest.json")
         data = read_json(run / "review" / "english" / "rows.json")
         flagged = sum(1 for row in data["rows"] if row["flags"])
-        gate = self.store.open_gate(record["production"], gate_id="l1.english-review", kind="english", title="英文表批准",
+        gate = self.store.open_gate(record["production"], gate_id="l1.english-review", kind="english", title=T("英文表批准", "English transcript approval"),
                                     bindings=self.english_bindings(record, manifest),
-                                    data=data, assets_root=run / "review" / "english", summary=f"{len(data['rows'])} 句 · {flagged} 句有标记")
+                                    data=data, assets_root=run / "review" / "english", summary=T(f"{len(data['rows'])} 句 · {flagged} 句有标记", f"{len(data['rows'])} sentences · {flagged} flagged"))
         self.notice(record, "gate.opened", kind="english", gate_id="l1.english-review", revision=gate["revision"],
                     units=len(data["rows"]), flagged=flagged, minutes=max(10, min(30, round(flagged * 0.3))))
-        self.worker(record, "等你审核", "开工确认和英文表", state="等待")
+        self.worker(record, T("等待审核", "Waiting for review"), T("开工确认和英文表", "kickoff decisions and the English transcript"), state=T("等待", "Waiting"))
         return "done"
 
     def stage_wait_review(self, record: dict) -> str:
@@ -727,9 +751,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                             waited=f"{waited} 分钟" if waited < 120 else f"{waited // 60} 小时")
                 record["reminders"][key] = sent + 1
         reworking = [gate["title"] for gate in waiting if gate["state"] in ("changes_requested", "stale")]
-        self.worker(record, "等修改后重出" if reworking and len(reworking) == len(waiting) else "等你审核",
-                    "、".join(gate["title"] + (f"（{notices.LOCALE_NAMES.get(gate['locale'], gate['locale'])}）" if gate.get("locale") else "") for gate in waiting),
-                    state="等待")
+        self.worker(record, T("等修改后重出", "Waiting for the revised version") if reworking and len(reworking) == len(waiting) else T("等待审核", "Waiting for review"),
+                    T("、".join(gate["title"] + (f"（{locale_name(gate['locale'])}）" if gate.get("locale") else "") for gate in waiting),
+                      ", ".join((gate.get("titleEn") or gate["title"]) + (f" ({locale_name(gate['locale']).en})" if gate.get("locale") else "") for gate in waiting)),
+                    state=T("等待", "Waiting"))
         return "waiting"
 
     def stage_handoff(self, record: dict) -> str:
@@ -757,8 +782,11 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                          "sync": kickoff["decisions"]["sync"] == "synced", "publish": kickoff["decisions"]["publish"] == "production_page"}})
         tracks, published = self.to_tracks(record), self.publishes(record)
         record["state"] = "rehearsal_complete" if record.get("rehearsal") else "published" if published else ("tracks_ready" if tracks else "layer1_ready")
-        self.worker(record, "已发布" if published else "整轨听审完成" if tracks else "Layer 1 完成",
-                    "演练结束" if record.get("rehearsal") else "页面已上线并经你确认" if published else ("等待按 runbook 发布" if tracks else "等待按 runbook 继续翻译"), state="空闲")
+        self.worker(record, T("已发布", "Published") if published else T("整轨听审完成", "Track reviews done") if tracks else T("Layer 1 完成", "Layer 1 done"),
+                    T("演练结束", "Rehearsal finished") if record.get("rehearsal")
+                    else T("页面已上线，并已在设备上确认", "The page is live and was confirmed on a device") if published
+                    else (T("等待按 runbook 发布", "Waiting to be published by hand from the runbook") if tracks
+                          else T("等待按 runbook 继续翻译", "Waiting for translation to continue by hand from the runbook")), state=T("空闲", "Idle"))
         if published:
             page = self.page(record)
             self.notice(record, "production.completed", once=f"completed:{page['pageId']}", title=page["title"],
@@ -889,7 +917,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 command += ["--allow-parent-timeline"]
         else:
             command += ["--allow-parent-timeline"]
-        self.worker(record, "建运行目录", f"{count} 句 · {len(locales)} 种语言")
+        self.worker(record, T("建运行目录", "Setting up the run"), T(f"{count} 句 · {len(locales)} 种语言", f"{count} sentences · {len(locales)} languages"))
         self.script(record, "建运行目录", "sfa.py", *command)
         return "done"
 
@@ -900,7 +928,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "speaker": self.speaker(record)["name"], "englishTitle": kickoff["title"].get("english") or row.get("english"),
             "titles": kickoff["title"]["titles"], "series": self.series_names(row.get("series"))})
         if not (folder / "episode-brief.json").is_file():
-            self.worker(record, "本篇用词约定", "Opus 通读英文表")
+            self.worker(record, T("本篇用词约定", "Terminology for this sermon"), T("Opus 通读英文表", "Opus reads through the English transcript"))
             self.script(record, "本篇用词约定", "opus_tasks.py", "brief", "--run", self.locale_run(record, kickoff["decisions"]["locales"][0]),
                         "--episode", folder / "episode.json", "--out", folder / "episode-brief.json")
         return "done"
@@ -925,8 +953,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                         "--episode", folder / "episode.json", "--brief", folder / "episode-brief.json", "--workers", "3")
             self.script(record, f"合并译文 {locale}", "translate_parts.py", "merge", "--run", run, "--locale", locale)
 
-        self.worker(record, "翻译", "Opus 逐句翻译，每种语言 4 片")
-        with self.heartbeat(record, "翻译", lambda: "Opus 逐句翻译中"):
+        self.worker(record, T("翻译", "Translation"), T("Opus 逐句翻译，每种语言 4 片", "Opus translates sentence by sentence, four parts per language"))
+        with self.heartbeat(record, T("翻译", "Translation"), lambda: T("Opus 逐句翻译中", "Opus is translating sentence by sentence")):
             self.each_locale(record, one, workers=2)
         return "done"
 
@@ -941,8 +969,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 self.script(record, f"独立审计 {locale}", "opus_tasks.py", "audit", "--run", run, "--locale", locale,
                             "--episode", folder / "episode.json", "--brief", folder / "episode-brief.json", "--apply")
 
-        self.worker(record, "独立审计", "另一个 Opus 逐句对照英文")
-        with self.heartbeat(record, "独立审计", lambda: "审计中"):
+        self.worker(record, T("独立审计", "Independent audit"), T("另一个 Opus 逐句对照英文", "a second Opus checks each sentence against the English"))
+        with self.heartbeat(record, T("独立审计", "Independent audit"), lambda: T("审计中", "auditing")):
             self.each_locale(record, one, workers=3)
         return "done"
 
@@ -983,7 +1011,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             run = self.locale_run(record, locale)
             if (run / "speech-ready.json").is_file():
                 continue
-            self.worker(record, "口播稿", notices.LOCALE_NAMES.get(locale, locale))
+            self.worker(record, T("口播稿", "Spoken script"), locale_name(locale))
             self.script(record, f"一致性检查 {locale}", "consistency_check.py", "--run", run, "--locale", locale)
             self.build_speech(record, run, locale)
             accepted = 0
@@ -1018,25 +1046,25 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def memory_admitted(self, record: dict, locale: str, base: list) -> bool:
         """The renderer's own dry run says whether the model may be loaded. Too little memory is not a failure:
         a notice goes out and the timer tries again."""
-        name = notices.LOCALE_NAMES.get(locale, locale)
+        name = locale_name(locale)
         probe = self.run_command([str(part) for part in base] + ["--dry-run"], cwd=str(self.work_root), capture_output=True, text=True, check=False)
         admission = next((json.loads(line)["memoryAdmission"] for line in (probe.stdout or "").splitlines()
                           if line.startswith("{") and "memoryAdmission" in line), None)
         if admission and not admission.get("pass"):
             self.notice(record, "resource.blocked", once=f"memory:{locale}:{review_gates.now_iso()[:13]}",
                         available=f"{admission.get('availableGiB', 0):.1f}", required=f"{admission.get('requiredGiB', 15):g}")
-            self.worker(record, f"{name}配音", "内存不够，等内存空出来再试", state="等待")
+            self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), T("内存不够，等内存空出来再试", "not enough memory; it will try again when some is free"), state=T("等待", "Waiting"))
             return False
         if probe.returncode != 0 and "another TTS renderer is running" in (probe.stderr or ""):
             # one model copy at a time on this machine (render_lock.py): the other render ends by itself
-            self.worker(record, f"{name}配音", "这台机器上另一条配音还在跑，等它结束再开始", state="等待")
+            self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), T("这台机器上另一条配音还在跑，等它结束再开始", "another dub is still running on this machine; this one starts when it ends"), state=T("等待", "Waiting"))
             return False
         if probe.returncode != 0:
             raise StageError("process", f"配音预检没过：{(probe.stderr or probe.stdout or '').strip().splitlines()[-1][:160]}", stageName=f"{name}配音")
         return True
 
     def stage_l3_tts(self, record: dict, locale: str) -> str:
-        run, name = self.locale_run(record, locale), notices.LOCALE_NAMES.get(locale, locale)
+        run, name = self.locale_run(record, locale), locale_name(locale)
         total = sum(1 for line in (run / "speech.jsonl").read_text(encoding="utf-8").splitlines() if line.strip())
         rendered = lambda: len([p for p in (run / "tts").glob("s*.wav") if not p.name.endswith(".partial.wav")]) if (run / "tts").is_dir() else 0
         if total and rendered() >= total:
@@ -1044,8 +1072,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         base = self.tts_command(record, locale)
         if not self.memory_admitted(record, locale, base):
             return "waiting"
-        self.worker(record, f"{name}配音", f"0 / {total} 句")
-        with self.heartbeat(record, f"{name}配音", lambda: f"{rendered()} / {total} 句"):
+        progress = lambda count: T(f"{count} / {total} 句", f"{count} / {total} sentences")
+        self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), progress(0))
+        with self.heartbeat(record, T(f"{name}配音", f"{name.en} dubbing"), lambda: progress(rendered())):
             out = self.step(record, f"配音 {locale}", base, cwd=self.work_root)
         with (run / "tts-run.log").open("a", encoding="utf-8") as handle:
             handle.write(out)
@@ -1071,11 +1100,11 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         todo = next((item for item in (record.get("repairs") or {}).get(locale) or [] if item["state"] != "done"), None)
         if todo is None:
             return "done"
-        run, name = self.locale_run(record, locale), notices.LOCALE_NAMES.get(locale, locale)
+        run, name = self.locale_run(record, locale), locale_name(locale)
         folder, tag = self.store.production_dir(record["production"]), todo["round"]
         base = self.tts_command(record, locale)
         if "worded" not in todo:
-            self.worker(record, f"{name}改句", f"Opus 按听审意见改 {todo['issues']} 句")
+            self.worker(record, T(f"{name}改句", f"{name.en} fixes"), T(f"Opus 按听审意见改 {todo['issues']} 句", f"Opus rewords {todo['issues']} sentences from the review"))
             out = self.script(record, f"改句 {locale}", "opus_tasks.py", "repair", "--run", run, "--locale", locale,
                               "--issues", run / "repair" / f"issues-{tag}.json", "--episode", folder / "episode.json",
                               "--brief", folder / "episode-brief.json", "--apply")
@@ -1103,7 +1132,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             for index, window in enumerate(windows):
                 if window[0] in done:
                     continue
-                self.worker(record, f"{name}重配", f"第 {index + 1} / {len(windows)} 批，共 {sum(map(len, windows))} 句")
+                self.worker(record, T(f"{name}重配", f"{name.en} re-dub"), T(f"第 {index + 1} / {len(windows)} 批，共 {sum(map(len, windows))} 句",
+                                                                            f"batch {index + 1} of {len(windows)}, {sum(map(len, windows))} sentences in all"))
                 self.step(record, f"重配 {locale} {window[0]}", [base[0], EXP / "repair_sentence.py", "--run", run, "--id", window[0], "--local",
                                                                 "--locale", locale, "--voice", f"{speaker['key']}={base[base.index('--checkpoint') + 1]}", "--apply"],
                           cwd=self.work_root)
@@ -1118,18 +1148,18 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return "done"
 
     def stage_l3_finish(self, record: dict, locale: str) -> str:
-        run, name = self.locale_run(record, locale), notices.LOCALE_NAMES.get(locale, locale)
+        run, name = self.locale_run(record, locale), locale_name(locale)
         for stale in ("dub.mp4", "dub-preview-640.mp4"):    # finish_run keeps an existing video even after a new render
             (run / stale).unlink(missing_ok=True)
-        self.worker(record, f"{name}合轨", "去静音、逐句对齐、合并、出审听文件")
-        with self.heartbeat(record, f"{name}合轨", lambda: "合并与编码中"):
+        self.worker(record, T(f"{name}合轨", f"{name.en} track assembly"), T("去静音、逐句对齐、合并、出审听文件", "trimming silence, aligning each sentence, merging, writing the review files"))
+        with self.heartbeat(record, T(f"{name}合轨", f"{name.en} track assembly"), lambda: T("合并与编码中", "merging and encoding")):
             self.script(record, f"合轨 {locale}", "finish_run.py", "--run", run, *(["--gap", "0.05"] if self.synced(record) else []))
         return "done"
 
     def stage_l3_sync(self, record: dict, locale: str) -> str:
         """Silence trim and per-sentence speed-up are in finish_run. If the track still lags: Opus says it
         more colloquially, and only then Opus condenses. Each accepted rewrite means a full new render."""
-        run, name = self.locale_run(record, locale), notices.LOCALE_NAMES.get(locale, locale)
+        run, name = self.locale_run(record, locale), locale_name(locale)
         summary = read_json(run / "schedule.json")["summary"]
         gate = {"clean": summary["sentencesOverLag8s"] == 0 and summary["maxLagSeconds"] <= LAG_THRESHOLD,
                 "maxLagSeconds": summary["maxLagSeconds"], "sentencesOverLag8s": summary["sentencesOverLag8s"]}
@@ -1147,7 +1177,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             if mode is None:
                 raise StageError("sync", f"口语化和精简之后配音仍然跟不上视频：最大落后 {gate['maxLagSeconds']:.1f} 秒，"
                                          f"{gate['sentencesOverLag8s']} 句超过 {LAG_THRESHOLD:g} 秒", stageName=f"{name}同步")
-            self.worker(record, f"{name}同步", "Opus 口语化落后的句子" if mode == "colloquial" else "Opus 精简仍然落后的句子")
+            self.worker(record, T(f"{name}同步", f"{name.en} sync"), T("Opus 口语化落后的句子", "Opus makes the lagging sentences more colloquial") if mode == "colloquial"
+                        else T("Opus 精简仍然落后的句子", "Opus condenses the sentences that still lag"))
             accepted = self.rewrite(record, run, locale, mode, "measured")
             tiers.append(mode)
             if accepted:
@@ -1196,7 +1227,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         data = {"locale": locale,
                 "track": {"audio": "review.mp3", "seconds": summary["trackSeconds"], **{k: v for k, v in self.track_hashes(run).items() if k.startswith(("track", "review"))},
                           "video": "dub-preview-640.mp4" if (run / "dub-preview-640.mp4").is_file() else None,
-                          "voice": f"{speaker['name']} 的授权声音，本机逐句合成"},
+                          "voice": T(f"{speaker['name']} 的授权声音，本机逐句合成", f"{speaker['name']}'s authorized voice, synthesized sentence by sentence on the production machine")},
                 "sync": {"mode": "synced" if self.synced(record) else "independent", "maxLagSeconds": summary["maxLagSeconds"],
                          "over8s": summary["sentencesOverLag8s"]},
                 "previous": ({"revision": int(last["round"][1:]), "issues": last["issues"],
@@ -1206,9 +1237,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 "rows": rows}
         flagged = sum(1 for row in rows if row["flags"])
         gate_id = f"l3.review.{locale}"
-        gate = self.store.open_gate(record["production"], gate_id=gate_id, kind="track", locale=locale, title="整轨听审",
+        gate = self.store.open_gate(record["production"], gate_id=gate_id, kind="track", locale=locale, title=T("整轨听审", "Audio track review"),
                                     bindings=self.track_hashes(run), data=data, assets_root=run,
-                                    summary=f"{clock_text(summary['trackSeconds'])} · {flagged} 句有标记 · 最大落后 {summary['maxLagSeconds']:.1f} 秒")
+                                    summary=T(f"{clock_text(summary['trackSeconds'])} · {flagged} 句有标记 · 最大落后 {summary['maxLagSeconds']:.1f} 秒",
+                                              f"{clock_text(summary['trackSeconds']).en} · {flagged} flagged · largest lag {summary['maxLagSeconds']:.1f} s"))
         self.notice(record, "gate.opened", kind="track", locale=locale, gate_id=gate_id, revision=gate["revision"],
                     trackMinutes=round(summary["trackSeconds"] / 60), flagged=flagged, maxLag=f"{summary['maxLagSeconds']:.1f}")
         return "done"
@@ -1221,7 +1253,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         locale = decision["locale"]
         run = self.locale_run(record, locale)
         if decision["bindings"] != self.track_hashes(run):
-            raise StageError("stale", "音轨或译文在提交后变了")
+            raise StageError("stale", T("音轨或译文在提交后变了", "The track or its translation changed after the decision was submitted"))
         listening = decision["payload"].get("listening") or {}
         rounds = [{"round": entry["round"], "decisionId": entry["decisionId"], "issues": entry["issues"], "rerenderedIds": entry.get("rerenderedIds") or [],
                    "listening": (read_json(run / "repair" / f"issues-{entry['round']}.json") or {}).get("listening") or {}}
@@ -1251,8 +1283,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "authority": self.config["authorizations"]["pageDecisions"]})
         locales = self.kickoff(record)["decisions"]["locales"]
         left = [l for l in locales if l != locale and not (path.parent / f"{l}.json").is_file()]
-        return sha256_file(path), ("其余语言的整轨听审" if left else "演练到此结束" if record.get("rehearsal")
-                                   else "准备发布，之后请你授权" if self.publishes(record) else NEXT_AFTER_TRACKS)
+        return sha256_file(path), (T("其余语言的整轨听审", "the track reviews for the other languages") if left
+                                   else T("演练到此结束", "the rehearsal ends here") if record.get("rehearsal")
+                                   else T("准备发布，之后需要授权", "preparing to publish; an authorization is needed after that") if self.publishes(record) else NEXT_AFTER_TRACKS)
 
     def queue_repair(self, record: dict, item: dict) -> None:
         """Keep the reviewer's marked sentences with the track they heard, and send this language back to the repair stage."""
@@ -1260,7 +1293,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         locale = decision["locale"]
         run = self.locale_run(record, locale)
         if decision["bindings"] != self.track_hashes(run):
-            raise StageError("stale", "音轨或译文在提交后变了")
+            raise StageError("stale", T("音轨或译文在提交后变了", "The track or its translation changed after the decision was submitted"))
         marks, tag = decision["payload"].get("rows") or {}, f"r{decision['revision']}"
         rows = {unit: {"tags": (marks.get(unit) or {}).get("tags") or [], "note": (marks.get(unit) or {}).get("note") or ""}
                 for unit in decision["payload"]["issueIds"]}
@@ -1299,7 +1332,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             done = lambda outcome, **kw: self.store.record_outcome(record["production"], gate_id, item["decisionId"], outcome, **kw)
             try:
                 if kind not in ("decisions", "english", "track", "publish", "confirm", "poster"):
-                    raise StageError("unsupported", "这一步还没有接到自动流程")
+                    raise StageError("unsupported", T("这一步还没有接到自动流程", "This step is not handled by the automatic flow yet"))
                 if decision["verdict"] == "changes_requested":
                     edits = (decision["payload"].get("edits") or {}) if kind == "english" else {}
                     count = sum(len(edits.get(name) or []) for name in ("replace", "splitBefore", "mergeWithPrevious", "drop"))
@@ -1310,13 +1343,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                         if count:
                             self.queue_repair(record, item)       # the marked sentences: reword, render again, show the next version
                     following = self.poster_next(record, item) if kind == "poster" else None
-                    done("applied", next_stage=following or (("按你的修改重出一版，再请你批准" if kind == "english" else "按你标的句子改字重配，再请你听") if count else None))
+                    done("applied", next_stage=following or ((T("按提交的修改重出一版，届时再请批准", "a new version with the submitted edits, which then comes back for approval") if kind == "english"
+                                                              else T("按标出的句子改字重配，届时再请听审", "the marked sentences are reworded and re-dubbed, and the track then comes back for review")) if count else None))
                     self.notice(record, "decision.changes_requested", kind=kind, gate_id=gate_id, locale=decision.get("locale"),
                                 once=f"changes:{item['decisionId']}", count=count or 1)
                     continue
                 if kind == "english" and self.scripture_recut(record, item):
                     # confirmed readings whose verses are not one per sentence: cut the table at the verses, then ask again
-                    done("applied", next_stage="按节重切后再请你批准英文表")
+                    done("applied", next_stage=T("按节重切之后，再请批准英文表", "the transcript is re-split at the verses and then comes back for approval"))
                     self.notice(record, "decision.changes_requested", kind=kind, gate_id=gate_id, locale=None,
                                 once=f"recut:{item['decisionId']}", count=1)
                     continue
@@ -1348,7 +1382,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         layer1, candidate = run / "layer1", run / "layer1" / "candidate"
         manifest = read_json(candidate / "anchor-manifest.json")
         if decision["bindings"] != self.english_bindings(record, manifest):
-            raise StageError("stale", "句表在提交后变了")
+            raise StageError("stale", T("句表在提交后变了", "The transcript changed after the decision was submitted"))
         folder = self.store.gate_dir(record["production"], decision["gateId"])
         edits_path = folder / f"edits-{item['decisionId']}.json"
         review_gates.write_json(edits_path, edits if edits is not None else (decision["payload"].get("edits") or {}))
@@ -1383,14 +1417,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if scripture is None:
             return False
         if decision["bindings"].get("scriptureJsonSha256") != json_sha(scripture):
-            raise StageError("stale", "读经标记在提交后变了")
+            raise StageError("stale", T("读经标记在提交后变了", "The Scripture marks changed after the decision was submitted"))
         answers = ((decision["payload"].get("scripture") or {}).get("spans")) or {}
         spans = {span["spanId"]: span for span in scripture["spans"]}
         if set(answers) - set(spans) or any(value not in ("confirmed", "as_spoken") for value in answers.values()):
-            raise StageError("process", "读经结论里有不认识的段落或取值")
+            raise StageError("process", T("读经结论里有不认识的段落或取值", "The Scripture answers name a reading or a value that is not known"))
         undecided = [span_id for span_id, span in spans.items() if span["decision"]["status"] == "pending" and span_id not in answers]
         if undecided:
-            raise StageError("process", f"还有 {len(undecided)} 段读经没有给结论：{'、'.join(undecided)}")
+            raise StageError("process", T(f"还有 {len(undecided)} 段读经没有给结论：{'、'.join(undecided)}", f"{len(undecided)} Scripture reading(s) still have no answer: {', '.join(undecided)}"))
         confirmed = [spans[span_id] for span_id, value in answers.items() if value == "confirmed"]
         cuts = [span for span in confirmed if span["kind"] == "direct_quote" and span["recut"]["needed"]]
         reviewer = dict(decision["payload"].get("edits") or {})
@@ -1416,16 +1450,16 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def apply_kickoff(self, record: dict, item: dict) -> tuple[str, str]:
         decision, source = item["decision"], record["source"]
         if decision["bindings"] != self.kickoff_bindings(record):
-            raise StageError("stale", "来源文件或页面给出的默认选项在提交后变了")
+            raise StageError("stale", T("来源文件或页面给出的默认选项在提交后变了", "The source file, or the defaults the page offered, changed after the decision was submitted"))
         payload = decision["payload"]
         chosen, window = payload["decisions"], payload["window"]
         if chosen.get("form") != "full":
-            raise StageError("unsupported", "片段形态还不能自动处理，请在生产机上按 runbook 手工开工")
+            raise StageError("unsupported", T("片段形态还不能自动处理，请在生产机上按 runbook 手工开工", "Clips can't be processed automatically yet; please start by hand on the production machine, following the runbook"))
         if abs(window["start"]) > 0.01 or abs(window["end"] - source["durationSeconds"]) > 0.01:
-            raise StageError("unsupported", "目前只能自动处理整段媒体的窗口；改了起止就要在生产机上手工处理")
+            raise StageError("unsupported", T("目前只能自动处理整段媒体；改了起止时间就要在生产机上手工处理", "Only the whole file can be processed automatically for now; a changed start or end has to be handled by hand on the production machine"))
         speaker = next((o for o in self.speaker_options() if o["value"] == chosen.get("speakerId")), None)
         if not speaker or any(locale not in speaker["locales"] for locale in chosen["locales"]) or not speaker["checkpointReady"]:
-            raise StageError("unsupported", "所选讲员缺语言能力或声音文件没有就位")
+            raise StageError("unsupported", T("所选讲员的声音不支持某种语言，或声音文件还没有就位", "The chosen speaker's voice does not support one of the languages, or the voice file is not in place"))
         passages = self.kickoff_passages(record, payload)
         path = self.store.production_dir(record["production"]) / "kickoff.json"
         review_gates.write_json(path, {
@@ -1436,10 +1470,12 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "sourceMediaSha256": source["sha256"], "decidedBy": item["reviewer"], "decidedAt": item["receivedAt"],
             "decisionId": item["decisionId"], "authority": self.config["authorizations"]["pageDecisions"]})
         record["episode"].update(speaker=speaker["label"], title=payload["title"]["titles"].get("zh-Hans") or record["episode"].get("title"))
-        following = {"rerun": "按你填的经文段重做读经标记，英文表出新一版后请你批准",
-                     "not_applied_english_already_approved": "英文表已经批准，读经标记没有按新填的经文段重做"}.get(passages["detection"], "英文表批准")
+        following = {"rerun": T("按填写的经文段重做读经标记，英文表出新一版后再请批准", "the Scripture marks are redone for the passages entered, and a new version of the English transcript then comes for approval"),
+                     "not_applied_english_already_approved": T("英文表已经批准，读经标记没有按新填的经文段重做", "the English transcript was already approved, so the Scripture marks were not redone for the newly entered passages"),
+                     }.get(passages["detection"], T("英文表批准", "English transcript approval"))
         if passages["unparsed"]:
-            following += f"；经文段「{'、'.join(passages['unparsed'])}」没有认出来，没有用它"
+            following = T(f"{following}；经文段「{'、'.join(passages['unparsed'])}」没有认出来，没有用它",
+                          f"{following.en}; the passage “{', '.join(passages['unparsed'])}” could not be read and was not used")
         return sha256_file(path), following
 
     def kickoff_passages(self, record: dict, payload: dict) -> dict:
@@ -1455,7 +1491,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             return {"declared": current, "unparsed": [], "source": source, "detection": "unchanged"}
         texts = payload["passages"]
         if not isinstance(texts, list) or len(texts) > 12 or any(not isinstance(text, str) or len(text) > 200 for text in texts):
-            raise StageError("process", "开工决定里的经文段格式不对")
+            raise StageError("process", T("开工决定里的经文段格式不对", "The passages in the kickoff decision are not in a readable form"))
         read = l1_scripture.read_passages(texts)
         result = {"declared": read["understood"], "unparsed": read["unparsed"], "source": "kickoff_page"}
         layer1 = self.source_run(record) / "layer1"
@@ -1480,7 +1516,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         layer1, candidate = run / "layer1", run / "layer1" / "candidate"
         manifest = read_json(candidate / "anchor-manifest.json")
         if decision["bindings"] != self.english_bindings(record, manifest):
-            raise StageError("stale", "句表在提交后变了")
+            raise StageError("stale", T("句表在提交后变了", "The transcript changed after the decision was submitted"))
         folder = self.store.gate_dir(record["production"], decision["gateId"])
         edits_path = folder / f"edits-{item['decisionId']}.json"
         review_gates.write_json(edits_path, decision["payload"].get("edits") or {})
@@ -1506,8 +1542,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         except StageError as exc:
             raise StageError("process", exc.message) from exc
         if self.to_tracks(record):
-            return summary["receiptSha256"], "翻译、配音，然后逐条请你听审"
-        return summary["receiptSha256"], NEXT_AFTER_ENGLISH if not record.get("rehearsal") else "演练到此结束"
+            return summary["receiptSha256"], T("翻译、配音，然后逐条请审核者听审", "translation and dubbing, then each track comes to its reviewer")
+        return summary["receiptSha256"], NEXT_AFTER_ENGLISH if not record.get("rehearsal") else T("演练到此结束", "the rehearsal ends here")
 
     # ---- the loop
     def advance(self, production: str, *, retry: bool = False) -> dict:
@@ -1539,7 +1575,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     self.journal(production, stage, "failed")
                     record["stages"][stage] = {"state": "failed", "at": review_gates.now_iso(), "errorClass": exc.error_class, "message": exc.message}
                     record["state"] = "blocked"
-                    self.worker(record, stage, exc.message, state="停下了")
+                    self.worker(record, stage, exc.message, state=T("停下了", "Stopped"))
                     fields = {"stageName": stage, "errorClass": exc.error_class, "message": exc.message, **exc.fields}
                     fields = {name: value for name, value in fields.items() if "{" + name + "}" in "".join(filter(None, notices.EVENTS[exc.event][3:5]))}
                     self.notice(record, exc.event, once=f"{exc.event}:{stage}:{record['stages'][stage]['at']}", **fields)

@@ -73,7 +73,7 @@ def test_a_confirmed_reading_is_cut_at_the_verses_asked_again_and_then_receipted
     record = driver.advance(NAME)
     assert record["stages"]["wait.review"]["state"] == "waiting", "the cut table is shown again before anything is approved"
     last = driver.store.outcome(NAME, "l1.english-review", first["decisionId"])
-    assert last["outcome"] == "applied" and last["nextStage"] == "按节重切后再请你批准英文表"
+    assert last["outcome"] == "applied" and last["nextStage"] == "按节重切之后，再请批准英文表" and "re-split at the verses" in last["nextStageEn"]
     again = english(driver)
     assert again["revision"] == 2 and len(again["data"]["rows"]) == len(READING) - 1
     assert again["data"]["rows"][2]["english"] == READING[2] + " " + READING[3], "the words are only regrouped"

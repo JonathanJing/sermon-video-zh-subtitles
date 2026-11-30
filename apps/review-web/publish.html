@@ -6,67 +6,68 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#141b1a">
 <meta name="robots" content="noindex">
-<title>发布授权 · 同行审核</title>
+<title data-en="Publish · Tongxing Review">发布授权 · 同行审核</title>
 <script src="theme.js"></script>
 <link rel="stylesheet" href="review.css">
 </head>
 <body data-kind="publish">
 <header class="top">
-  <a class="back" id="back" href="index.html">‹ 本周审核</a>
+  <a class="back" id="back" href="index.html" data-en="‹ This week">‹ 本周审核</a>
   <div class="top-title">
-    <h1>发布授权</h1>
+    <h1 data-en="Publish authorization">发布授权</h1>
     <p class="sub" id="episode"></p>
   </div>
+  <button type="button" class="ghost" id="lang-toggle" lang="en" aria-label="Switch to English">EN</button>
   <button type="button" class="ghost" id="theme-toggle">深色</button>
 </header>
-<p class="label-strip" id="label-strip" role="status">正在读取…</p>
+<p class="label-strip" id="label-strip" role="status" data-en="Loading…">正在读取…</p>
 
 <main>
   <section class="card" aria-labelledby="intent-title">
-    <header><h2 id="intent-title">这一次发布</h2></header>
+    <header><h2 id="intent-title" data-en="This release">这一次发布</h2></header>
     <dl class="kv" id="intent"></dl>
-    <p class="lead">一次发布按计划最多上线 3 次（每次叫一次部署）。这里的授权只对下面列出的这几次生效；之后再改标题、文稿、音轨或字幕，就算新的一次发布，要重新授权。</p>
+    <p class="lead" data-en="One release is carried out in up to three planned deployments (putting files online). The authorization covers only the deployments listed below. Changing a title, transcript, audio track or captions afterwards is a new release and needs a new authorization.">一次发布会分批完成，按计划最多 3 次部署（把文件放到线上）。授权只对下面列出的这几次部署有效；之后如果要改标题、文稿、音轨或字幕，就算一次新的发布，需要重新授权。</p>
   </section>
 
   <section class="card" aria-labelledby="meta-title">
-    <header><h2 id="meta-title">页面上会显示什么</h2></header>
+    <header><h2 id="meta-title" data-en="What the page will show">页面上会显示什么</h2></header>
     <dl class="kv" id="meta-facts"></dl>
     <div class="grid-2" id="meta"></div>
   </section>
 
   <section class="card" aria-labelledby="pre-title">
-    <header><h2 id="pre-title">发布前条件</h2></header>
-    <p class="lead">这些是机器核对的结果，不是人工结论。有一项不过，就不能授权。</p>
+    <header><h2 id="pre-title" data-en="Pre-publish checks">发布前的检查</h2></header>
+    <p class="lead" data-en="These are machine checks, not human review conclusions. If any one of them fails, publishing can't be authorized.">这些是机器核对的结果，不是人工审核的结论。只要有一项没有通过，就不能授权。</p>
     <ul class="status-list" id="preconditions"></ul>
   </section>
 
   <section class="card" aria-labelledby="deliverables-title">
-    <header><h2 id="deliverables-title">这次要交付的东西（共七件）</h2></header>
+    <header><h2 id="deliverables-title" data-en="What gets delivered (seven items)">交付范围（七项）</h2></header>
     <ul class="status-list" id="deliverables"></ul>
   </section>
 
   <section class="card" aria-labelledby="deploy-title">
-    <header><h2 id="deploy-title">上线计划</h2><span class="flag" id="deploy-count"></span></header>
+    <header><h2 id="deploy-title" data-en="Deployment plan">部署计划</h2><span class="flag" id="deploy-count"></span></header>
     <div class="rows" id="deployments"></div>
   </section>
 
   <details class="card explain">
-    <summary id="after-title">发布之后自动做的事</summary>
+    <summary id="after-title" data-en="What happens automatically after publishing">发布之后自动进行的事</summary>
     <ul class="status-list" id="after"></ul>
   </details>
 
   <section class="card" aria-labelledby="decision-title">
-    <header><h2 id="decision-title">结论</h2></header>
-    <h3>点「授权发布」即表示你确认</h3>
+    <header><h2 id="decision-title" data-en="Decision">结论</h2></header>
+    <h3 data-en="Tapping “Authorize publishing” confirms that">点「授权发布」即表示你确认</h3>
     <ul class="affirms" id="affirms">
-      <li data-affirm="metadata"><span>页面信息无误<small>三种语言的标题、系列、经文、讲员、日期和标注都对。</small></span></li>
-      <li data-affirm="reviewed"><span>发布的是我审过的版本<small>英文表、三条音轨和译文都是我给过结论的那一版。</small></span></li>
-      <li data-affirm="deployments"><span>授权这几次上线<small>只授权上面列出的这几次，只属于这一次发布。</small></span></li>
-      <li data-affirm="otherPages" id="other-pages-check"><span>知道会改动其他页面<small>其中有几次上线会改到别的页面也在用的字段，内容见上面的说明。</small></span></li>
+      <li data-affirm="metadata"><span data-en="The page details are right">页面信息无误<small data-en="Title, series, Scripture, speaker, date and labels are correct in every language.">每种语言的标题、系列、经文、讲员、日期和标注都正确。</small></span></li>
+      <li data-affirm="reviewed"><span data-en="What is published is the reviewed version">发布的是审核通过的版本<small data-en="The English transcript, each language's track and its translation are the versions that already have a reviewer's decision.">英文表、各语言的音轨和译文，都是已经有审核结论的那一版。</small></span></li>
+      <li data-affirm="deployments"><span data-en="These deployments are authorized">授权这几次部署<small data-en="Only the deployments listed above, and only for this release.">只授权上面列出的部署，并且只用于这一次发布。</small></span></li>
+      <li data-affirm="otherPages" id="other-pages-check"><span data-en="Other pages will be affected, and that is understood">了解会影响其他页面<small data-en="Some of these deployments change content that other pages also use; see the notes above.">其中有的部署会改动其他页面也在使用的内容，具体见上面的说明。</small></span></li>
     </ul>
-    <label class="field"><span>备注（暂不发布时必填）</span><textarea id="note"></textarea></label>
+    <label class="field"><span data-en="Note (required if you hold publishing)">备注（暂不发布时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">
-      <summary>这次决定绑定的版本</summary>
+      <summary data-en="Technical details: the file versions this decision applies to">技术信息：这次决定对应的文件版本</summary>
       <dl class="kv" id="bindings"></dl>
     </details>
   </section>
@@ -77,8 +78,8 @@
 <footer class="actions" id="actions">
   <p class="hint" id="hint" role="status"></p>
   <div class="buttons">
-    <button type="button" class="danger" id="request-changes">暂不发布</button>
-    <button type="button" class="primary" id="approve">授权发布</button>
+    <button type="button" class="danger" id="request-changes" data-en="Hold for now">暂不发布</button>
+    <button type="button" class="primary" id="approve" data-en="Authorize publishing">授权发布</button>
   </div>
 </footer>
 
@@ -87,8 +88,8 @@
   <ul id="confirm-summary"></ul>
   <p class="error" id="submit-error" role="alert"></p>
   <div class="buttons">
-    <button type="button" id="confirm-cancel">返回</button>
-    <button type="button" class="primary" id="confirm-send">确认提交</button>
+    <button type="button" id="confirm-cancel" data-en="Back">返回</button>
+    <button type="button" class="primary" id="confirm-send" data-en="Submit">确认提交</button>
   </div>
 </dialog>
 <audio id="clip" preload="none"></audio>

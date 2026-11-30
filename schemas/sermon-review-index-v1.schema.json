@@ -67,6 +67,27 @@
             "string",
             "null"
           ]
+        },
+        "stateEn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
+        },
+        "stageEn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
+        },
+        "detailEn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
         }
       }
     },
@@ -136,6 +157,20 @@
               "string",
               "null"
             ]
+          },
+          "titleEn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
+          },
+          "summaryEn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
           }
         }
       }
@@ -192,5 +227,6 @@
         }
       }
     }
-  }
+  },
+  "description": "A text field may have an English twin named <field>En (optional; older records have none)."
 }

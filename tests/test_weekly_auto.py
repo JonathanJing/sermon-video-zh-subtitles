@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "ops"))
 import review_gates  # noqa: E402
 import weekly_auto  # noqa: E402
-from weekly_auto_helpers import SENTENCES, write_transcript, write_wav  # noqa: E402
+from weekly_auto_helpers import SENTENCES, missing_english, write_transcript, write_wav  # noqa: E402
 
 FOLDER = "1PsAKaZhYCXsNfzYFkFBTng66N1tPw1sF"
 MEDIA = b"\x00\x00\x00 ftypmp42" + b"v" * 5000
@@ -176,6 +176,17 @@ def test_a_new_file_runs_by_itself_up_to_the_two_review_steps(driver, tmp_path):
     assert opened.url == f"{BASE}/english.html?production=20261121-sermon&gate=l1.english-review" and opened.level == "active"
     assert "7 句" in opened.body and "/Users" not in opened.body
     assert json.loads((tmp_path / "artifacts/weekly-auto/20261121-sermon/production.json").read_text())["worker"]["state"] == "等待"
+    # every reviewer reads these pages, some of them in English: what the driver words, it words in both
+    index = driver.store.index("20261121-sermon")
+    assert index["worker"] | {"lastSeenAt": None} == {"lastSeenAt": None, "state": "等待", "stateEn": "Waiting", "stage": "等待审核", "stageEn": "Waiting for review",
+                                                       "detail": "开工确认、英文表批准", "detailEn": "Kickoff decisions, English transcript approval"}
+    assert [(gate["title"], gate["titleEn"]) for gate in index["gates"]] == [("开工确认", "Kickoff decisions"), ("英文表批准", "English transcript approval")]
+    assert index["gates"][1]["summary"].startswith("7 句 · ") and index["gates"][1]["summaryEn"].startswith("7 sentences · ")
+    assert missing_english(index) == [] and missing_english(kickoff) == [] and missing_english(english) == []
+    jsonschema = pytest.importorskip("jsonschema")
+    schemas = Path(__file__).resolve().parents[1] / "schemas"
+    jsonschema.validate(index, json.loads((schemas / "sermon-review-index-v1.schema.json").read_text(encoding="utf-8")))
+    jsonschema.validate(kickoff, json.loads((schemas / "sermon-review-gate-v1.schema.json").read_text(encoding="utf-8")))
     assert driver.advance("20261121-sermon")["stages"]["wait.review"]["state"] == "waiting" and driver.notifier().titles() == titles
 
 

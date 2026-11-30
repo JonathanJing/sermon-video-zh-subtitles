@@ -17,6 +17,7 @@ import weekly_auto  # noqa: E402
 import weekly_auto_publish as wp  # noqa: E402
 from test_weekly_auto import BASE, REVIEWER, Notifier, Opener, kickoff_payload, start, submit, trigger  # noqa: E402
 from test_weekly_auto_tracks import NAME, TrackRun, approve_track, mark  # noqa: E402
+from weekly_auto_helpers import missing_english  # noqa: E402
 
 PAGE = "revelation-jesus-will-return-20261122"
 ORIGIN = "https://example.invalid"
@@ -260,7 +261,8 @@ def test_an_authorization_makes_exactly_the_two_deployments_then_the_gate_then_t
     assert record["stages"]["gate.confirm"]["state"] == "done" and record["stages"]["wait.confirm"]["state"] == "waiting"
     confirm = driver.store.descriptor(NAME, "l4.device-confirm", REVIEWER)
     assert confirm["state"] == "open" and confirm["data"]["pageId"] == PAGE and len(confirm["data"]["locales"]) == 3
-    assert len(confirm["data"]["notDelivered"]) == 2 and "没有真的用浏览器打开看过" in confirm["data"]["published"]["smoke"]
+    assert len(confirm["data"]["notDelivered"]) == 2 and "没有做浏览器自动检查" in confirm["data"]["published"]["smoke"]
+    assert missing_english(confirm) == [] and "not in the automatic flow yet" in confirm["data"]["notDeliveredEn"][0]
     assert driver.notifier().titles()[-2:] == ["[同行] 已生效 · 发布", "[同行] 已发布 · 请在手机上确认"]
     # the reviewer looks at the page on a device: only then is the production complete
     decide(driver, "l4.device-confirm", {"pageId": PAGE, "locales": {}}, key="q" * 20, checks=("thisDevice",))
@@ -337,7 +339,9 @@ def test_an_independent_track_or_an_unticked_alignment_publishes_without_alignme
     assert not [name for name in driver.run_command.order if name.startswith("fingerprint")]
     data = driver.store.descriptor(NAME, "l4.publish.authorization", REVIEWER)["data"]
     assert data["deliverables"][4] == {"n": 5, "label": data["deliverables"][4]["label"], "deliver": False, "state": "ready",
-                                       "evidence": wp.EVIDENCE[5], "reason": "本周不做现场对齐"}
+                                       "evidence": wp.EVIDENCE[5], "reason": "本周不做现场对齐",       # a reason someone typed has no English
+                                       "labelEn": "Live alignment (sidecar + per-language fingerprint index)", "evidenceEn": wp.EVIDENCE[5].en}
+    assert missing_english(data, allowed={"deliverables[].reason"}) == []
     assert not any("alignment" in change for change in data["deployments"][1]["changes"])
     authorize(driver)
     driver.advance(NAME)
@@ -439,6 +443,7 @@ def test_after_the_page_is_live_the_posters_are_made_and_wait_for_a_choice(make,
     assert driver.notifier().titles()[-2:] == ["[同行] 已发布 · 请在手机上确认", "[同行] 待选 · 海报"]
     gate = driver.store.descriptor(NAME, "l4.poster", REVIEWER)
     data = gate["data"]
+    assert missing_english(gate) == [] and data["candidates"][0]["labelEn"] == "No. 1" and "<hash>" in data["upload"]["filesEn"][0]
     assert gate["kind"] == "poster" and set(gate["bindings"]) == {"pageId", "catalogSha256", "candidate.a1", "candidate.a2"}
     assert data["round"] == 1 and data["design"]["chosen"]["concept"] == "清晨的城门" and data["design"]["others"][0]["rejected"] == "只在例子里"
     assert [c["id"] for c in data["candidates"]] == ["a1", "a2"] and data["candidates"][0]["lint"]["ok"] and not data["candidates"][1]["lint"]["ok"]

@@ -5,6 +5,7 @@
  "production": "demo-20261129-sample",
  "locale": null,
  "title": "开工确认",
+ "titleEn": "Kickoff decisions",
  "state": "open",
  "revision": 1,
  "openedAt": "2026-11-29T03:40:00+00:00",
@@ -36,28 +37,33 @@
    "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
    "fileUrl": null,
    "attribution": "演示数据，不是真实来源。真实页面这里写英文来源的署名与非隶属声明。",
-   "authorization": "默认配置里的来源自动开工授权（2026-11-25 用户决定）"
+   "authorization": "默认配置里的来源自动开工授权（2026-11-25 用户决定）",
+   "authorizationEn": "The source auto-start authorization in the default configuration (the owner's decision of 2026-11-25)"
   },
   "choices": [
    {
     "key": "form",
     "label": "形态",
+    "labelEn": "Format",
     "multi": false,
     "value": "full",
     "options": [
      {
       "value": "full",
-      "label": "整期"
+      "label": "整期",
+      "labelEn": "Full sermon"
      },
      {
       "value": "clip",
-      "label": "10 分钟片段"
+      "label": "10 分钟片段",
+      "labelEn": "10-minute clip"
      }
     ]
    },
    {
     "key": "locales",
     "label": "语言",
+    "labelEn": "Languages",
     "multi": true,
     "value": [
      "zh-Hans",
@@ -67,60 +73,74 @@
     "options": [
      {
       "value": "zh-Hans",
-      "label": "中文"
+      "label": "中文",
+      "labelEn": "Chinese"
      },
      {
       "value": "ko",
-      "label": "韩语"
+      "label": "韩语",
+      "labelEn": "Korean"
      },
      {
       "value": "es",
-      "label": "西班牙语"
+      "label": "西班牙语",
+      "labelEn": "Spanish"
      }
     ]
    },
    {
     "key": "sync",
     "label": "同步",
+    "labelEn": "Sync",
     "multi": false,
     "value": "synced",
     "options": [
      {
       "value": "synced",
       "label": "跟视频同步",
-      "help": "每句放在英文的时间点上。放不下时先去静音，再逐句加速到 1.15 倍以内，最后才做最小删字。"
+      "labelEn": "Synced to the video",
+      "help": "每句放在英文的时间点上。放不下时先去静音，再逐句加速到 1.15 倍以内，最后才做最小删字。",
+      "helpEn": "Each sentence is placed at the time of its English original. When it does not fit, silences are trimmed first, then the sentence is sped up to at most 1.15×, and only as a last resort are a few words cut."
      },
      {
       "value": "independent",
       "label": "独立音轨",
-      "help": "自然语速，不精简；配音比原片长，不跟画面。"
+      "labelEn": "Stand-alone audio",
+      "help": "自然语速，不精简；配音比原片长，不跟画面。",
+      "helpEn": "Natural pace with nothing condensed; the dub runs longer than the original and does not follow the picture."
      }
     ]
    },
    {
     "key": "publish",
     "label": "发布",
+    "labelEn": "Publishing",
     "multi": false,
     "value": "production_page",
     "options": [
      {
       "value": "production_page",
       "label": "正式页",
-      "help": "以 human_reviewed 发布，要你听完每条整轨并审译文。"
+      "labelEn": "Public page",
+      "help": "以 human_reviewed 发布：每条整轨都需要有人听完，并审过译文。",
+      "helpEn": "Published as human_reviewed: someone has to listen to every full track and review its translation."
      },
      {
       "value": "dev_review",
-      "label": "只出 Dev 审核"
+      "label": "只出 Dev 审核",
+      "labelEn": "Dev review only"
      },
      {
       "value": "none",
-      "label": "不出页面"
+      "label": "不出页面",
+      "labelEn": "No page"
      }
     ]
    },
    {
     "key": "speakerId",
     "label": "讲员",
+    "labelEn": "Speaker",
     "multi": false,
     "value": "sample_speaker_a",
     "options": [
@@ -144,7 +164,8 @@
       "checkpointReady": false
      }
     ],
-    "evidence": "开场自述里提到了自己的名字（演示）。"
+    "evidence": "开场自述里提到了自己的名字（演示）。",
+    "evidenceEn": "The speaker says their own name in the opening (demo)."
    }
   ],
   "title": {
@@ -662,42 +683,49 @@
    {
     "n": 1,
     "label": "页面 + 三语 assets（page/content/audio/captions）",
+    "labelEn": "Page + assets in three languages (page/content/audio/captions)",
     "deliver": true,
     "reason": null
    },
    {
     "n": 2,
     "label": "release 包",
+    "labelEn": "Release package",
     "deliver": true,
     "reason": null
    },
    {
     "n": 3,
     "label": "目录（multilingual-v5/v4/v3）",
+    "labelEn": "Catalog (multilingual-v5/v4/v3)",
     "deliver": true,
     "reason": null
    },
    {
     "n": 4,
     "label": "英文对照 /english-reference/<pageId>.json",
+    "labelEn": "English reference /english-reference/<pageId>.json",
     "deliver": true,
     "reason": null
    },
    {
     "n": 5,
     "label": "现场对齐（sidecar + 每语指纹索引）",
+    "labelEn": "Live alignment (sidecar + per-language fingerprint index)",
     "deliver": true,
     "reason": null
    },
    {
     "n": 6,
     "label": "研读手册条目",
+    "labelEn": "Study guide entry",
     "deliver": true,
     "reason": null
    },
    {
     "n": 7,
     "label": "统计目录",
+    "labelEn": "Statistics catalog",
     "deliver": true,
     "reason": null
    }
@@ -705,33 +733,51 @@
   "plan": [
    {
     "label": "英文表",
+    "labelEn": "English transcript",
     "when": "约 20:05",
-    "effort": "审 10–20 分钟"
+    "whenEn": "about 20:05",
+    "effort": "审 10–20 分钟",
+    "effortEn": "10–20 minutes to review"
    },
    {
     "label": "中文轨",
+    "labelEn": "Chinese track",
     "when": "约 20:50",
-    "effort": "整轨约 36 分钟，只跟标记 15–20 分钟"
+    "whenEn": "about 20:50",
+    "effort": "整轨约 36 分钟，只跟标记 15–20 分钟",
+    "effortEn": "about 36 minutes for the full track, 15–20 minutes for the flagged sentences only"
    },
    {
     "label": "韩语轨",
+    "labelEn": "Korean track",
     "when": "约 21:10",
-    "effort": "整轨约 38 分钟"
+    "whenEn": "about 21:10",
+    "effort": "整轨约 38 分钟",
+    "effortEn": "about 38 minutes for the full track"
    },
    {
     "label": "西班牙语轨",
+    "labelEn": "Spanish track",
     "when": "约 21:30",
-    "effort": "整轨约 38 分钟"
+    "whenEn": "about 21:30",
+    "effort": "整轨约 38 分钟",
+    "effortEn": "about 38 minutes for the full track"
    },
    {
     "label": "发布授权",
+    "labelEn": "Publish authorization",
     "when": "三条都通过之后",
-    "effort": "约 5 分钟"
+    "whenEn": "once all three are approved",
+    "effort": "约 5 分钟",
+    "effortEn": "about 5 minutes"
    },
    {
     "label": "手机确认",
+    "labelEn": "Check on a phone",
     "when": "发布后",
-    "effort": "约 10 分钟"
+    "whenEn": "after publishing",
+    "effort": "约 10 分钟",
+    "effortEn": "about 10 minutes"
    }
   ]
  },

@@ -1,7 +1,33 @@
 """Synthetic Layer 1 inputs for the weekly-auto tests: no recording, no sermon text, no network."""
 import json
 from pathlib import Path
+import re
 import wave
+
+# What a review page shows that is not the driver's own wording, so it has no English twin: names and
+# titles, the sermon's text, references, what a reviewer typed, and notes a model wrote.
+CONTENT = {"title", "titles", "series", "speaker", "name", "english", "target", "spoken", "before", "after", "note", "asked", "did",
+           "scripture", "displayRef", "unparsed", "value", "chapters", "books", "attribution", "category", "badge", "source",
+           "concept", "primarySubject", "anchorTerm", "quote", "rejected", "why", "fileName", "login", "tags"}
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+
+
+def missing_english(value, path="", allowed=frozenset()) -> list[str]:
+    """Every Chinese text a page reads must have its English beside it (<key>En), except CONTENT and `allowed` paths."""
+    found = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            here = f"{path}.{key}" if path else key
+            if key in CONTENT or key.endswith("En") or here in allowed:
+                continue
+            texts = [item] if isinstance(item, str) else [x for x in item if isinstance(x, str)] if isinstance(item, list) else []
+            if any(_CJK.search(text) for text in texts) and not value.get(f"{key}En"):
+                found.append(f"{here}: {texts[0]}")
+            found += missing_english(item, here, allowed)
+    elif isinstance(value, list):
+        for item in value:
+            found += missing_english(item, f"{path}[]", allowed)
+    return found
 
 SENTENCES = [
     "Good evening, everyone, and welcome.",

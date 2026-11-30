@@ -537,3 +537,17 @@ def test_alias_evidence_is_pinned_and_environment_scoped():
     raw=m.encoded(value);assert m.validated_alias_evidence(raw,'dev',m.digest(raw))['bundlePageIDs']=={'synthetic':6}
     with pytest.raises(ValueError,match='hash mismatch'):m.validated_alias_evidence(raw,'dev','0'*64)
     with pytest.raises(ValueError,match='environment mismatch'):m.validated_alias_evidence(raw,'production',m.digest(raw))
+
+
+def test_recorded_scripture_override_rewrites_metadata_but_keeps_evidence(context,monkeypatch):
+    staging,snapshot,expected,content,release,catalog=context
+    monkeypatch.setitem(m.SCRIPTURE_OVERRIDES,8,{'staged':'启示录 14 章','published':'启示录 14:1–2','reason':'synthetic decision'})
+    items=m.verified_bindings(staging,snapshot,[{'week':8,'pageID':'sermon-8'}],expected,
+        {'14:1':'Synthetic verse one','14:2':'Synthetic verse two'})
+    item=items[0]
+    assert item['guide']['scripture']=='启示录 14:1–2', 'the published entry uses the page range'
+    assert item['scriptureOverride']=={'from':'启示录 14 章','to':'启示录 14:1–2','reason':'synthetic decision','decidedAt':'2026-11-28'}
+    monkeypatch.setitem(m.SCRIPTURE_OVERRIDES,8,{'staged':'启示录 15 章','published':'启示录 14:1–2','reason':'x'})
+    with pytest.raises(ValueError,match='scripture override no longer matches staging'):
+        m.verified_bindings(staging,snapshot,[{'week':8,'pageID':'sermon-8'}],expected,
+            {'14:1':'Synthetic verse one','14:2':'Synthetic verse two'})
