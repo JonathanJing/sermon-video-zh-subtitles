@@ -198,8 +198,10 @@ export async function submitDecision(gate, body, idempotencyKey) {
 }
 
 // The decision bar every gate page ends with.
-//   collect(verdict) -> { payload, client?, summary: [lines], blocked?: "why approving is not possible" }
-// The fixed checks are the checkboxes inside #checks; all of them must be ticked to approve.
+//   collect(verdict) -> { payload, client?, summary: [lines], blocked?: "why approving is not possible", ready?: "hint when it is" }
+// What approving confirms is listed as [data-affirm] items: approving is the one action that confirms
+// all of the visible ones (nothing has to be ticked first), and the decision records each as true.
+// Requesting changes records them as false. Checkboxes inside #checks are still honoured if a page has any.
 export function setupDecision(gate, { collect, onChange }) {
   const approve = $("approve"), reject = $("request-changes"), note = $("note"), hint = $("hint");
   const dialog = $("confirm-dialog");
@@ -207,13 +209,20 @@ export function setupDecision(gate, { collect, onChange }) {
   const editable = gate.state === "open";
   let pendingVerdict = null, key = null;
 
-  function checks() { return Object.fromEntries(boxes.map(box => [box.dataset.check, box.checked])); }
+  const visible = element => !element.closest("[hidden]");
+  function checks(verdict = "approved") {
+    const affirms = Array.from(document.querySelectorAll("[data-affirm]")).filter(visible)
+      .map(item => [item.dataset.affirm, verdict === "approved"]);
+    return Object.fromEntries([...affirms, ...boxes.filter(visible).map(box => [box.dataset.check, box.checked])]);
+  }
   function refresh() {
-    const unticked = boxes.filter(box => !box.checked && !box.closest("[hidden]")).length;
-    const blocked = editable ? collect("approved").blocked : "这一版已不能提交";
+    const unticked = boxes.filter(box => !box.checked && visible(box)).length;
+    const result = editable ? collect("approved") : null;
+    const blocked = editable ? result.blocked : "这一版已不能提交";
     approve.disabled = !editable || Boolean(blocked) || unticked > 0;
     reject.disabled = !editable;
-    hint.textContent = blocked || (unticked ? `还有 ${unticked} 项确认没有勾` : "");
+    hint.dataset.blocked = String(Boolean(editable && (blocked || unticked)));
+    hint.textContent = blocked || (unticked ? `还有 ${unticked} 项确认没有勾` : (result && result.ready) || "");
     if (onChange) onChange();
   }
   function open(verdict) {
@@ -235,7 +244,7 @@ export function setupDecision(gate, { collect, onChange }) {
     $("confirm-send").disabled = true;
     try {
       const reply = await submitDecision(gate, {
-        verdict: pendingVerdict, checks: result.checks || checks(), payload: result.payload, note: note.value.trim(), client: result.client }, key);
+        verdict: pendingVerdict, checks: result.checks || checks(pendingVerdict), payload: result.payload, note: note.value.trim(), client: result.client }, key);
       dialog.close();
       gate.state = "submitted";
       if (!demo) renderState(gate);
@@ -271,10 +280,11 @@ export function setupDecision(gate, { collect, onChange }) {
   $("confirm-send").addEventListener("click", send);
   $("confirm-cancel").addEventListener("click", () => dialog.close());
   if (!editable) for (const control of document.querySelectorAll("#checks input, #note")) control.disabled = true;
+  if (!editable) $("actions").dataset.closed = "true";
   refresh();
   return {
     refresh, checks,
-    state() { return { checks: checks(), note: note.value }; },
+    state() { return { checks: Object.fromEntries(boxes.map(box => [box.dataset.check, box.checked])), note: note.value }; },
     restore(saved) {
       if (!saved) return;
       for (const box of boxes) box.checked = Boolean(saved.checks && saved.checks[box.dataset.check]);

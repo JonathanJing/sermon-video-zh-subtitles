@@ -74,22 +74,12 @@
    "decidedAt": null
   },
   {
-   "gateId": "l4.study",
-   "kind": "study",
-   "locale": null,
-   "title": "学习内容批准",
-   "state": "open",
-   "summary": "三种语言的大纲与默想草稿",
-   "openedAt": "2026-11-29T04:30:00+00:00",
-   "decidedAt": null
-  },
-  {
    "gateId": "l4.publish.authorization",
    "kind": "publish",
    "locale": null,
    "title": "发布授权",
    "state": "pending",
-   "summary": "等三条音轨和学习内容都有结论",
+   "summary": "等三条音轨都有结论",
    "openedAt": null,
    "decidedAt": null
   },

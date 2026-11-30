@@ -337,7 +337,6 @@ class PublishStages:
                 {"key": "english", "label": "英文来源包已人工批准", "ok": True, "detail": "机器核对：发布预检读了英文包和它的批准收据"},
                 {"key": "reviews", "label": "各语言听审收据为通过，音轨哈希与当前文件一致", "ok": True,
                  "detail": "机器核对：" + "、".join(f"{names.get(locale, locale)}{mode.get(reviews[locale]['reviewMode'], reviews[locale]['reviewMode'])}" for locale in page["locales"])},
-                {"key": "study", "label": "学习内容", "ok": None, "detail": "本轮页面不带大纲与默想"},
                 {"key": "preflight", "label": "发布预检通过", "ok": True, "detail": "机器核对：标题、开工决定、各语言的预检记录"
                  + (f"；提示 {len(preflight['warnings'])} 条" if preflight.get("warnings") else "")},
                 {"key": "publishCheck", "label": "第一次部署前的哈希核对通过", "ok": True, "detail": "机器核对：快照里的资产与 release 模板一致，目录里还没有本页"},

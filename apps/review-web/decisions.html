@@ -62,23 +62,19 @@
     <div class="rows" id="deliverables"></div>
   </section>
 
-  <section class="card" aria-labelledby="plan-title">
-    <header><h2 id="plan-title">审听计划</h2></header>
-    <p class="lead">预计时间，供你安排；每一步就绪会单独推送链接。</p>
+  <details class="card explain">
+    <summary id="plan-title">审听计划（预计时间，每一步就绪会单独推送链接）</summary>
     <ul class="status-list" id="plan"></ul>
-  </section>
+  </details>
 
   <section class="card" aria-labelledby="decision-title">
     <header><h2 id="decision-title">结论</h2></header>
-    <fieldset class="checks" id="checks">
-      <legend>开工前逐项确认</legend>
-      <label class="check"><input type="checkbox" data-check="speaker">
-        <span>讲员确认<small>这一场的讲员就是上面选的这位，声音已授权配音，选中的语言都有能力。</small></span></label>
-      <label class="check"><input type="checkbox" data-check="workload">
-        <span>我知道听审的工作量<small>正式发布要我听完每一种语言的整轨并审译文。</small></span></label>
-      <label class="check"><input type="checkbox" data-check="frozen">
-        <span>这些决定就此冻结<small>开工后改任何一项都算变更，不是返工。</small></span></label>
-    </fieldset>
+    <h3>点「按此开工」即表示你确认</h3>
+    <ul class="affirms" id="affirms">
+      <li data-affirm="speaker"><span>讲员确认<small>这一场的讲员就是上面选的这位，声音已授权配音，选中的语言都有能力。</small></span></li>
+      <li data-affirm="workload"><span>我知道听审的工作量<small>正式发布要我听完每一种语言的整轨并审译文。</small></span></li>
+      <li data-affirm="frozen"><span>这些决定就此冻结<small>开工后改任何一项都算变更，不是返工。</small></span></li>
+    </ul>
     <label class="field"><span>备注（暂不开工时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">
       <summary>这次决定绑定的版本</summary>

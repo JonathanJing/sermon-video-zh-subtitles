@@ -2,7 +2,7 @@
 import { $, h, demo, loadIndex, showFatal, pageHref, fmtWhen, STATE_TEXT, LOCALE_NAMES } from "./gate.mjs";
 
 const PAGES = { decisions: "decisions.html", english: "english.html", speakers: "speakers.html", track: "track.html",
-  study: "study.html", publish: "publish.html", confirm: "confirm.html", poster: "poster.html" };
+  publish: "publish.html", confirm: "confirm.html", poster: "poster.html" };
 
 function ago(iso) {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
@@ -33,21 +33,31 @@ function render(index) {
       ? `${ago(index.sync.lastSyncAt)}${Date.now() - new Date(index.sync.lastSyncAt).getTime() > 180000 ? "（生产机超过 3 分钟没有同步，提交的决定会排队等它上线）" : ""}`
       : "还没有同步过" })] : []));
 
-  $("waiting").textContent = `共 ${index.gates.length} 步`;
-  $("gates").replaceChildren(...index.gates.map(gate => {
-    const [stateText] = STATE_TEXT[gate.state] || [gate.state];
-    const clickable = gate.state !== "pending" && gate.state !== "skipped";
-    const title = gate.locale ? `${gate.title} · ${LOCALE_NAMES[gate.locale] || gate.locale}` : gate.title;
-    const body = [
-      h("span", { class: "gate-title", text: title }),
-      h("span", { class: "gate-state", text: stateText }),
-      h("span", { class: "gate-summary", text: [gate.summary, gate.openedAt && gate.state === "open" ? `${fmtWhen(gate.openedAt)} 起等你` : null,
-        gate.decidedAt ? `${fmtWhen(gate.decidedAt)} 提交` : null].filter(Boolean).join(" · ") }),
-    ];
-    return h("li", {}, clickable
-      ? h("a", { class: "gate-item", dataset: { state: gate.state }, href: pageHref(PAGES[gate.kind], gate.gateId, index.production) }, body)
-      : h("div", { class: "gate-item", dataset: { state: gate.state } }, body));
-  }));
+  // Steps waiting for the reviewer come first, each with one big button; everything else folds into a compact list.
+  const done = index.gates.filter(gate => ["applied", "skipped"].includes(gate.state)).length;
+  $("waiting").textContent = open.length ? `${open.length} 步` : "";
+  $("overall").value = index.gates.length ? done / index.gates.length : 0;
+  $("overall-text").textContent = `本期 ${index.gates.length} 步里已完成 ${done} 步`;
+  $("no-open").hidden = open.length > 0;
+  $("gates").replaceChildren(...open.map(gate => gateItem(index, gate, true)));
+  $("all-steps-summary").textContent = `全部步骤（${index.gates.length}）`;
+  $("all-gates").replaceChildren(...index.gates.map(gate => gateItem(index, gate, false)));
+}
+
+function gateItem(index, gate, big) {
+  const [stateText] = STATE_TEXT[gate.state] || [gate.state];
+  const clickable = gate.state !== "pending" && gate.state !== "skipped";
+  const title = gate.locale ? `${gate.title} · ${LOCALE_NAMES[gate.locale] || gate.locale}` : gate.title;
+  const body = [
+    h("span", { class: "gate-title", text: title }),
+    h("span", { class: "gate-state", text: stateText }),
+    h("span", { class: "gate-summary", text: [gate.summary, gate.openedAt && gate.state === "open" ? `${fmtWhen(gate.openedAt)} 起等你` : null,
+      gate.decidedAt ? `${fmtWhen(gate.decidedAt)} 提交` : null].filter(Boolean).join(" · ") }),
+    big ? h("span", { class: "gate-go", text: "去审核 ›" }) : null,
+  ];
+  return h("li", {}, clickable
+    ? h("a", { class: "gate-item", dataset: { state: gate.state }, href: pageHref(PAGES[gate.kind], gate.gateId, index.production) }, body)
+    : h("div", { class: "gate-item", dataset: { state: gate.state } }, body));
 }
 
 async function refresh() {

@@ -25,8 +25,6 @@
   <section class="card" aria-labelledby="track-title">
     <header><h2 id="track-title">这一条音轨</h2></header>
     <dl class="kv" id="track-facts"></dl>
-    <audio id="track" controls preload="metadata"></audio>
-    <progress id="coverage" max="1" value="0" aria-label="已按 1 倍速听过的比例"></progress>
     <p class="small" id="coverage-text" role="status"></p>
     <div class="row-tools">
       <button type="button" class="small" id="resume">从上次听到的地方继续</button>
@@ -34,7 +32,8 @@
     </div>
     <label class="check"><input type="checkbox" id="declared">
       <span>我在别处完整听过这一版<small>例如下载到手机离线听。收据会写明这是你的声明，不是页面测到的。</small></span></label>
-    <p class="lead">听审方式由页面按实际播放记录：按 1 倍速听完整轨记为「整轨」；只听了有标记的句子记为「只听标记」。两种都可以提交，收据如实写。</p>
+    <details class="explain"><summary>听审方式怎么算</summary>
+      <p class="lead">由页面按实际播放记录：按 1 倍速听完整轨记为「整轨」；只听了有标记的句子记为「只听标记」。两种都可以提交，收据如实写。</p></details>
   </section>
 
   <section class="card" id="video-card" aria-labelledby="video-title" hidden>
@@ -45,34 +44,32 @@
 
   <section class="card" aria-labelledby="rows-title">
     <header><h2 id="rows-title">逐句</h2><span class="small muted" id="shown"></span></header>
-    <p class="lead">每句可以单独听配音、听原声，或先原声后配音。有问题就标出来并写一句说明；标了问题的句子会被改掉重配，再请你听这几句。</p>
+    <p class="default-note">只在有问题的句子上点「标问题」。没标的句子在你点「通过」时按默认通过。</p>
     <p class="lead" id="previous" hidden></p>
-    <div class="chips" id="filters" role="group" aria-label="筛选">
+    <div class="chips scroll" id="filters" role="group" aria-label="筛选">
       <button type="button" data-filter="all" aria-pressed="true">全部</button>
       <button type="button" data-filter="changed" aria-pressed="false" hidden>这次改的</button>
-      <button type="button" data-filter="flagged" aria-pressed="false">有标记</button>
       <button type="button" data-filter="unheard" aria-pressed="false">有标记但没听</button>
+      <button type="button" data-filter="flagged" aria-pressed="false">有标记</button>
       <button type="button" data-filter="issue" aria-pressed="false">我标了问题</button>
       <button type="button" data-filter="condensed" aria-pressed="false">精简过</button>
       <button type="button" data-filter="lag" aria-pressed="false">落后</button>
     </div>
     <div class="toolbar">
       <input type="text" id="search" placeholder="搜索译文、英文或编号" aria-label="搜索译文、英文或编号" autocomplete="off">
+      <button type="button" class="small" id="next-unheard">下一句没听的标记 ↓</button>
     </div>
     <div class="rows" id="rows"></div>
   </section>
 
   <section class="card" aria-labelledby="decision-title">
     <header><h2 id="decision-title">结论</h2></header>
-    <fieldset class="checks" id="checks">
-      <legend>通过前逐项确认</legend>
-      <label class="check"><input type="checkbox" data-check="translation">
-        <span>译文已审<small>意思、否定、数字、人名、经文出处都对；精简过的句子没有删掉论点。</small></span></label>
-      <label class="check"><input type="checkbox" data-check="voice">
-        <span>声音正确<small>是这位讲员的声音，没有串音、怪声或读错的字。</small></span></label>
-      <label class="check" id="sync-check"><input type="checkbox" data-check="sync">
-        <span>同步已抽查<small>开头、中间、结尾都看过，配音没有明显落后于画面。</small></span></label>
-    </fieldset>
+    <h3>点「通过」即表示你确认</h3>
+    <ul class="affirms" id="affirms">
+      <li data-affirm="translation"><span>译文没问题<small>意思、否定、数字、人名、经文出处都对；精简过的句子没有删掉论点。</small></span></li>
+      <li data-affirm="voice"><span>声音没问题<small>是这位讲员的声音，没有串音、怪声或读错的字。</small></span></li>
+      <li data-affirm="sync" id="sync-check"><span>同步已抽查<small>开头、中间、结尾都看过，配音没有明显落后于画面。</small></span></li>
+    </ul>
     <label class="field"><span>备注（有问题，退回修改时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">
       <summary>这次决定绑定的版本</summary>
@@ -84,10 +81,14 @@
 </main>
 
 <footer class="actions" id="actions">
+  <div class="player">
+    <audio id="track" controls preload="metadata"></audio>
+    <div class="player-line"><progress id="coverage" max="1" value="0" aria-label="已按 1 倍速听过的比例"></progress><span id="coverage-short"></span></div>
+  </div>
   <p class="hint" id="hint" role="status"></p>
   <div class="buttons">
-    <button type="button" class="danger" id="request-changes">有问题，退回修改</button>
-    <button type="button" class="primary" id="approve">这条音轨通过</button>
+    <button type="button" class="danger" id="request-changes">退回修改</button>
+    <button type="button" class="primary" id="approve">通过这条音轨</button>
   </div>
 </footer>
 

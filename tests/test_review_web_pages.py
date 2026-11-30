@@ -11,7 +11,7 @@ WEB = ROOT / "apps" / "review-web"
 sys.path.insert(0, str(ROOT / "tools" / "ops"))
 import production_notices as notices  # noqa: E402
 
-GATE_KINDS = ["decisions", "english", "speakers", "track", "study", "publish", "confirm", "poster"]
+GATE_KINDS = ["decisions", "english", "speakers", "track", "publish", "confirm", "poster"]
 PAGES = ["index", *GATE_KINDS]
 
 
@@ -42,11 +42,12 @@ def test_gate_page_has_the_decision_bar_and_its_checks(kind):
         assert f'id="{element}"' in html, element
     names = re.findall(r'data-(?:check|affirm)="([A-Za-z]+)"', html)
     assert names and len(names) == len(set(names))
-    if kind == "english":   # approving the English table is one action; nothing has to be ticked first
+    # Approving is one action on every page: what it confirms is listed, nothing has to be ticked first,
+    # and items the reviewer did not mark pass by default (user decision 2026-11-29).
+    assert 'data-check="' not in html and 'id="checks"' not in html and re.findall(r'data-affirm="', html)
+    if kind == "english":
         assert 'type="checkbox"' not in html and len(re.findall(r'data-affirm="', html)) == 5
         assert "按默认通过" in html
-    else:
-        assert f'id="checks"' in html and re.findall(r'data-check="', html)
     module = (WEB / f"{kind}.mjs").read_text(encoding="utf-8")
     assert f'loadGate("{kind}")' in module and "setupDecision(gate" in module
     assert "gate.labels.rehearsal" in (WEB / "gate.mjs").read_text(encoding="utf-8"), "a rehearsal is labelled on every page"
@@ -123,3 +124,16 @@ def test_the_track_page_knows_every_flag_the_driver_puts_on_a_sentence():
     assert 'f === "changed"' in page and "row.fix.before" in page
     # hearing only the changes is offered only after an earlier version that was heard properly
     assert '["whole_track", "flagged_only"].includes(data.previous.listeningMode)' in page and '"changed_only"' in page
+
+
+def test_unmarked_items_pass_by_default_and_the_decision_says_so():
+    """Only problems are marked on the row pages; the payload names the default so a receipt can tell it apart."""
+    track = (WEB / "track.mjs").read_text(encoding="utf-8")
+    assert '"data-act": "pass"' not in track and 'mode: "default_approve_unmarked"' in track
+    assert 'info.mode === "partial"' in track, "the measured listening requirement still blocks an approval"
+    confirm = (WEB / "confirm.mjs").read_text(encoding="utf-8")
+    assert '"default_ok"' in confirm and '"not_checked"' not in confirm
+    speakers = (WEB / "speakers.mjs").read_text(encoding="utf-8")
+    assert "defaultedUnits" in speakers and "两个标签不能是同一位讲员" in speakers
+    gate = (WEB / "gate.mjs").read_text(encoding="utf-8")
+    assert '"[data-affirm]"' in gate and 'verdict === "approved"' in gate
