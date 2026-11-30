@@ -62,6 +62,7 @@ import review_gates  # noqa: E402
 from review_gate_server import tailnet_name  # noqa: E402
 import weekly_auto_publish  # noqa: E402
 sys.path.append(str(Path(__file__).resolve().parents[2] / "experiments" / "sentence-first-agent"))
+import l1_scripture  # noqa: E402
 import l2_scripture  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -463,6 +464,11 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 self.step(record, f"ffmpeg {name}", ["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.2f}", "-t", "15", "-i", str(wav),
                                                     "-ac", "1", "-b:a", "64k", str(clip)])
         minutes = round(duration * 1.28 / 60)
+        # The week's reading starts as what the title table says, so the scripture marks do not wait for
+        # this page; what the reviewer declares here replaces it (apply_kickoff).
+        offered = l1_scripture.read_passages([row["scripture"]] if row and row.get("scripture") else [])
+        if (record.get("scripture") or {}).get("source") != "kickoff_page":
+            record["scripture"] = {"passages": offered["understood"], "source": "title_table" if offered["understood"] else "none"}
         data = {
             "source": {"fileName": source["name"], "sizeBytes": source["sizeBytes"], "durationSeconds": duration,
                        "uploadedAt": source.get("uploadedAt"), "sha256": source["sha256"], "fileUrl": source.get("url"),
@@ -485,6 +491,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                       "english": row["english"] if row else None, "scripture": row["scripture"] if row else None,
                       "series": {"zh-Hans": row["series"]} if row and row["series"] else {}, "format": "title_only",
                       "titles": row["titles"] if row else {}},
+            "passages": {"basis": "title_table" if offered["understood"] else "unparsed" if offered["unparsed"] else "missing",
+                         "value": offered["understood"], "unparsed": offered["unparsed"], "chapters": offered["chapters"],
+                         "detect": self.scripture_enabled(), "books": l1_scripture.book_table()},
             "window": {"start": 0.0, "end": duration, "mediaDuration": duration, "head": "window/head.mp3", "tail": "window/tail.mp3"},
             "deliverables": [{"n": n + 1, "label": label, "deliver": True, "reason": None} for n, label in enumerate(DELIVERABLES)],
             "plan": [{"label": "英文表", "when": "转写和拆句完成后", "effort": "审 10–20 分钟"},
@@ -610,6 +619,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def scripture_enabled(self) -> bool:
         return bool((self.config.get("scripture") or {}).get("detect", True))
 
+    def declared_passages(self, record: dict) -> list[str]:
+        """The week's reading as declared so far: the reviewer's from the kickoff page, else the title table's."""
+        return list((record.get("scripture") or {}).get("passages") or [])
+
     def stage_l1_scripture(self, record: dict) -> str:
         """Mark scripture readings in the candidate table (machine evidence; text and times unchanged)."""
         candidate = self.source_run(record) / "layer1" / "candidate"
@@ -619,7 +632,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             return "done"
         self.worker(record, "读经标记", "找直接读经的句子，对到节")
         command = [self.python, str(EXP / "l1_scripture.py"), "--manifest", str(candidate / "anchor-manifest.json"), "--out", str(out)]
-        for passage in record.get("episode", {}).get("passages") or []:
+        for passage in self.declared_passages(record):
             command += ["--passage", passage]
         self.step(record, "读经标记", command)
         return "done"
@@ -1181,6 +1194,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         rounds = [{"round": entry["round"], "decisionId": entry["decisionId"], "issues": entry["issues"], "rerenderedIds": entry.get("rerenderedIds") or [],
                    "listening": (read_json(run / "repair" / f"issues-{entry['round']}.json") or {}).get("listening") or {}}
                   for entry in (record.get("repairs") or {}).get(locale) or []]
+        # Only problems are marked on the track page (2026-11-29): the receipt says how many sentences
+        # passed without a mark, apart from the listening that was measured.
+        scope = decision["payload"].get("approval") or {}
+        counted = all(isinstance(scope.get(name), int) and not isinstance(scope.get(name), bool) for name in ("units", "issueUnits"))
         mode = listening.get("mode")
         if mode == "changed_only":
             # only what changed was heard this time: the track as a whole was reviewed the way the version before the repair was heard
@@ -1192,6 +1209,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "rehearsal": bool(record.get("rehearsal")), **self.track_hashes(run),
             "trackSeconds": read_json(run / "schedule.json")["summary"]["trackSeconds"],
             "reviewMode": mode, "reviewModeBasis": listening.get("basis"), "listening": listening,
+            "reviewScope": {"mode": scope.get("mode") or "page_checks", "units": scope.get("units"), "issueUnits": scope.get("issueUnits"),
+                            "heardUnits": scope.get("heardUnits"),
+                            "approvedByDefaultUnits": max(0, scope["units"] - scope["issueUnits"])
+                            if counted and scope.get("mode") == "default_approve_unmarked" else 0},
             "perSentence": decision["payload"].get("rows") or {}, "decisionId": item["decisionId"],
             "earlierRounds": rounds,
             "reviewer": item["reviewer"], "approvedAt": item["receivedAt"],
@@ -1373,15 +1394,54 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         speaker = next((o for o in self.speaker_options() if o["value"] == chosen.get("speakerId")), None)
         if not speaker or any(locale not in speaker["locales"] for locale in chosen["locales"]) or not speaker["checkpointReady"]:
             raise StageError("unsupported", "所选讲员缺语言能力或声音文件没有就位")
+        passages = self.kickoff_passages(record, payload)
         path = self.store.production_dir(record["production"]) / "kickoff.json"
         review_gates.write_json(path, {
             "schemaVersion": "weekly-auto-kickoff-v1", "production": record["production"], "humanApproval": not record.get("rehearsal"),
             "rehearsal": bool(record.get("rehearsal")), "decisions": chosen, "title": payload["title"], "window": window,
+            "passages": passages,
             "deliverables": payload["deliverables"], "changedFromDefaults": payload.get("changedFromDefaults", []),
             "sourceMediaSha256": source["sha256"], "decidedBy": item["reviewer"], "decidedAt": item["receivedAt"],
             "decisionId": item["decisionId"], "authority": self.config["authorizations"]["pageDecisions"]})
         record["episode"].update(speaker=speaker["label"], title=payload["title"]["titles"].get("zh-Hans") or record["episode"].get("title"))
-        return sha256_file(path), "英文表批准"
+        following = {"rerun": "按你填的经文段重做读经标记，英文表出新一版后请你批准",
+                     "not_applied_english_already_approved": "英文表已经批准，读经标记没有按新填的经文段重做"}.get(passages["detection"], "英文表批准")
+        if passages["unparsed"]:
+            following += f"；经文段「{'、'.join(passages['unparsed'])}」没有认出来，没有用它"
+        return sha256_file(path), following
+
+    def kickoff_passages(self, record: dict, payload: dict) -> dict:
+        """The reading declared on the kickoff page, and what it did to the scripture marks.
+
+        A declared passage only widens where readings are looked for (its chapters become candidate
+        chapters), so one that cannot be read never fails the kickoff: it is recorded as not understood.
+        A changed list re-marks the candidate table right away, so an English decision made on the
+        earlier marks no longer matches its hashes and is asked again. Once the English table is
+        approved the marks are part of it and stay as they are; the record says so."""
+        current, source = self.declared_passages(record), (record.get("scripture") or {}).get("source") or "none"
+        if "passages" not in payload:                       # a page from before this field: the title table's reading stays
+            return {"declared": current, "unparsed": [], "source": source, "detection": "unchanged"}
+        texts = payload["passages"]
+        if not isinstance(texts, list) or len(texts) > 12 or any(not isinstance(text, str) or len(text) > 200 for text in texts):
+            raise StageError("process", "开工决定里的经文段格式不对")
+        read = l1_scripture.read_passages(texts)
+        result = {"declared": read["understood"], "unparsed": read["unparsed"], "source": "kickoff_page"}
+        layer1 = self.source_run(record) / "layer1"
+        marked = read_json(layer1 / "candidate" / "scripture.json")
+        # what the marks on disk were made with, which is what a change is measured against
+        used = list(dict.fromkeys(entry["declared"] for entry in marked["declaredPassages"])) if marked else current
+        if not self.scripture_enabled() or read["understood"] == used:
+            record["scripture"] = {"passages": read["understood"], "source": "kickoff_page"}
+            return {**result, "detection": "unchanged" if self.scripture_enabled() else "disabled"}
+        if (layer1 / "english-source.json").is_file():
+            return {**result, "detection": "not_applied_english_already_approved", "detectionUsed": used}
+        record["scripture"] = {"passages": read["understood"], "source": "kickoff_page"}
+        if marked is None:
+            return {**result, "detection": "pending"}        # the marks have not been made yet: they will use this list
+        self.stage_l1_scripture(record)
+        for stage in ("l1.rows", "gate.english", "wait.review", "handoff"):
+            record["stages"].pop(stage, None)
+        return {**result, "detection": "rerun"}
 
     def apply_english(self, record: dict, item: dict) -> tuple[str, str]:
         run, decision = self.source_run(record), item["decision"]

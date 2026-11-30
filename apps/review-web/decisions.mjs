@@ -1,8 +1,11 @@
 // l0.decisions: the frozen kickoff decisions (runbook §0), prefilled from the weekly defaults.
 import { $, h, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, fmtClock, fmtDuration, short, fmtWhen, LOCALE_NAMES } from "./gate.mjs";
+import { readPassages } from "./passages.mjs";
 
 let gate, data, decision, draft;
-const state = { values: {}, titles: {}, format: "title_only", window: { start: 0, end: 0 }, deliverables: [] };
+const state = { values: {}, titles: {}, format: "title_only", window: { start: 0, end: 0 }, deliverables: [], passages: "" };
+// The week's reading: prefilled from the title table, read here the way the Mac will read it.
+const declared = () => (data.passages ? readPassages(state.passages, data.passages.books) : null);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const locales = () => state.values.locales || [];
 const speakerOption = () => data.choices.find(c => c.key === "speakerId").options.find(o => o.value === state.values.speakerId);
@@ -50,6 +53,23 @@ function renderTitles() {
   }
 }
 
+function renderPassages() {
+  const offered = data.passages;
+  $("passages-card").hidden = !offered;
+  if (!offered) return;                       // a task opened before this field existed
+  const read = declared(), changed = !same(read.understood, offered.value) || read.unparsed.length > 0;
+  $("passages-basis").textContent = changed ? "你改过" : ({ title_table: "标题表", unparsed: "标题表的没认出" })[offered.basis] || "标题表里没有";
+  $("passages-basis").className = `flag ${changed ? "good" : ""}`;
+  const lines = [];
+  if (read.unparsed.length) lines.push(`认不出「${read.unparsed.join("」「")}」。按「启 21:9–21」或「Revelation 21:9-21」这样写，或者删掉。`);
+  if (read.chapters.length) lines.push(`会在这些章里找读经：${read.chapters.join("、")}（读经常跨章，各自的下一章也会看）。`);
+  else if (!read.unparsed.length) lines.push("没有填：只认讲员自己说出出处的读经。");
+  if (offered.unparsed.length && !changed) lines.push(`标题表写的是「${offered.unparsed.join("」「")}」，没有认出来；需要的话在这里填。`);
+  if (!offered.detect) lines.push("读经标记已在配置里关掉，这里填的只作记录。");
+  $("passages-read").textContent = lines.join(" ");
+  $("passages-read").dataset.blocked = String(read.unparsed.length > 0);
+}
+
 function renderWindow() {
   const { start, end } = state.window;
   $("window-start").value = start;
@@ -81,10 +101,13 @@ function collect(verdict) {
   else if (publishing && picked.some(l => !(state.titles[l] || "").trim())) blocked = "要发布的语言都需要讲题";
   else if (!(start >= 0 && end > start && end <= data.window.mediaDuration + 0.01)) blocked = "窗口起止不对";
   else if (state.deliverables.some(d => !d.deliver && !(d.reason || "").trim())) blocked = "本轮不交付的那一件要写原因";
+  const read = declared();
+  if (!blocked && read && read.unparsed.length) blocked = `经文段「${read.unparsed.join("」「")}」认不出来，改一下或删掉`;
   const changed = data.choices.filter(c => !same(state.values[c.key], c.value)).map(c => c.key);
   if (!same(state.titles, data.title.titles) || state.format !== data.title.format) changed.push("title");
   if (!(start === data.window.start && end === data.window.end)) changed.push("window");
   if (state.deliverables.some(d => !d.deliver)) changed.push("deliverables");
+  if (read && !same(read.understood, data.passages.value)) changed.push("passages");
   const label = key => { const c = data.choices.find(x => x.key === key); const v = state.values[key];
     return c.options.filter(o => (c.multi ? v.includes(o.value) : v === o.value)).map(o => o.label).join("、"); };
   const listen = Math.round((end - start) * 1.28 / 60) * picked.length;
@@ -93,16 +116,18 @@ function collect(verdict) {
     payload: { decisions: state.values, title: { basis: changed.includes("title") ? "approved_exception" : data.title.basis,
         english: data.title.english, format: state.format, titles: Object.fromEntries(picked.map(l => [l, (state.titles[l] || "").trim()])) },
       window: { start, end }, deliverables: state.deliverables.map(d => ({ n: d.n, deliver: d.deliver, reason: d.deliver ? null : d.reason })),
+      ...(read ? { passages: read.understood } : {}),
       changedFromDefaults: changed },
     summary: [
       verdict === "approved" ? "按以下决定开工，之后不再改" : "暂不开工，等你处理备注里的问题",
       `${label("form")} · ${label("locales")} · ${label("sync")} · ${label("publish")}`,
       `讲员 ${label("speakerId")} · 讲题「${state.titles[picked[0]] || "未填"}」`,
       `窗口 ${fmtClock(start)}–${fmtClock(end)} · 七件套交付 ${state.deliverables.filter(d => d.deliver).length} 件`,
-      changed.length ? `与默认不同：${changed.map(key => ({ title: "标题", window: "窗口", deliverables: "交付范围" })[key]
+      read ? (read.understood.length ? `本期经文：${read.understood.join("；")}` : "本期经文：没有填，只认讲员说出出处的读经") : null,
+      changed.length ? `与默认不同：${changed.map(key => ({ title: "标题", window: "窗口", deliverables: "交付范围", passages: "本期经文" })[key]
         || data.choices.find(c => c.key === key).label).join("、")}` : "全部按默认值",
       `之后的听审大约 ${listen} 分钟（${picked.length} 条整轨）`,
-    ],
+    ].filter(Boolean),
   };
 }
 
@@ -113,8 +138,10 @@ async function main() {
   const saved = draft.load();
   Object.assign(state, {
     values: Object.fromEntries(data.choices.map(c => [c.key, c.value])), titles: { ...data.title.titles }, format: data.title.format,
-    window: { start: data.window.start, end: data.window.end }, deliverables: data.deliverables.map(d => ({ ...d })) });
-  if (saved) Object.assign(state, { values: saved.values, titles: saved.titles, format: saved.format, window: saved.window, deliverables: saved.deliverables });
+    window: { start: data.window.start, end: data.window.end }, deliverables: data.deliverables.map(d => ({ ...d })),
+    passages: data.passages ? data.passages.value.join("；") : "" });
+  if (saved) Object.assign(state, { values: saved.values, titles: saved.titles, format: saved.format, window: saved.window, deliverables: saved.deliverables,
+    passages: typeof saved.passages === "string" ? saved.passages : state.passages });
 
   const source = data.source;
   $("source").replaceChildren(
@@ -130,8 +157,11 @@ async function main() {
 
   decision = setupDecision(gate, { collect, onChange: () => decision && save() });
   if (saved) decision.restore(saved.decision);
-  const rerender = () => { renderChoices(); renderTitles(); renderWindow(); renderDeliverables(); decision.refresh(); };
+  const rerender = () => { renderChoices(); renderTitles(); renderPassages(); renderWindow(); renderDeliverables(); decision.refresh(); };
   rerender();
+  $("passages").value = state.passages;
+  $("passages").disabled = gate.state !== "open";
+  $("passages").addEventListener("input", event => { state.passages = event.target.value; renderPassages(); decision.refresh(); });
   createClipPlayer(gate, $("clip"));
 
   $("choices").addEventListener("click", event => {

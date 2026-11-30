@@ -45,6 +45,14 @@
     <p class="small muted">标题表里有这一篇时直接采用表中三语标题；表里没有，或你在这里改了，就按例外登记并写明原因。</p>
   </section>
 
+  <section class="card" id="passages-card" aria-labelledby="passages-title" hidden>
+    <header><h2 id="passages-title">本期经文</h2><span class="flag" id="passages-basis"></span></header>
+    <p class="lead">读经标记会在这几章里找讲员直接念的经文，英文表页上再由你确认。讲员自己说了出处的章不用填；没有就留空。</p>
+    <label class="field"><span>经文段（多段用分号隔开）</span>
+      <input type="text" id="passages" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 启 21:9–21；传 3:11"></label>
+    <p class="small muted" id="passages-read" role="status"></p>
+  </section>
+
   <section class="card" aria-labelledby="window-title">
     <header><h2 id="window-title">窗口</h2></header>
     <p class="lead">正式播放版通常整段都是证道，默认取整个文件。开头或结尾有不该翻译的内容时，在这里改起止秒数。</p>

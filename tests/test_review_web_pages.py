@@ -103,6 +103,22 @@ def test_every_gate_kind_has_a_page_a_notice_and_a_schema_entry():
         assert (WEB / gate["page"]).is_file() and gate["page"] == f"{kind}.html"
 
 
+def test_the_kickoff_page_reads_a_declared_passage_with_the_drivers_book_table():
+    """The page checks a typed passage before it is sent; the table it checks with is the one the Mac reads with."""
+    sys.path.insert(0, str(ROOT / "experiments" / "sentence-first-agent"))
+    import l1_scripture
+
+    passages = json.loads((WEB / "demo" / "decisions.json").read_text(encoding="utf-8"))["data"]["passages"]
+    assert passages["books"] == l1_scripture.book_table()
+    offered = l1_scripture.read_passages(passages["unparsed"] + passages["value"])
+    assert (passages["value"], passages["unparsed"], passages["chapters"]) == (offered["understood"], offered["unparsed"], offered["chapters"])
+    page, html = (WEB / "decisions.mjs").read_text(encoding="utf-8"), (WEB / "decisions.html").read_text(encoding="utf-8")
+    assert 'id="passages-card"' in html and 'id="passages"' in html and 'from "./passages.mjs"' in page
+    assert "passages: read.understood" in page and "read.unparsed.length" in page, "a passage the page cannot read blocks the kickoff"
+    driver = (ROOT / "tools" / "ops" / "weekly_auto.py").read_text(encoding="utf-8")
+    assert '"books": l1_scripture.book_table()' in driver
+
+
 def test_demo_data_is_synthetic():
     text = "".join(path.read_text(encoding="utf-8") for path in (WEB / "demo").glob("*.json"))
     assert "Mariners" not in text and "drive.google.com" not in text and "ts.net" not in text

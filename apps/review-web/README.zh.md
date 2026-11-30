@@ -12,7 +12,7 @@
 | `publish.html` | 发布授权（`l4.publish.authorization`） |
 | `confirm.html` | 发布后确认（`l4.device-confirm`） |
 
-每页一个同名的 `.mjs`。`gate.mjs` 是共用部分：读取任务、显示它绑定的版本、保存草稿、提交决定、播放音频。`coverage.mjs` 计算整轨实际听过多少，`theme.js` 在绘制前套用深浅色。没有构建步骤，也没有第三方依赖。
+每页一个同名的 `.mjs`。`gate.mjs` 是共用部分：读取任务、显示它绑定的版本、保存草稿、提交决定、播放音频。`coverage.mjs` 计算整轨实际听过多少，`passages.mjs` 按与生产机相同的规则读开工确认页上填的经文段，`theme.js` 在绘制前套用深浅色。没有构建步骤，也没有第三方依赖。
 
 ## 预览
 
@@ -36,4 +36,4 @@ python3 -m http.server 8797 --bind 127.0.0.1 -d apps/review-web
 
 ## 改页面时
 
-遵守 [Web 前端现代化策略](../../docs/web-frontend-modernization-policy.zh.md)：不写内联样式、内联脚本和内联事件；不引用外部域名的资源；深色优先。`tests/test_review_web_pages.py` 会检查这些，并用 schema 校验演示数据；`tests/review-web.test.mjs` 测听审覆盖率的计算。
+遵守 [Web 前端现代化策略](../../docs/web-frontend-modernization-policy.zh.md)：不写内联样式、内联脚本和内联事件；不引用外部域名的资源；深色优先。`tests/test_review_web_pages.py` 会检查这些，并用 schema 校验演示数据；`tests/review-web.test.mjs` 测听审覆盖率的计算，`tests/review-web-passages.test.mjs` 测经文段的读法与生产机一致。
