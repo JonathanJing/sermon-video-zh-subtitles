@@ -1,8 +1,9 @@
 // Blocking script: applies the saved palette and picks the language before CSS paints. External on
 // purpose, so the page works under script-src 'self' (docs/web-frontend-modernization-policy.zh.md).
 // Dark is the default; light is the reviewer's override and does not follow the system.
-// Language: a ?lang=zh|en link wins and is remembered, then the reviewer's saved choice, then the
-// browser's language (Chinese browsers get Chinese, everyone else English). i18n.mjs reads the result.
+// Language: a ?lang=zh|en link wins and is remembered, then the reviewer's saved choice, then
+// Chinese: the pages are Chinese by default and English is the reviewer's explicit switch
+// (2026-11-30). i18n.mjs reads the result.
 (() => {
   const key = "sermon-review-theme", langKey = "sermon-review-lang";
   const root = document.documentElement;
@@ -18,9 +19,9 @@
       return asked;
     }
     let saved = null;
-    try { saved = localStorage.getItem(langKey); } catch { /* fall through to the browser's language */ }
+    try { saved = localStorage.getItem(langKey); } catch { /* fall through to Chinese */ }
     if (saved === "zh" || saved === "en") return saved;
-    return /^zh\b/i.test(navigator.language || "zh") ? "zh" : "en";
+    return "zh";                                   // Chinese unless the reviewer switched
   }
   const lang = pickLang(), en = lang === "en";
   root.dataset.lang = lang;
