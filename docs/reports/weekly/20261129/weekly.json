@@ -1,0 +1,1734 @@
+{
+  "schemaVersion": "sermon-weekly-rollup-v1",
+  "week": "20261129",
+  "window": {
+    "from": "2026-11-23",
+    "to": "2026-11-29"
+  },
+  "generatedAt": "2026-11-30T16:02:22+00:00",
+  "generatedBy": "tools/development/weekly_rollup.py",
+  "humanApproval": false,
+  "finalized": false,
+  "previousWeek": "20261122",
+  "metrics": {
+    "reports.total": 13,
+    "reports.production": 5,
+    "time.wallSeconds": 81897.0,
+    "time.computeSeconds": 20825.0,
+    "time.waitingSeconds": 60833.0,
+    "time.reworkSeconds": 5466.0,
+    "time.reworkShare": 0.262,
+    "publish.deployAttempts": 10,
+    "publish.maxDeployAttemptsPerReport": 4,
+    "publish.failedGateEvents": 0,
+    "publish.gateFail": 0,
+    "errors.total": 36,
+    "errors.preflight": 4,
+    "errors.afterResources": 5,
+    "errors.afterPublish": 6,
+    "errors.lateShare": 0.306,
+    "collection.unstructuredReports": 3,
+    "collection.reportsWithoutJournal": 6,
+    "collection.retrospectiveUnfilled": 0,
+    "collection.withoutPrivateEvidence": 13
+  },
+  "previousMetrics": {
+    "reports.total": 3,
+    "reports.production": 1,
+    "time.wallSeconds": 8596.55,
+    "time.computeSeconds": 4651.884,
+    "time.waitingSeconds": 0.0,
+    "time.reworkSeconds": 471.45,
+    "time.reworkShare": 0.101,
+    "publish.failedGateEvents": 5,
+    "errors.total": 11,
+    "errors.preflight": 0,
+    "errors.afterResources": 1,
+    "errors.afterPublish": 0,
+    "errors.lateShare": 0.091,
+    "collection.unstructuredReports": 1,
+    "collection.reportsWithoutJournal": 2,
+    "collection.retrospectiveUnfilled": 0,
+    "collection.withoutPrivateEvidence": 2
+  },
+  "reports": [
+    {
+      "name": "20261125-weekly-auto-full",
+      "structured": true,
+      "runs": [
+        {
+          "run": "rehearsal-20261125-full",
+          "events": 77,
+          "openStages": []
+        },
+        {
+          "run": "rehearsal-20261125-full-es",
+          "events": 8,
+          "openStages": []
+        },
+        {
+          "run": "rehearsal-20261125-full-ko",
+          "events": 8,
+          "openStages": []
+        },
+        {
+          "run": "rehearsal-20261125-full-zh",
+          "events": 12,
+          "openStages": []
+        }
+      ],
+      "entry": "INDEX.md",
+      "hasJournal": true,
+      "production": true,
+      "time": {
+        "firstAt": "2026-11-26T04:29:12+00:00",
+        "lastAt": "2026-11-26T15:43:32+00:00",
+        "wallSeconds": 40460.0,
+        "computeSeconds": 7700.0,
+        "waitingSeconds": 33406.0,
+        "reworkSeconds": 2125.0
+      },
+      "failedEvents": {},
+      "repeats": [
+        {
+          "run": "rehearsal-20261125-full",
+          "stage": "l3.tts.ko",
+          "repeats": 1,
+          "seconds": 1652.0
+        },
+        {
+          "run": "rehearsal-20261125-full",
+          "stage": "l3.finish.zh-Hans",
+          "repeats": 1,
+          "seconds": 174.0
+        },
+        {
+          "run": "rehearsal-20261125-full-zh",
+          "stage": "l3.finish",
+          "repeats": 1,
+          "seconds": 174.0
+        },
+        {
+          "run": "rehearsal-20261125-full",
+          "stage": "l3.repair.zh-Hans",
+          "repeats": 1,
+          "seconds": 125.0
+        },
+        {
+          "run": "rehearsal-20261125-full",
+          "stage": "l3.sync.zh-Hans",
+          "repeats": 1,
+          "seconds": 0.0
+        },
+        {
+          "run": "rehearsal-20261125-full",
+          "stage": "gate.track.zh-Hans",
+          "repeats": 1,
+          "seconds": 0.0
+        }
+      ],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "rehearsal_complete": 1,
+        "track_ready_for_review": 3
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "filled",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "口播稿（配音前口语化）",
+            "symptom": "韩语有 59 句估计放不下的句子没有进口语化；如果闸门不过，它们会没经过口语化就直接被精简，不符合「先口语化、不够再精简」",
+            "timing": "afterResources",
+            "fix": "PR #1633"
+          },
+          {
+            "stage": "文档",
+            "symptom": "整篇用时的估算偏乐观（每种语言 20 多分钟、共一个半小时）",
+            "timing": "unknown",
+            "fix": "PR #1633"
+          },
+          {
+            "stage": "配音（稳健性）",
+            "symptom": "机器上已有另一条配音在跑时，驱动会把配音阶段记为失败并通知，不会自己重试",
+            "timing": "unknown",
+            "fix": "PR #1633"
+          },
+          {
+            "stage": "提醒",
+            "symptom": "一个审核步骤重新打开（新版本）后不会再提醒",
+            "timing": "unknown",
+            "fix": "PR #1633"
+          },
+          {
+            "stage": "审核决定（同一晚的另一个演练 `rehearsal-20261125-paid`）",
+            "symptom": "用户 20:59 在手机上提交的开工确认被判为「提交后文件变了」而作废，通知让他打开新版本，但新版本一直没有出现，流程卡住到第二天早上",
+            "timing": "afterPublish",
+            "fix": "PR #1633"
+          },
+          {
+            "stage": "运行日志",
+            "symptom": "导出器把重启后的续跑和改句重配都算成「返工 32 分钟、5 次重跑」",
+            "timing": "unknown",
+            "fix": "遗留"
+          }
+        ],
+        "improvements": [
+          {
+            "category": "质量",
+            "improvement": "韩语音轨落后偏多，需要人听过再决定闸门要不要收紧，或者韩语在首次合成后加一轮按实测的口语化",
+            "evidence": "最大落后 7.7 秒，97 句落后超过 3 秒；口语化之后估算时长仍是预算的 1.01 倍，半数句子被加速",
+            "expectedGain": "韩语配音更跟得上画面",
+            "tracking": "遗留；PR #1633 合并后先看取全部句子口语化能改善多少"
+          },
+          {
+            "category": "质量",
+            "improvement": "独立审计分片做",
+            "evidence": "一次调用读 470 句，64 秒，只报 1 到 2 条；第 11 周人工派发的审计报 3 到 5 条",
+            "expectedGain": "审计不因篇幅长而变浅",
+            "tracking": "遗留"
+          },
+          {
+            "category": "速度",
+            "improvement": "三种语言的配音是依次做的，mbp16 上约 1.3× 实时",
+            "evidence": "每种语言 28 到 29 分钟，三条共两小时",
+            "expectedGain": "换到 mbp14（约 2.7× 实时）或并行可以把三条压到一小时以内；要动机器分工",
+            "tracking": "遗留"
+          },
+          {
+            "category": "速度",
+            "improvement": "合轨里的整片视频编码可以推迟到发布前",
+            "evidence": "每种语言合轨 3 到 4 分钟，`dub.mp4` 每个 1.3 GB；听审只用到 640 宽的预览",
+            "expectedGain": "每条音轨早两三分钟可审，每次生产少 4 GB",
+            "tracking": "遗留"
+          },
+          {
+            "category": "成本",
+            "improvement": "记录 Opus 调用的 token",
+            "evidence": "上表多处「未记录」",
+            "expectedGain": "能比较每周用量，提前看到订阅限额",
+            "tracking": "遗留"
+          },
+          {
+            "category": "流程",
+            "improvement": "运行日志区分「续跑」「按听审意见重做」和「失败后重跑」",
+            "evidence": "导出器把 32 分钟算成返工",
+            "expectedGain": "复盘里的返工数字可信",
+            "tracking": "遗留"
+          },
+          {
+            "category": "预检",
+            "improvement": "周六之前让人在手机上走一次整轨听审，包括退回一句",
+            "evidence": "这四次演练的听审决定都是代理写的",
+            "expectedGain": "知道页面在手机上长时间播放、锁屏、断网时的表现",
+            "tracking": "生产机上留着这次演练的三条音轨，可以直接打开"
+          }
+        ]
+      }
+    },
+    {
+      "name": "20261125-weekly-auto-paid-transcription",
+      "structured": true,
+      "runs": [
+        {
+          "run": "rehearsal-20261125-paid",
+          "events": 20,
+          "openStages": [
+            "wait.review"
+          ]
+        }
+      ],
+      "entry": "INDEX.md",
+      "hasJournal": true,
+      "production": false,
+      "time": {
+        "firstAt": "2026-11-26T00:33:57+00:00",
+        "lastAt": "2026-11-26T00:37:45+00:00",
+        "wallSeconds": 228.0,
+        "computeSeconds": 228.0,
+        "waitingSeconds": 0.0,
+        "reworkSeconds": 0.0
+      },
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "running": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": [
+          {
+            "category": "成本",
+            "improvement": "结算金额对照一次 OpenAI 用量页，确认估算单价",
+            "evidence": "账本里的 0.43 美元来自配置里的估算单价",
+            "expectedGain": "预算上限按真实价格生效",
+            "tracking": "遗留"
+          },
+          {
+            "category": "质量",
+            "improvement": "转写提示词加入本篇经文与术语",
+            "evidence": "用通用提示词时，与第 11 周（人工整理提示词）的转写逐词相似度 0.9915，49 处不同；句表 470 句对 462 句",
+            "expectedGain": "英文表要人改的地方减少",
+            "tracking": "待建 backlog"
+          },
+          {
+            "category": "成本",
+            "improvement": "预算账本按花钱当天所在的周分周",
+            "evidence": "这次在 11-25（第 48 周）花的钱记进了第 47 周的账本，因为账本当时按证道所属的周六分周；演练或补跑旧文件会绕开当周上限",
+            "expectedGain": "每周上限对当周所有付费请求生效",
+            "tracking": "已改，[JonathanJing/sermon-video-zh-subtitles#1629](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1629) 提交 `weekly auto: the budget week is the week the money is spent in`"
+          }
+        ]
+      }
+    },
+    {
+      "name": "20261125-weekly-auto-rehearsal",
+      "structured": true,
+      "runs": [
+        {
+          "run": "rehearsal-20261125b",
+          "events": 23,
+          "openStages": []
+        }
+      ],
+      "entry": "INDEX.md",
+      "hasJournal": true,
+      "production": false,
+      "time": {
+        "firstAt": "2026-11-26T00:22:15+00:00",
+        "lastAt": "2026-11-26T00:25:10+00:00",
+        "wallSeconds": 175.0,
+        "computeSeconds": 7.0,
+        "waitingSeconds": 168.0,
+        "reworkSeconds": 0.0
+      },
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "rehearsal_complete": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "filled",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "审核服务",
+            "symptom": "经 tailnet 访问返回 403「不认识的主机名」",
+            "timing": "afterResources",
+            "fix": "`4652c23f`"
+          },
+          {
+            "stage": "通知",
+            "symptom": "在 SSH 会话里读不到钥匙串里的 Bark key 和邮件密码",
+            "timing": "preflight",
+            "fix": "`4652c23f`"
+          },
+          {
+            "stage": "安装",
+            "symptom": "重装后审核服务没有加载",
+            "timing": "afterResources",
+            "fix": "`0962692d`"
+          },
+          {
+            "stage": "审核页",
+            "symptom": "第一次演练的页面上看不出是演练",
+            "timing": "afterResources",
+            "fix": "`d4b75498`、`ad0055fe`"
+          }
+        ],
+        "improvements": [
+          {
+            "category": "预检",
+            "improvement": "第一次真实周六前，在 launchd 环境下验证一次付费转写",
+            "evidence": "付费转写从未在这条路径上执行，只做了启动器的本地配置校验",
+            "expectedGain": "周六晚上不在转写这一步第一次暴露环境问题",
+            "tracking": "[JonathanJing/sermon-video-zh-subtitles#1629](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1629)"
+          },
+          {
+            "category": "质量",
+            "improvement": "转写提示词加入本篇经文和术语；在英文表给人看之前加一步机器修订建议",
+            "evidence": "没有人工修订时 462 句里 63 句两遍不一致；第 11 周代理做了 24 处修订和 4 处合并",
+            "expectedGain": "人工审英文表的时间减少",
+            "tracking": "待建 backlog"
+          },
+          {
+            "category": "流程",
+            "improvement": "把整轨听审、学习内容、发布授权、发布后确认接到驱动",
+            "evidence": "页面已有，驱动只接了两步",
+            "expectedGain": "英文表批准之后不必回到对话",
+            "tracking": "待建 backlog"
+          },
+          {
+            "category": "预检",
+            "improvement": "把其余讲员的声音文件放到生产机",
+            "evidence": "开工确认页显示 mbp16 上只有 Eric Geiger 和 John Thomas 的声音文件就位",
+            "expectedGain": "换讲员的那一周不被拦下",
+            "tracking": "遗留"
+          },
+          {
+            "category": "流程",
+            "improvement": "安装命令自带安装后检查",
+            "evidence": "重装后服务没加载，要另跑状态命令才发现",
+            "expectedGain": "少一次人工排查",
+            "tracking": "待建 backlog"
+          }
+        ]
+      }
+    },
+    {
+      "name": "20261125-weekly-auto-tracks-40",
+      "structured": true,
+      "runs": [
+        {
+          "run": "rehearsal-20261125-tracks",
+          "events": 62,
+          "openStages": []
+        },
+        {
+          "run": "rehearsal-20261125-tracks-es",
+          "events": 8,
+          "openStages": []
+        },
+        {
+          "run": "rehearsal-20261125-tracks-ko",
+          "events": 8,
+          "openStages": []
+        },
+        {
+          "run": "rehearsal-20261125-tracks-zh",
+          "events": 12,
+          "openStages": []
+        }
+      ],
+      "entry": "INDEX.md",
+      "hasJournal": true,
+      "production": true,
+      "time": {
+        "firstAt": "2026-11-26T01:10:29+00:00",
+        "lastAt": "2026-11-26T04:22:10+00:00",
+        "wallSeconds": 11501.0,
+        "computeSeconds": 781.0,
+        "waitingSeconds": 10726.0,
+        "reworkSeconds": 0.0
+      },
+      "failedEvents": {},
+      "repeats": [
+        {
+          "run": "rehearsal-20261125-tracks-zh",
+          "stage": "l1.preflight.setup",
+          "repeats": 1,
+          "seconds": 0.0
+        }
+      ],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "rehearsal_complete": 1,
+        "track_ready_for_review": 3
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "filled",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "L2 本篇用词约定",
+            "symptom": "约定把 Mariners Church 和 Eric 保留成英文；已发布的页面写的是「水手教会」「埃里克」",
+            "timing": "unknown",
+            "fix": "提交 `6c80a02b`，PR #1629"
+          },
+          {
+            "stage": "监控",
+            "symptom": "从另一台 Mac 用一条长 SSH 连接盯进度，连接中途断开",
+            "timing": "unknown",
+            "fix": "—"
+          }
+        ],
+        "improvements": [
+          {
+            "category": "预检",
+            "improvement": "跑一次整篇长度的演练",
+            "evidence": "这次只有 40 句、12 片翻译；整篇约 47 片乘三种语言，并发和订阅限额都没有试过",
+            "expectedGain": "周六之前知道整篇要多久、会不会被限流",
+            "tracking": "同日的 `rehearsal-20261125-full`，另出报告"
+          },
+          {
+            "category": "速度",
+            "improvement": "配音是三种语言依次做，mbp16 上约 1.5× 实时",
+            "evidence": "157／144／164 s 配 40 句",
+            "expectedGain": "整篇估计每种语言 20 多分钟，三条共约一个半小时；要更快得换机器或并行",
+            "tracking": "遗留"
+          },
+          {
+            "category": "质量",
+            "improvement": "每次发布出现新的固定译名时给 `established-terms.json` 补一行",
+            "evidence": "本次的 Mariners／Eric",
+            "expectedGain": "译名不再每周漂移",
+            "tracking": "runbook 已写明"
+          },
+          {
+            "category": "流程",
+            "improvement": "整轨听审里的「要求修改」自动改句重配",
+            "evidence": "目前只记下决定并通知",
+            "expectedGain": "少一次人工接手",
+            "tracking": "PR #1629 的遗留项"
+          },
+          {
+            "category": "流程",
+            "improvement": "记录 Opus 调用的 token 和次数",
+            "evidence": "上表多处「未记录」",
+            "expectedGain": "复盘能比较每周用量",
+            "tracking": "遗留"
+          }
+        ]
+      }
+    },
+    {
+      "name": "20261126-feedback-catalog-podcasts",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {
+          "pass": 3
+        }
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "filled",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "统计目录",
+            "symptom": "四期播客与 11-01 证道新音轨 `unknown_source`",
+            "timing": "afterPublish",
+            "fix": "—"
+          },
+          {
+            "stage": "目录构建",
+            "symptom": "构建器拒绝：11-08、11-15 证道六条已登记行「cue 绑定变化」",
+            "timing": "preflight",
+            "fix": "—"
+          },
+          {
+            "stage": "核验",
+            "symptom": "冒烟 `/api/session` 429",
+            "timing": "unknown",
+            "fix": "—"
+          }
+        ],
+        "improvements": [
+          {
+            "category": "流程",
+            "improvement": "播客发布清单加统计目录同步，并在 `sfa_publish_gate` 里对每条音轨请求 `/api/session`",
+            "evidence": "四期播客漏同步约四周",
+            "expectedGain": "发布当天发现",
+            "tracking": "`DEV-SF-005`／`DEV-USAGE-001`"
+          },
+          {
+            "category": "预检",
+            "improvement": "构建器对「已登记但 cue 来源不同」的旧行给出明确选项（保留或迁移），而不是直接失败",
+            "evidence": "六条手工旧行挡住构建",
+            "expectedGain": "同步不再需要手写包装",
+            "tracking": "待开"
+          },
+          {
+            "category": "质量",
+            "improvement": "决定六条手工旧行是否迁移到字幕 cue",
+            "evidence": "同一周证道新旧口径不同",
+            "expectedGain": "统计口径一致",
+            "tracking": "待开"
+          }
+        ]
+      }
+    },
+    {
+      "name": "20261126-prod-static-heading",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 4,
+        "deployStatuses": {
+          "deployed": 4
+        },
+        "gateStatuses": [
+          "pass",
+          "pass"
+        ],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {
+          "pass": 6
+        }
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "filled",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "播客 B",
+            "symptom": "重出英文对照找不到 `english-source.json`，随后找不到 `window-approval.json`",
+            "timing": "afterResources",
+            "fix": "—"
+          }
+        ],
+        "improvements": [
+          {
+            "category": "预检",
+            "improvement": "原地替换在部署 A 之前先离线跑一遍 B（演练模式），并检查 Layer 1 来源可读",
+            "evidence": "播客窗口因来源路径多开了约 1.5 分钟",
+            "expectedGain": "中间窗口只剩部署时间",
+            "tracking": "待开"
+          },
+          {
+            "category": "流程",
+            "improvement": "把「列出所有绑定 release 哈希的文件并一起重绑」（公告、收据、对齐、手册、英文对照）收进 `published_page_replace`",
+            "evidence": "证道页 16 个文件靠手写驱动重绑",
+            "expectedGain": "下次不必再摸索",
+            "tracking": "待开"
+          },
+          {
+            "category": "质量",
+            "improvement": "查明播客页 `/api/session` 400",
+            "evidence": "20261126-prod-web-header-align 冒烟",
+            "expectedGain": "播客页反馈可用",
+            "tracking": "待开"
+          }
+        ]
+      }
+    },
+    {
+      "name": "20261126-prod-web-header-align",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 1,
+        "deployStatuses": {
+          "deployed": 1
+        },
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {
+          "fail": 3,
+          "pass": 6
+        }
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "filled",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "合并前 CI",
+            "symptom": "开发版 CSS 前缀检查、原生依赖范围检查失败",
+            "timing": "preflight",
+            "fix": "`90bc6751`"
+          },
+          {
+            "stage": "冒烟",
+            "symptom": "播客页 `/api/session` 交替 400／200",
+            "timing": "afterPublish",
+            "fix": "—"
+          }
+        ],
+        "improvements": [
+          {
+            "category": "质量",
+            "improvement": "查明播客页 `/api/session` 400（疑似反馈目录未同步 11-22 播客）",
+            "evidence": "`smoke-if-i-had-more-time-jesus-will-return-*.json`",
+            "expectedGain": "播客页反馈可用",
+            "tracking": "待开"
+          }
+        ]
+      }
+    },
+    {
+      "name": "20261126-weekly-auto-poster-dev",
+      "structured": true,
+      "runs": [
+        {
+          "run": "20261121-jesus-will-return",
+          "events": 45,
+          "openStages": [
+            "wait.confirm"
+          ]
+        }
+      ],
+      "entry": "INDEX.md",
+      "hasJournal": true,
+      "production": true,
+      "time": {
+        "firstAt": "2026-11-26T16:49:01+00:00",
+        "lastAt": "2026-11-26T21:18:40+00:00",
+        "wallSeconds": 16179.0,
+        "computeSeconds": 708.0,
+        "waitingSeconds": 14616.0,
+        "reworkSeconds": 0.0
+      },
+      "failedEvents": {},
+      "repeats": [
+        {
+          "run": "20261121-jesus-will-return",
+          "stage": "l4.config",
+          "repeats": 1,
+          "seconds": 0.0
+        }
+      ],
+      "publish": {
+        "deployAttempts": 1,
+        "deployStatuses": {
+          "deployed": 1
+        },
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "running": 1,
+        "completed": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "filled",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "海报收据",
+            "symptom": "三种语言的收据都记成人工看过，实际只有中文预览被用户看过",
+            "timing": "afterPublish",
+            "fix": "文档 PR"
+          },
+          {
+            "stage": "批准记录",
+            "symptom": "`poster-approval.json` 的依据写的是「页面上的提交算正式结论」，没有写海报上传那一条决定",
+            "timing": "afterPublish",
+            "fix": "—"
+          }
+        ],
+        "improvements": [
+          {
+            "category": "质量",
+            "improvement": "第一次正式开海报时，由人在手机上把三种语言的候选都看一遍再批准",
+            "evidence": "本次韩语、西语没有人看过",
+            "expectedGain": "收据上的「人工看过」名副其实",
+            "tracking": "—"
+          },
+          {
+            "category": "速度",
+            "improvement": "海报上传复用发布阶段刚取的线上现状",
+            "evidence": "取线上现状 91 秒，发布阶段几分钟前刚取过一次",
+            "expectedGain": "少等一分半",
+            "tracking": "遗留（要先确认中间没有别的部署）"
+          },
+          {
+            "category": "流程",
+            "improvement": "App 里核对这条公告",
+            "evidence": "这次只核对了文件",
+            "expectedGain": "知道 App 真的显示了海报",
+            "tracking": "遗留"
+          }
+        ]
+      }
+    },
+    {
+      "name": "20261126-weekly-auto-publish-dev",
+      "structured": true,
+      "runs": [
+        {
+          "run": "20261121-jesus-will-return",
+          "events": 32,
+          "openStages": [
+            "wait.confirm"
+          ]
+        }
+      ],
+      "entry": "INDEX.md",
+      "hasJournal": true,
+      "production": true,
+      "time": {
+        "firstAt": "2026-11-26T16:49:01+00:00",
+        "lastAt": "2026-11-26T17:05:44+00:00",
+        "wallSeconds": 1003.0,
+        "computeSeconds": 389.0,
+        "waitingSeconds": 609.0,
+        "reworkSeconds": 0.0
+      },
+      "failedEvents": {},
+      "repeats": [
+        {
+          "run": "20261121-jesus-will-return",
+          "stage": "l4.config",
+          "repeats": 1,
+          "seconds": 0.0
+        }
+      ],
+      "publish": {
+        "deployAttempts": 2,
+        "deployStatuses": {
+          "deployed": 2
+        },
+        "gateStatuses": [
+          "pass"
+        ],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "running": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "filled",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "runbook 10.7",
+            "symptom": "对齐步骤里「重新封存」排在「目录绑定」之前；按这个顺序部署会被拒（上周手工执行时因此失败两次）",
+            "timing": "preflight",
+            "fix": "本分支"
+          },
+          {
+            "stage": "结果文件",
+            "symptom": "生产目录的 `outcome.json` 把所有非演练运行都写成「Layer 1 only」，`humanApproval` 只在停在英文表时为真",
+            "timing": "unknown",
+            "fix": "本分支"
+          },
+          {
+            "stage": "已发布页面（不是这次引入的）",
+            "symptom": "页面里有一个内联样式块，被站点的内容安全策略拦下，浏览器控制台报错",
+            "timing": "afterPublish",
+            "fix": "遗留"
+          }
+        ],
+        "improvements": [
+          {
+            "category": "预检",
+            "improvement": "在生产机 mbp16 上走一次发布前这一段（到等授权为止）",
+            "evidence": "这次在 mbp14 上跑；mbp16 上的 node、发布凭据和 12 GB 磁盘占用没有实测",
+            "expectedGain": "周六之前知道生产机能不能发",
+            "tracking": "遗留"
+          },
+          {
+            "category": "流程",
+            "improvement": "研读手册条目和统计目录接进自动流程，或者明确不做",
+            "evidence": "七件套里这两件每周仍要人工补；统计目录补之前本页的统计接口返回 400",
+            "expectedGain": "发布后不再有人工尾巴",
+            "tracking": "遗留"
+          },
+          {
+            "category": "速度",
+            "improvement": "取线上现状可以缓存",
+            "evidence": "104 秒、约 4 GB，每次发布重取",
+            "expectedGain": "授权前少等一分半，少占磁盘",
+            "tracking": "遗留（`baseline --cache-public`）"
+          },
+          {
+            "category": "质量",
+            "improvement": "发布后确认之前加一次浏览器冒烟",
+            "evidence": "门禁和回读只核对文件，不看页面能不能播",
+            "expectedGain": "人看之前先知道页面是好的",
+            "tracking": "遗留"
+          },
+          {
+            "category": "质量",
+            "improvement": "页面的内联样式和站点策略对齐",
+            "evidence": "上表第三行",
+            "expectedGain": "控制台不再报错，样式不依赖被拦下的块",
+            "tracking": "遗留"
+          }
+        ]
+      }
+    },
+    {
+      "name": "20261127-weekly-whisperx-l1",
+      "structured": false,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "",
+            "symptom": "`l1_whisperx` 调 adapter 报 `No module named numpy`",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "adapter 报 `token count 73 != 74`",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "测试中新阶段找不到 runtime",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "`STAGES[:9]` 断言失败",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "旧 production 恢复时新阶段替换旧 `words.json`",
+            "timing": "unknown",
+            "fix": ""
+          }
+        ],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261127-whisperx-timeline-ab",
+      "structured": false,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "",
+            "symptom": "MFA 把 `wife` 拉到 6.99 秒",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "27 个非单调起点、36 对重叠",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "`c0049` 报 `Invalid MFA phones timing`",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "torchcodec 解码警告",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "首版只有 1,391 词 / 75 单元",
+            "timing": "unknown",
+            "fix": ""
+          }
+        ],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261127-whisperx-timeline-production",
+      "structured": false,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "",
+            "symptom": "写候选包时 `artifact_missing`",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "批准包 checks 是 `inherited_parent_approved`，发布器拒绝",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "类属性读不到实例字段",
+            "timing": "unknown",
+            "fix": ""
+          }
+        ],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261128-weekly-auto",
+      "structured": true,
+      "runs": [
+        {
+          "run": "20261128-sermon",
+          "events": 134,
+          "openStages": []
+        }
+      ],
+      "entry": "INDEX.md",
+      "hasJournal": true,
+      "production": true,
+      "time": {
+        "firstAt": "2026-11-29T03:48:43+00:00",
+        "lastAt": "2026-11-29T07:21:17+00:00",
+        "wallSeconds": 12754.0,
+        "computeSeconds": 11247.0,
+        "waitingSeconds": 1476.0,
+        "reworkSeconds": 3341.0
+      },
+      "failedEvents": {},
+      "repeats": [
+        {
+          "run": "20261128-sermon",
+          "stage": "l3.tts.es",
+          "repeats": 1,
+          "seconds": 1388.0
+        },
+        {
+          "run": "20261128-sermon",
+          "stage": "l3.tts.ko",
+          "repeats": 1,
+          "seconds": 1320.0
+        },
+        {
+          "run": "20261128-sermon",
+          "stage": "l3.finish.ko",
+          "repeats": 1,
+          "seconds": 217.0
+        },
+        {
+          "run": "20261128-sermon",
+          "stage": "l3.finish.es",
+          "repeats": 1,
+          "seconds": 197.0
+        },
+        {
+          "run": "20261128-sermon",
+          "stage": "l3.finish.zh-Hans",
+          "repeats": 1,
+          "seconds": 193.0
+        },
+        {
+          "run": "20261128-sermon",
+          "stage": "l3.repair.zh-Hans",
+          "repeats": 1,
+          "seconds": 15.0
+        },
+        {
+          "run": "20261128-sermon",
+          "stage": "gate.track.zh-Hans",
+          "repeats": 1,
+          "seconds": 11.0
+        },
+        {
+          "run": "20261128-sermon",
+          "stage": "l3.sync.zh-Hans",
+          "repeats": 1,
+          "seconds": 0.0
+        },
+        {
+          "run": "20261128-sermon",
+          "stage": "l3.sync.ko",
+          "repeats": 1,
+          "seconds": 0.0
+        },
+        {
+          "run": "20261128-sermon",
+          "stage": "l3.sync.es",
+          "repeats": 1,
+          "seconds": 0.0
+        }
+      ],
+      "publish": {
+        "deployAttempts": 2,
+        "deployStatuses": {
+          "deployed": 2
+        },
+        "gateStatuses": [
+          "pass"
+        ],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "published": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": [
+          {
+            "category": "质量",
+            "improvement": "英文表批准页默认展开 `disagree` 第二遍差异，尤其数字与人名",
+            "evidence": "本轮一个词导致发布后返工计划",
+            "expectedGain": "",
+            "tracking": "待挂 backlog"
+          },
+          {
+            "category": "流程",
+            "improvement": "统计目录随每周发布自动重建+部署（含旧周漂移的显式重绑流程）",
+            "evidence": "手工 3 分钟 + 旧两周需人工判断",
+            "expectedGain": "",
+            "tracking": "`DEV-SF-005`"
+          },
+          {
+            "category": "速度",
+            "improvement": "同步门的重配代价：先估算整条是否超时，再决定重配批次；或按批次增量重配",
+            "evidence": "韩/西各整条重配 22–23 分钟，占总墙钟约 21%",
+            "expectedGain": "",
+            "tracking": "待挂"
+          },
+          {
+            "category": "预检",
+            "improvement": "手册绑定前核对「手册经文范围 vs 页面元数据」",
+            "evidence": "本轮在候选最后一步才失败",
+            "expectedGain": "",
+            "tracking": "本报告"
+          },
+          {
+            "category": "流程",
+            "improvement": "听审覆盖方式（`declared`）在发布授权页显式展示并要求确认",
+            "evidence": "三条收据均为 `whole_track / declared`",
+            "expectedGain": "",
+            "tracking": "待挂"
+          },
+          {
+            "category": "运维",
+            "improvement": "`bark-mbp14` 失效 key 换掉或删除",
+            "evidence": "每条通知 3 次 400",
+            "expectedGain": "",
+            "tracking": "待办"
+          },
+          {
+            "category": "速度",
+            "improvement": "监督/开发操作避开 TTS 窗口，或把审核服务与测试放到 mbp14",
+            "evidence": "中文配音 1.011× vs 后续 0.71–0.75× 实时",
+            "expectedGain": "",
+            "tracking": "本报告"
+          }
+        ]
+      }
+    }
+  ],
+  "actions": [],
+  "candidates": [
+    {
+      "id": "C1",
+      "report": "20261125-weekly-auto-full",
+      "category": "质量",
+      "improvement": "韩语音轨落后偏多，需要人听过再决定闸门要不要收紧，或者韩语在首次合成后加一轮按实测的口语化",
+      "evidence": "最大落后 7.7 秒，97 句落后超过 3 秒；口语化之后估算时长仍是预算的 1.01 倍，半数句子被加速",
+      "expectedGain": "韩语配音更跟得上画面",
+      "tracking": "遗留；PR #1633 合并后先看取全部句子口语化能改善多少",
+      "decision": null
+    },
+    {
+      "id": "C2",
+      "report": "20261125-weekly-auto-full",
+      "category": "质量",
+      "improvement": "独立审计分片做",
+      "evidence": "一次调用读 470 句，64 秒，只报 1 到 2 条；第 11 周人工派发的审计报 3 到 5 条",
+      "expectedGain": "审计不因篇幅长而变浅",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C3",
+      "report": "20261125-weekly-auto-full",
+      "category": "速度",
+      "improvement": "三种语言的配音是依次做的，mbp16 上约 1.3× 实时",
+      "evidence": "每种语言 28 到 29 分钟，三条共两小时",
+      "expectedGain": "换到 mbp14（约 2.7× 实时）或并行可以把三条压到一小时以内；要动机器分工",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C4",
+      "report": "20261125-weekly-auto-full",
+      "category": "速度",
+      "improvement": "合轨里的整片视频编码可以推迟到发布前",
+      "evidence": "每种语言合轨 3 到 4 分钟，`dub.mp4` 每个 1.3 GB；听审只用到 640 宽的预览",
+      "expectedGain": "每条音轨早两三分钟可审，每次生产少 4 GB",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C5",
+      "report": "20261125-weekly-auto-full",
+      "category": "成本",
+      "improvement": "记录 Opus 调用的 token",
+      "evidence": "上表多处「未记录」",
+      "expectedGain": "能比较每周用量，提前看到订阅限额",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C6",
+      "report": "20261125-weekly-auto-full",
+      "category": "流程",
+      "improvement": "运行日志区分「续跑」「按听审意见重做」和「失败后重跑」",
+      "evidence": "导出器把 32 分钟算成返工",
+      "expectedGain": "复盘里的返工数字可信",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C7",
+      "report": "20261125-weekly-auto-full",
+      "category": "预检",
+      "improvement": "周六之前让人在手机上走一次整轨听审，包括退回一句",
+      "evidence": "这四次演练的听审决定都是代理写的",
+      "expectedGain": "知道页面在手机上长时间播放、锁屏、断网时的表现",
+      "tracking": "生产机上留着这次演练的三条音轨，可以直接打开",
+      "decision": null
+    },
+    {
+      "id": "C8",
+      "report": "20261125-weekly-auto-paid-transcription",
+      "category": "成本",
+      "improvement": "结算金额对照一次 OpenAI 用量页，确认估算单价",
+      "evidence": "账本里的 0.43 美元来自配置里的估算单价",
+      "expectedGain": "预算上限按真实价格生效",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C9",
+      "report": "20261125-weekly-auto-paid-transcription",
+      "category": "质量",
+      "improvement": "转写提示词加入本篇经文与术语",
+      "evidence": "用通用提示词时，与第 11 周（人工整理提示词）的转写逐词相似度 0.9915，49 处不同；句表 470 句对 462 句",
+      "expectedGain": "英文表要人改的地方减少",
+      "tracking": "待建 backlog",
+      "decision": null
+    },
+    {
+      "id": "C10",
+      "report": "20261125-weekly-auto-paid-transcription",
+      "category": "成本",
+      "improvement": "预算账本按花钱当天所在的周分周",
+      "evidence": "这次在 11-25（第 48 周）花的钱记进了第 47 周的账本，因为账本当时按证道所属的周六分周；演练或补跑旧文件会绕开当周上限",
+      "expectedGain": "每周上限对当周所有付费请求生效",
+      "tracking": "已改，[JonathanJing/sermon-video-zh-subtitles#1629](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1629) 提交 `weekly auto: the budget week is the week the money is spent in`",
+      "decision": null
+    },
+    {
+      "id": "C11",
+      "report": "20261125-weekly-auto-rehearsal",
+      "category": "预检",
+      "improvement": "第一次真实周六前，在 launchd 环境下验证一次付费转写",
+      "evidence": "付费转写从未在这条路径上执行，只做了启动器的本地配置校验",
+      "expectedGain": "周六晚上不在转写这一步第一次暴露环境问题",
+      "tracking": "[JonathanJing/sermon-video-zh-subtitles#1629](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1629)",
+      "decision": null
+    },
+    {
+      "id": "C12",
+      "report": "20261125-weekly-auto-rehearsal",
+      "category": "质量",
+      "improvement": "转写提示词加入本篇经文和术语；在英文表给人看之前加一步机器修订建议",
+      "evidence": "没有人工修订时 462 句里 63 句两遍不一致；第 11 周代理做了 24 处修订和 4 处合并",
+      "expectedGain": "人工审英文表的时间减少",
+      "tracking": "待建 backlog",
+      "decision": null
+    },
+    {
+      "id": "C13",
+      "report": "20261125-weekly-auto-rehearsal",
+      "category": "流程",
+      "improvement": "把整轨听审、学习内容、发布授权、发布后确认接到驱动",
+      "evidence": "页面已有，驱动只接了两步",
+      "expectedGain": "英文表批准之后不必回到对话",
+      "tracking": "待建 backlog",
+      "decision": null
+    },
+    {
+      "id": "C14",
+      "report": "20261125-weekly-auto-rehearsal",
+      "category": "预检",
+      "improvement": "把其余讲员的声音文件放到生产机",
+      "evidence": "开工确认页显示 mbp16 上只有 Eric Geiger 和 John Thomas 的声音文件就位",
+      "expectedGain": "换讲员的那一周不被拦下",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C15",
+      "report": "20261125-weekly-auto-rehearsal",
+      "category": "流程",
+      "improvement": "安装命令自带安装后检查",
+      "evidence": "重装后服务没加载，要另跑状态命令才发现",
+      "expectedGain": "少一次人工排查",
+      "tracking": "待建 backlog",
+      "decision": null
+    },
+    {
+      "id": "C16",
+      "report": "20261125-weekly-auto-tracks-40",
+      "category": "预检",
+      "improvement": "跑一次整篇长度的演练",
+      "evidence": "这次只有 40 句、12 片翻译；整篇约 47 片乘三种语言，并发和订阅限额都没有试过",
+      "expectedGain": "周六之前知道整篇要多久、会不会被限流",
+      "tracking": "同日的 `rehearsal-20261125-full`，另出报告",
+      "decision": null
+    },
+    {
+      "id": "C17",
+      "report": "20261125-weekly-auto-tracks-40",
+      "category": "速度",
+      "improvement": "配音是三种语言依次做，mbp16 上约 1.5× 实时",
+      "evidence": "157／144／164 s 配 40 句",
+      "expectedGain": "整篇估计每种语言 20 多分钟，三条共约一个半小时；要更快得换机器或并行",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C18",
+      "report": "20261125-weekly-auto-tracks-40",
+      "category": "质量",
+      "improvement": "每次发布出现新的固定译名时给 `established-terms.json` 补一行",
+      "evidence": "本次的 Mariners／Eric",
+      "expectedGain": "译名不再每周漂移",
+      "tracking": "runbook 已写明",
+      "decision": null
+    },
+    {
+      "id": "C19",
+      "report": "20261125-weekly-auto-tracks-40",
+      "category": "流程",
+      "improvement": "整轨听审里的「要求修改」自动改句重配",
+      "evidence": "目前只记下决定并通知",
+      "expectedGain": "少一次人工接手",
+      "tracking": "PR #1629 的遗留项",
+      "decision": null
+    },
+    {
+      "id": "C20",
+      "report": "20261125-weekly-auto-tracks-40",
+      "category": "流程",
+      "improvement": "记录 Opus 调用的 token 和次数",
+      "evidence": "上表多处「未记录」",
+      "expectedGain": "复盘能比较每周用量",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C21",
+      "report": "20261126-feedback-catalog-podcasts",
+      "category": "流程",
+      "improvement": "播客发布清单加统计目录同步，并在 `sfa_publish_gate` 里对每条音轨请求 `/api/session`",
+      "evidence": "四期播客漏同步约四周",
+      "expectedGain": "发布当天发现",
+      "tracking": "`DEV-SF-005`／`DEV-USAGE-001`",
+      "decision": null
+    },
+    {
+      "id": "C22",
+      "report": "20261126-feedback-catalog-podcasts",
+      "category": "预检",
+      "improvement": "构建器对「已登记但 cue 来源不同」的旧行给出明确选项（保留或迁移），而不是直接失败",
+      "evidence": "六条手工旧行挡住构建",
+      "expectedGain": "同步不再需要手写包装",
+      "tracking": "待开",
+      "decision": null
+    },
+    {
+      "id": "C23",
+      "report": "20261126-feedback-catalog-podcasts",
+      "category": "质量",
+      "improvement": "决定六条手工旧行是否迁移到字幕 cue",
+      "evidence": "同一周证道新旧口径不同",
+      "expectedGain": "统计口径一致",
+      "tracking": "待开",
+      "decision": null
+    },
+    {
+      "id": "C24",
+      "report": "20261126-prod-static-heading",
+      "category": "预检",
+      "improvement": "原地替换在部署 A 之前先离线跑一遍 B（演练模式），并检查 Layer 1 来源可读",
+      "evidence": "播客窗口因来源路径多开了约 1.5 分钟",
+      "expectedGain": "中间窗口只剩部署时间",
+      "tracking": "待开",
+      "decision": null
+    },
+    {
+      "id": "C25",
+      "report": "20261126-prod-static-heading",
+      "category": "流程",
+      "improvement": "把「列出所有绑定 release 哈希的文件并一起重绑」（公告、收据、对齐、手册、英文对照）收进 `published_page_replace`",
+      "evidence": "证道页 16 个文件靠手写驱动重绑",
+      "expectedGain": "下次不必再摸索",
+      "tracking": "待开",
+      "decision": null
+    },
+    {
+      "id": "C26",
+      "report": "20261126-prod-static-heading",
+      "category": "质量",
+      "improvement": "查明播客页 `/api/session` 400",
+      "evidence": "20261126-prod-web-header-align 冒烟",
+      "expectedGain": "播客页反馈可用",
+      "tracking": "待开",
+      "decision": null
+    },
+    {
+      "id": "C27",
+      "report": "20261126-prod-web-header-align",
+      "category": "质量",
+      "improvement": "查明播客页 `/api/session` 400（疑似反馈目录未同步 11-22 播客）",
+      "evidence": "`smoke-if-i-had-more-time-jesus-will-return-*.json`",
+      "expectedGain": "播客页反馈可用",
+      "tracking": "待开",
+      "decision": null
+    },
+    {
+      "id": "C28",
+      "report": "20261126-weekly-auto-poster-dev",
+      "category": "质量",
+      "improvement": "第一次正式开海报时，由人在手机上把三种语言的候选都看一遍再批准",
+      "evidence": "本次韩语、西语没有人看过",
+      "expectedGain": "收据上的「人工看过」名副其实",
+      "tracking": "—",
+      "decision": null
+    },
+    {
+      "id": "C29",
+      "report": "20261126-weekly-auto-poster-dev",
+      "category": "速度",
+      "improvement": "海报上传复用发布阶段刚取的线上现状",
+      "evidence": "取线上现状 91 秒，发布阶段几分钟前刚取过一次",
+      "expectedGain": "少等一分半",
+      "tracking": "遗留（要先确认中间没有别的部署）",
+      "decision": null
+    },
+    {
+      "id": "C30",
+      "report": "20261126-weekly-auto-poster-dev",
+      "category": "流程",
+      "improvement": "App 里核对这条公告",
+      "evidence": "这次只核对了文件",
+      "expectedGain": "知道 App 真的显示了海报",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C31",
+      "report": "20261126-weekly-auto-publish-dev",
+      "category": "预检",
+      "improvement": "在生产机 mbp16 上走一次发布前这一段（到等授权为止）",
+      "evidence": "这次在 mbp14 上跑；mbp16 上的 node、发布凭据和 12 GB 磁盘占用没有实测",
+      "expectedGain": "周六之前知道生产机能不能发",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C32",
+      "report": "20261126-weekly-auto-publish-dev",
+      "category": "流程",
+      "improvement": "研读手册条目和统计目录接进自动流程，或者明确不做",
+      "evidence": "七件套里这两件每周仍要人工补；统计目录补之前本页的统计接口返回 400",
+      "expectedGain": "发布后不再有人工尾巴",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C33",
+      "report": "20261126-weekly-auto-publish-dev",
+      "category": "速度",
+      "improvement": "取线上现状可以缓存",
+      "evidence": "104 秒、约 4 GB，每次发布重取",
+      "expectedGain": "授权前少等一分半，少占磁盘",
+      "tracking": "遗留（`baseline --cache-public`）",
+      "decision": null
+    },
+    {
+      "id": "C34",
+      "report": "20261126-weekly-auto-publish-dev",
+      "category": "质量",
+      "improvement": "发布后确认之前加一次浏览器冒烟",
+      "evidence": "门禁和回读只核对文件，不看页面能不能播",
+      "expectedGain": "人看之前先知道页面是好的",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C35",
+      "report": "20261126-weekly-auto-publish-dev",
+      "category": "质量",
+      "improvement": "页面的内联样式和站点策略对齐",
+      "evidence": "上表第三行",
+      "expectedGain": "控制台不再报错，样式不依赖被拦下的块",
+      "tracking": "遗留",
+      "decision": null
+    },
+    {
+      "id": "C36",
+      "report": "20261128-weekly-auto",
+      "category": "质量",
+      "improvement": "英文表批准页默认展开 `disagree` 第二遍差异，尤其数字与人名",
+      "evidence": "本轮一个词导致发布后返工计划",
+      "expectedGain": "",
+      "tracking": "待挂 backlog",
+      "decision": null
+    },
+    {
+      "id": "C37",
+      "report": "20261128-weekly-auto",
+      "category": "流程",
+      "improvement": "统计目录随每周发布自动重建+部署（含旧周漂移的显式重绑流程）",
+      "evidence": "手工 3 分钟 + 旧两周需人工判断",
+      "expectedGain": "",
+      "tracking": "`DEV-SF-005`",
+      "decision": null
+    },
+    {
+      "id": "C38",
+      "report": "20261128-weekly-auto",
+      "category": "速度",
+      "improvement": "同步门的重配代价：先估算整条是否超时，再决定重配批次；或按批次增量重配",
+      "evidence": "韩/西各整条重配 22–23 分钟，占总墙钟约 21%",
+      "expectedGain": "",
+      "tracking": "待挂",
+      "decision": null
+    },
+    {
+      "id": "C39",
+      "report": "20261128-weekly-auto",
+      "category": "预检",
+      "improvement": "手册绑定前核对「手册经文范围 vs 页面元数据」",
+      "evidence": "本轮在候选最后一步才失败",
+      "expectedGain": "",
+      "tracking": "本报告",
+      "decision": null
+    },
+    {
+      "id": "C40",
+      "report": "20261128-weekly-auto",
+      "category": "流程",
+      "improvement": "听审覆盖方式（`declared`）在发布授权页显式展示并要求确认",
+      "evidence": "三条收据均为 `whole_track / declared`",
+      "expectedGain": "",
+      "tracking": "待挂",
+      "decision": null
+    },
+    {
+      "id": "C41",
+      "report": "20261128-weekly-auto",
+      "category": "运维",
+      "improvement": "`bark-mbp14` 失效 key 换掉或删除",
+      "evidence": "每条通知 3 次 400",
+      "expectedGain": "",
+      "tracking": "待办",
+      "decision": null
+    },
+    {
+      "id": "C42",
+      "report": "20261128-weekly-auto",
+      "category": "速度",
+      "improvement": "监督/开发操作避开 TTS 窗口，或把审核服务与测试放到 mbp14",
+      "evidence": "中文配音 1.011× vs 后续 0.71–0.75× 实时",
+      "expectedGain": "",
+      "tracking": "本报告",
+      "decision": null
+    }
+  ],
+  "frontend": null
+}
