@@ -1,0 +1,230 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261128-weekly-auto",
+  "runs": [
+    {
+      "label": "20261128-sermon",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/weekly-auto/20261128-sermon",
+      "skipped": {
+        "(none)": 1,
+        ".json": 46,
+        ".lock": 1,
+        ".ndjson": 1
+      }
+    },
+    {
+      "label": "20261128-sermon-publish",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent/20261128-sermon-publish",
+      "skipped": {
+        ".json": 870,
+        ".mp3": 279,
+        ".js": 37,
+        ".html": 174,
+        "(none)": 3,
+        ".mjs": 99,
+        ".png": 174,
+        ".svg": 9,
+        ".srt": 6,
+        ".pdf": 12,
+        ".jpg": 3,
+        ".css": 9,
+        ".lock": 2
+      }
+    },
+    {
+      "label": "20261129",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/weekly-feedback/20261129",
+      "skipped": {
+        ".json": 2
+      }
+    }
+  ],
+  "files": [
+    {
+      "run": "20261128-sermon",
+      "path": "driver.log",
+      "kind": "log",
+      "bytes": 14113,
+      "truncated": true,
+      "sha256": "935e6345df7e0765d1a6d840f8dc0216bc07e3fdb2218fb9828da8b07299bd8d",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon",
+      "path": "journal.ndjson",
+      "kind": "whole",
+      "bytes": 17090,
+      "truncated": false,
+      "sha256": "183fdb0087a1e6df068fbbadafc864960b9eededb23a265fa83dae2c85976cb7",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 1876,
+      "truncated": false,
+      "sha256": "98cd1e836176ec33cdbb830e285ce8c37c7dec5175f8e6060efa719529783cb4",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "alignment/index-es.receipt.json",
+      "kind": "whole",
+      "bytes": 338,
+      "truncated": false,
+      "sha256": "97125e47b5f4ab62126481910ceea28e3711010a72c20618a5caeb0629fa0998",
+      "redactions": {
+        "home_dir": 1
+      }
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "alignment/index-ko.receipt.json",
+      "kind": "whole",
+      "bytes": 338,
+      "truncated": false,
+      "sha256": "d537cf0bd80907c229b78f5dda2ab82c54f8cbba72148cd2d1026cf97054ce4f",
+      "redactions": {
+        "home_dir": 1
+      }
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "alignment/index-zh-Hans.receipt.json",
+      "kind": "whole",
+      "bytes": 343,
+      "truncated": false,
+      "sha256": "2068682fcb10db38fbc101c1ae0dd12ed9056f8d677aa97b697f002d1c0ac4c2",
+      "redactions": {
+        "home_dir": 1
+      }
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "alignment/source-landmarks.receipt.json",
+      "kind": "whole",
+      "bytes": 352,
+      "truncated": false,
+      "sha256": "0946f9e0c0d5f5d76935ce7dd580d6a2207b54e15579be6cd0939452b0dff117",
+      "redactions": {
+        "home_dir": 1
+      }
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "baseline/baseline-receipt.json",
+      "kind": "whole",
+      "bytes": 200007,
+      "truncated": false,
+      "sha256": "3635f35fe83f0edce3b546723fd28a43a8e0ea174819c8da6d4dad3b5f10a2d9",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "http-verification.json",
+      "kind": "whole",
+      "bytes": 3017,
+      "truncated": false,
+      "sha256": "3fe811add4d41b11269835f2a965d644f0bc469bb8ae2a91fcf690f5119ddc8c",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "preflight.json",
+      "kind": "whole",
+      "bytes": 1346,
+      "truncated": false,
+      "sha256": "6bf7e2d900439f7621e0105fb2c1c9ec246af6b759daf4da5117e789776cb33b",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "publish-gate.json",
+      "kind": "whole",
+      "bytes": 15040,
+      "truncated": false,
+      "sha256": "40c6eaefecb95466d9970ed90804563e3c369724896b3fef96b9fa44bb613225",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "stage1/baseline-receipt.json",
+      "kind": "whole",
+      "bytes": 200007,
+      "truncated": false,
+      "sha256": "3635f35fe83f0edce3b546723fd28a43a8e0ea174819c8da6d4dad3b5f10a2d9",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "stage1/deployment-attempt-v2.json",
+      "kind": "whole",
+      "bytes": 1497,
+      "truncated": false,
+      "sha256": "63b99df5e0c06479a6c308022f465e7a9379cb8c2cdaa79416f674f507952460",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "stage1/hosting-publish.log",
+      "kind": "log",
+      "bytes": 0,
+      "truncated": false,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "stage2/baseline-receipt.json",
+      "kind": "whole",
+      "bytes": 200007,
+      "truncated": false,
+      "sha256": "3635f35fe83f0edce3b546723fd28a43a8e0ea174819c8da6d4dad3b5f10a2d9",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "stage2/deployment-attempt-v2.json",
+      "kind": "whole",
+      "bytes": 1497,
+      "truncated": false,
+      "sha256": "cf713f9c5a496e9067e64e43dd2bfb8bdc595692741b07b20b45e43045c0e6c9",
+      "redactions": {}
+    },
+    {
+      "run": "20261128-sermon-publish",
+      "path": "stage2/hosting-publish.log",
+      "kind": "log",
+      "bytes": 0,
+      "truncated": false,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redactions": {}
+    },
+    {
+      "run": "20261129",
+      "path": "deploy-receipt.json",
+      "kind": "whole",
+      "bytes": 569,
+      "truncated": false,
+      "sha256": "ca42b487a21a8fd40536f5796d7804e71b3f11a7f1680bd3ab930e9cb44a944a",
+      "redactions": {
+        "secret_field": 3
+      }
+    },
+    {
+      "run": "20261129",
+      "path": "rebind-receipt.json",
+      "kind": "whole",
+      "bytes": 3750,
+      "truncated": false,
+      "sha256": "762b31e79ddc914f21d4a88a3a4e8afbb7ff7fd4737196d860e23e1db4bda044",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}
