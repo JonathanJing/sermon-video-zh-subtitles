@@ -9,7 +9,6 @@
 | `english.html` | 英文表批准（`l1.english-review`） |
 | `speakers.html` | 讲员确认（`l1.speakers`，双人才有） |
 | `track.html` | 整轨听审（`l3.review.<locale>`） |
-| `study.html` | 学习内容批准（`l4.study`） |
 | `publish.html` | 发布授权（`l4.publish.authorization`） |
 | `confirm.html` | 发布后确认（`l4.device-confirm`） |
 

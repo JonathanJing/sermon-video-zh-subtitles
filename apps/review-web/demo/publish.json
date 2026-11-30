@@ -96,12 +96,6 @@
     "detail": "机器核对：中文整轨、韩语只听标记、西班牙语整轨"
    },
    {
-    "key": "study",
-    "label": "学习内容已批准",
-    "ok": true,
-    "detail": "机器核对：三种语言的批准绑定当前文本"
-   },
-   {
     "key": "preflight",
     "label": "发布 preflight 通过",
     "ok": true,

@@ -53,13 +53,11 @@
 
   <section class="card" aria-labelledby="decision-title">
     <header><h2 id="decision-title">结论</h2></header>
-    <fieldset class="checks" id="checks">
-      <legend>批准前核对</legend>
-      <label class="check"><input type="checkbox" data-check="looked">
-        <span>我看过选中这一张的三种语言<small>画面里没有文字、人物和内容与这篇证道相符，标题、经文、日期没有错。</small></span></label>
-      <label class="check"><input type="checkbox" data-check="upload">
-        <span>把选中的海报上传到站点<small>这就是上传的指示：三语海报进站点并出现在 App 的公告里。不会发到聊天或邮件。</small></span></label>
-    </fieldset>
+    <h3>点「批准并上传」即表示</h3>
+    <ul class="affirms" id="affirms">
+      <li data-affirm="looked"><span>我看过选中这一张的三种语言<small>画面里没有文字、人物和内容与这篇证道相符，标题、经文、日期没有错。</small></span></li>
+      <li data-affirm="upload"><span>把选中的海报上传到站点<small>这就是上传的指示：三语海报进站点并出现在 App 的公告里。不会发到聊天或邮件。</small></span></li>
+    </ul>
     <h3>都不用的话，接下来</h3>
     <div class="seg" id="next" role="group" aria-label="退回后怎么做">
       <button type="button" data-next="redraw" aria-pressed="true">同一个概念重画</button>

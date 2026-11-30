@@ -10,7 +10,8 @@ const state = { marks: {}, clipHeard: new Set(), filter: "all", query: "", follo
 let gate, data, rows, decision, draft, coverage, current = null, lastSave = 0;
 
 const mark = id => state.marks[id] || (state.marks[id] = { verdict: null, tags: [], note: "" });
-const verdictOf = id => (state.marks[id] || {}).verdict || null;
+// Only problems are marked. A sentence without a mark passes by default when the track is approved.
+const verdictOf = id => ((state.marks[id] || {}).verdict === "issue" ? "issue" : null);
 const heard = row => state.clipHeard.has(row.id) || coverage.covers(row.start, row.start + row.dur);
 
 function matches(row) {
@@ -31,7 +32,9 @@ function rowElement(row) {
   const off = gate.state !== "open";
   const classes = ["row", row.flags.length ? "flagged" : "", verdict || "", current === row.id ? "current" : ""].filter(Boolean).join(" ");
   return h("article", { class: classes, id: `row-${row.id}`, dataset: { id: row.id } },
-    h("div", { class: "row-head" }, h("span", { class: "id", text: row.id }), h("span", { text: `轨内 ${fmtClock(row.start)} · ${row.dur.toFixed(1)} 秒` }),
+    h("div", { class: "row-head" }, h("span", { class: "id", text: row.id }),
+      h("button", { type: "button", class: "link", "data-act": "seek", title: "从这一句开始播放整轨", text: `⇥ ${fmtClock(row.start)}` }),
+      h("span", { text: `${row.dur.toFixed(1)} 秒` }),
       row.speaker ? h("span", { text: row.speaker }) : null, ...flags),
     h("p", { class: "text", lang: data.locale, text: row.target }),
     h("p", { class: "secondary", lang: "en", text: row.english }),
@@ -43,14 +46,13 @@ function rowElement(row) {
     h("div", { class: "row-tools" },
       playButton(row.dub, "▶ 配音", "听这一句的配音"),
       playButton(row.source, "▶ 原声", "听这一句的英文原声"),
-      playButton(`${row.source}|${row.dub}`, "▶ 先原声后配音", "先听原声，再听配音"),
-      h("button", { type: "button", class: "small", "data-act": "seek", text: "从这里听整轨" })),
-    h("div", { class: "row-tools" },
-      h("button", { type: "button", class: "small", "data-act": "pass", "aria-pressed": String(verdict === "pass"), disabled: off, text: "通过" }),
-      h("button", { type: "button", class: "small", "data-act": "issue", "aria-pressed": String(verdict === "issue"), disabled: off, text: "有问题" })),
-    verdict === "issue" ? h("div", { class: "chips", role: "group", "aria-label": "问题类型" },
-      Object.entries(TAGS).map(([tag, label]) => h("button", { type: "button", "data-tag": tag, "aria-pressed": String(entry.tags.includes(tag)), disabled: off, text: label }))) : null,
-    verdict === "issue" ? h("input", { type: "text", class: "issue-note", placeholder: "哪里不对，改成什么", value: entry.note, disabled: off, "aria-label": `${row.id} 的问题说明` }) : null);
+      playButton(`${row.source}|${row.dub}`, "▶ 对照", "先听原声，再听配音"),
+      h("button", { type: "button", class: "small issue-toggle push", "data-act": "issue", "aria-pressed": String(verdict === "issue"), disabled: off,
+        text: verdict === "issue" ? "✕ 已标问题" : "标问题" })),
+    verdict === "issue" ? h("div", { class: "issue-box" },
+      h("div", { class: "chips", role: "group", "aria-label": "问题类型" },
+        Object.entries(TAGS).map(([tag, label]) => h("button", { type: "button", "data-tag": tag, "aria-pressed": String(entry.tags.includes(tag)), disabled: off, text: label }))),
+      h("input", { type: "text", class: "issue-note", placeholder: "哪里不对，改成什么", value: entry.note, disabled: off, "aria-label": `${row.id} 的问题说明` })) : null);
 }
 
 function refreshRow(id) {
@@ -82,6 +84,8 @@ function listening() {
 function renderCoverage() {
   const info = listening();
   $("coverage").value = info.shareAt1x;
+  $("coverage-short").textContent = `1 倍速已听 ${Math.round(info.shareAt1x * 100)}%`
+    + (info.mode === "partial" ? ` · 标记句还差 ${info.flaggedUnheard} 句` : "");
   const modeText = { whole_track: info.basis === "declared" ? "整轨（你的声明）" : "整轨", flagged_only: "只听标记", changed_only: "只听这次改的（上一版已经听过）",
     partial: `还不够：${info.requiredSet === "changed" ? "这次改的" : "有标记的"} ${info.flaggedSentences} 句里还有 ${info.flaggedUnheard} 句没听` }[info.mode];
   const other = info.heardSecondsAnySpeed - info.heardSecondsAt1x;
@@ -113,20 +117,22 @@ function highlight(position) {
 function collect(verdict) {
   const info = listening();
   const issues = rows.filter(r => verdictOf(r.id) === "issue");
-  const passed = rows.filter(r => verdictOf(r.id) === "pass").length;
+  const passed = rows.length - issues.length;
   let blocked = null;
   if (issues.length) blocked = `有 ${issues.length} 句标了问题，不能直接通过；退回修改，或取消这些标记`;
   else if (info.mode === "partial") blocked = `${info.requiredSet === "changed" ? "这次改的" : "有标记的"}句子还有 ${info.flaggedUnheard} 句没听；听完它们或按 1 倍速听完整轨后才能通过`;
-  const marks = Object.fromEntries(Object.entries(state.marks).filter(([, m]) => m.verdict || m.note).map(([id, m]) => [id, m]));
+  const marks = Object.fromEntries(Object.entries(state.marks).filter(([, m]) => m.verdict === "issue").map(([id, m]) => [id, m]));
   const modeText = { whole_track: info.basis === "declared" ? "整轨（你声明在别处听完）" : "整轨（页面测到）", flagged_only: "只听标记", changed_only: "只听这次改的（上一版已经听过）", partial: "不完整" }[info.mode];
   return {
     blocked, hasIssues: issues.length > 0,
-    payload: { locale: data.locale, rows: marks, issueIds: issues.map(r => r.id), listening: info },
+    ready: `没标问题的 ${passed} 句按默认通过`,
+    payload: { locale: data.locale, rows: marks, issueIds: issues.map(r => r.id), listening: info,
+      approval: { mode: "default_approve_unmarked", units: rows.length, issueUnits: issues.length, heardUnits: info.heardSentences } },
     client: { reviewMode: info.mode },
     summary: [
       verdict === "approved" ? `${LOCALE_NAMES[data.locale] || data.locale}音轨通过` : `${LOCALE_NAMES[data.locale] || data.locale}音轨退回修改`,
       `听审方式：${modeText}；按 1 倍速听了 ${fmtClock(info.heardSecondsAt1x)} / ${fmtClock(info.trackSeconds)}`,
-      `逐句：通过 ${passed} 句，有问题 ${issues.length} 句，听过 ${info.heardSentences} / ${rows.length} 句`,
+      `逐句：标了问题 ${issues.length} 句，其余 ${passed} 句${verdict === "approved" ? "按默认通过" : "不改"}；听过 ${info.heardSentences} / ${rows.length} 句`,
       issues.length ? `要改的句子：${issues.slice(0, 8).map(r => r.id).join("、")}${issues.length > 8 ? " 等" : ""}` : "没有标问题的句子",
       verdict === "approved" ? "收据会绑定这一版音轨的哈希；之后重配就要重新听" : "改完只重配这些句子，再请你听",
     ],
@@ -203,7 +209,7 @@ async function main() {
     if (!row) return;
     const id = row.dataset.id, action = event.target.closest("button[data-act]"), tag = event.target.closest("button[data-tag]");
     if (action && action.dataset.act === "seek") { track.currentTime = rows.find(r => r.id === id).start; track.play(); return; }
-    if (action) { const entry = mark(id); entry.verdict = entry.verdict === action.dataset.act ? null : action.dataset.act; }
+    if (action) { const entry = mark(id); entry.verdict = entry.verdict === "issue" ? null : "issue"; }
     else if (tag) { const entry = mark(id); entry.tags = entry.tags.includes(tag.dataset.tag) ? entry.tags.filter(t => t !== tag.dataset.tag) : [...entry.tags, tag.dataset.tag]; }
     else return;
     refreshRow(id); decision.refresh(); save(true);
@@ -221,6 +227,22 @@ async function main() {
     render();
   });
   $("search").addEventListener("input", event => { state.query = event.target.value; render(); });
+  // One tap to the next flagged sentence nobody has heard yet, so the phone does not have to be scrolled by hand.
+  let cursor = -1;
+  $("next-unheard").addEventListener("click", () => {
+    const required = changedOnly() ? r => r.flags.some(flag => CHANGED.includes(flag)) : r => r.flags.length;
+    const todo = rows.filter(r => required(r) && !heard(r));
+    if (!todo.length) { $("next-unheard").textContent = "标记句都听过了"; return; }
+    const after = todo.find(r => r.start > cursor) || todo[0];
+    if (!rows.filter(matches).includes(after)) {
+      state.filter = "all"; state.query = ""; $("search").value = "";
+      for (const other of $("filters").querySelectorAll("button")) other.setAttribute("aria-pressed", String(other.dataset.filter === "all"));
+      render();
+    }
+    cursor = after.start;
+    $(`row-${after.id}`).scrollIntoView({ block: "center", behavior: "smooth" });
+    $(`row-${after.id}`).classList.add("current");
+  });
   window.addEventListener("pagehide", () => save(true));
 }
 

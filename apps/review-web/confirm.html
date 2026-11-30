@@ -34,22 +34,21 @@
 
   <section class="card" aria-labelledby="locales-title">
     <header><h2 id="locales-title">每种语言看一遍</h2></header>
-    <p class="lead">点链接打开页面，逐项选「正常」或「有问题」。没看的项目留着不选，收据会如实写成没检查。</p>
+    <p class="default-note">点链接打开页面看一遍，只在看到问题的项目上点「有问题」。没点的项目在你点「确认无误」时按正常记录，收据写明是默认正常。</p>
     <div class="rows" id="locales"></div>
   </section>
 
-  <section class="card" aria-labelledby="device-title">
-    <header><h2 id="device-title">这台设备</h2></header>
+  <details class="card explain">
+    <summary id="device-title">这台设备（随决定一起记录）</summary>
     <dl class="kv" id="device"></dl>
-  </section>
+  </details>
 
   <section class="card" aria-labelledby="decision-title">
     <header><h2 id="decision-title">结论</h2></header>
-    <fieldset class="checks" id="checks">
-      <legend>确认前核对</legend>
-      <label class="check"><input type="checkbox" data-check="thisDevice">
-        <span>是我亲自在这台设备上看到的<small>上面的结果来自我自己的操作，不是转述。</small></span></label>
-    </fieldset>
+    <h3>点「确认无误」即表示</h3>
+    <ul class="affirms" id="affirms">
+      <li data-affirm="thisDevice"><span>是我亲自在这台设备上看到的<small>上面的结果来自我自己的操作，不是转述。</small></span></li>
+    </ul>
     <label class="field"><span>备注（报告问题时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">
       <summary>这次决定绑定的版本</summary>

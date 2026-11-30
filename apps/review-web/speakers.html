@@ -36,21 +36,17 @@
   <section class="card" aria-labelledby="rows-title">
     <header><h2 id="rows-title">拿不准的句子</h2><span class="small muted" id="shown"></span></header>
     <p class="lead" id="rows-lead"></p>
-    <div class="toolbar">
-      <button type="button" class="small" id="accept-rest">其余都按机器建议</button>
-    </div>
+    <p class="default-note">每句已按机器建议选好讲员。只需改不对的句子，没改的在你确认时按机器建议通过。</p>
     <div class="rows" id="rows"></div>
   </section>
 
   <section class="card" aria-labelledby="decision-title">
     <header><h2 id="decision-title">结论</h2></header>
-    <fieldset class="checks" id="checks">
-      <legend>确认前逐项核对</legend>
-      <label class="check"><input type="checkbox" data-check="mapping">
-        <span>标签对应正确<small>每个标签我都听过样本，确认是这位讲员。</small></span></label>
-      <label class="check"><input type="checkbox" data-check="sentences">
-        <span>存疑句已逐句确认<small>上面列出的句子，我都给出了讲员。</small></span></label>
-    </fieldset>
+    <h3>点「确认讲员」即表示你确认</h3>
+    <ul class="affirms" id="affirms">
+      <li data-affirm="mapping"><span>标签对应正确<small>每个标签对应的讲员就是上面显示的这位（没改的按机器建议）。</small></span></li>
+      <li data-affirm="sentences"><span>存疑句按显示的讲员定稿<small>你改过的按你的选择，没改的按机器建议。</small></span></li>
+    </ul>
     <label class="field"><span>备注（要求修改时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">
       <summary>这次决定绑定的版本</summary>
