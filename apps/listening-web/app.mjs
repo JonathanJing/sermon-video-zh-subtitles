@@ -382,7 +382,9 @@ const downloadsCache = new Map();
 let announcementsPromise = null;
 function announcementsFeed() {
   if (!announcementsPromise) {
-    announcementsPromise = fetch("/weekly-announcements-v1.json", { cache: "no-store" })
+    // Started inside the chain, so a fetch that throws at once ends as "no feed" like one that fails later.
+    announcementsPromise = Promise.resolve()
+      .then(() => fetch("/weekly-announcements-v1.json", { cache: "no-store" }))
       .then(response => (response.ok ? response.json() : null)).catch(() => null);
   }
   return announcementsPromise;
