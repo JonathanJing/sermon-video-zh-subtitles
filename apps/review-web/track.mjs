@@ -1,11 +1,16 @@
 // l3.review.<locale>: listen to one language's merged track and review its translation.
 // The page measures what was actually played; the receipt's review mode comes from that.
-import { $, h, demo, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, mediaUrl, fmtClock, fmtDuration, short, LOCALE_NAMES } from "./gate.mjs";
+import { $, h, t, list, count, demo, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, mediaUrl, fmtClock, fmtDuration, short, LOCALE_NAMES } from "./gate.mjs";
 import { createCoverage, reviewMode } from "./coverage.mjs";
 
-const FLAGS = { fixed: ["按你的要求改了", "good"], rerendered: ["重新配音", "warn"], unclear: ["没看懂要求", "bad"], revised: ["复核改过", "warn"], condensed: ["精简过", "warn"], lag: ["落后", "warn"], speaker: ["讲员存疑", "warn"], speed: ["加速过", ""], note: ["有备注", ""] };
+// The request a sentence was fixed for may have come from another reviewer, so the flags do not say "your request".
+const FLAGS = { fixed: [t("已按要求修改", "Fixed as requested"), "good"], rerendered: [t("重新配音", "Re-dubbed"), "warn"], unclear: [t("要求没看懂", "Request unclear"), "bad"],
+  revised: [t("复核改过", "Revised in review"), "warn"], condensed: [t("精简过", "Condensed"), "warn"], lag: [t("落后", "Lagging"), "warn"],
+  speaker: [t("讲员存疑", "Speaker unsure"), "warn"], speed: [t("加速过", "Sped up"), ""], note: [t("有备注", "Has a note"), ""] };
 const CHANGED = ["fixed", "rerendered", "unclear"];   // what the last request for changes did to a sentence
-const TAGS = { translation: "译文", reading: "读音", facts: "数字／人名／经文", audio: "音质", sync: "不同步", other: "其他" };
+const TAGS = { translation: t("译文", "Translation"), reading: t("读音", "Pronunciation"), facts: t("数字／人名／经文", "Numbers / names / Scripture"),
+  audio: t("音质", "Audio quality"), sync: t("不同步", "Out of sync"), other: t("其他", "Other") };
+const subset = which => (which === "changed" ? t("这次改的", "changed") : t("有标记的", "flagged"));
 const state = { marks: {}, clipHeard: new Set(), filter: "all", query: "", follow: true, declared: false, position: 0 };
 let gate, data, rows, decision, draft, coverage, current = null, lastSave = 0;
 
@@ -13,6 +18,9 @@ const mark = id => state.marks[id] || (state.marks[id] = { verdict: null, tags: 
 // Only problems are marked. A sentence without a mark passes by default when the track is approved.
 const verdictOf = id => ((state.marks[id] || {}).verdict === "issue" ? "issue" : null);
 const heard = row => state.clipHeard.has(row.id) || coverage.covers(row.start, row.start + row.dur);
+
+// What the earlier request said: its words, else the kinds of problem that were ticked.
+const asked = fix => fix.asked || list(fix.tags.map(tag => TAGS[tag] || tag)) || t("（没有写说明）", "(no explanation given)");
 
 function matches(row) {
   const f = state.filter;
@@ -27,32 +35,33 @@ function matches(row) {
 
 function rowElement(row) {
   const verdict = verdictOf(row.id), entry = state.marks[row.id] || { tags: [], note: "" };
-  const flags = row.flags.map(f => h("span", { class: `flag ${FLAGS[f][1]}`, text: f === "lag" && row.lag != null ? `落后 ${row.lag.toFixed(1)} 秒` : FLAGS[f][0] }));
-  if (heard(row)) flags.push(h("span", { class: "flag", text: "已听" }));
+  const flags = row.flags.map(f => h("span", { class: `flag ${FLAGS[f][1]}`, text: f === "lag" && row.lag != null ? t(`落后 ${row.lag.toFixed(1)} 秒`, `${row.lag.toFixed(1)} s behind`) : FLAGS[f][0] }));
+  if (heard(row)) flags.push(h("span", { class: "flag", text: t("已听", "Heard") }));
   const off = gate.state !== "open";
   const classes = ["row", row.flags.length ? "flagged" : "", verdict || "", current === row.id ? "current" : ""].filter(Boolean).join(" ");
   return h("article", { class: classes, id: `row-${row.id}`, dataset: { id: row.id } },
     h("div", { class: "row-head" }, h("span", { class: "id", text: row.id }),
-      h("button", { type: "button", class: "link", "data-act": "seek", title: "从这一句开始播放整轨", text: `⇥ ${fmtClock(row.start)}` }),
-      h("span", { text: `${row.dur.toFixed(1)} 秒` }),
+      h("button", { type: "button", class: "link", "data-act": "seek", title: t("从这一句开始播放整条音轨", "Play the full track from this sentence"), text: `⇥ ${fmtClock(row.start)}` }),
+      h("span", { text: t(`${row.dur.toFixed(1)} 秒`, `${row.dur.toFixed(1)} s`) }),
       row.speaker ? h("span", { text: row.speaker }) : null, ...flags),
     h("p", { class: "text", lang: data.locale, text: row.target }),
     h("p", { class: "secondary", lang: "en", text: row.english }),
-    row.spoken && row.spoken !== row.target ? h("p", { class: "secondary", lang: data.locale, text: `实际口播：${row.spoken}` }) : null,
-    row.note ? h("p", { class: "secondary", text: `备注：${row.note}` }) : null,
-    row.fix ? h("p", { class: "secondary", text: `你上一版写的：${row.fix.asked || row.fix.tags.join("、") || "（没有写说明）"}` }) : null,
+    row.spoken && row.spoken !== row.target ? h("p", { class: "secondary", lang: data.locale, text: t(`实际口播：${row.spoken}`, `Spoken as: ${row.spoken}`) }) : null,
+    row.note ? h("p", { class: "secondary", text: t(`备注：${row.note}`, `Note: ${row.note}`) }) : null,
+    row.fix ? h("p", { class: "secondary", text: t(`上一版提出的修改：${asked(row.fix)}`, `Asked for on the previous version: ${asked(row.fix)}`) }) : null,
     row.fix && row.fix.before ? h("p", { class: "before", lang: data.locale, text: row.fix.before }) : null,
-    row.fix && row.fix.did ? h("p", { class: "secondary", text: `${row.fix.action === "unclear" ? "没有改" : "这次的处理"}：${row.fix.did}` }) : null,
+    row.fix && row.fix.did ? h("p", { class: "secondary", text: `${row.fix.action === "unclear" ? t("没有改", "Not changed") : t("这次的处理", "What was done")}${t("：", ": ")}${row.fix.did}` }) : null,
     h("div", { class: "row-tools" },
-      playButton(row.dub, "▶ 配音", "听这一句的配音"),
-      playButton(row.source, "▶ 原声", "听这一句的英文原声"),
-      playButton(`${row.source}|${row.dub}`, "▶ 对照", "先听原声，再听配音"),
+      playButton(row.dub, t("▶ 配音", "▶ Dub"), t("听这一句的配音", "Hear the dub for this sentence")),
+      playButton(row.source, t("▶ 原声", "▶ Original"), t("听这一句的英文原声", "Hear the original English")),
+      playButton(`${row.source}|${row.dub}`, t("▶ 对照", "▶ Both"), t("先听原声，再听配音", "Original first, then the dub")),
       h("button", { type: "button", class: "small issue-toggle push", "data-act": "issue", "aria-pressed": String(verdict === "issue"), disabled: off,
-        text: verdict === "issue" ? "✕ 已标问题" : "标问题" })),
+        text: verdict === "issue" ? t("✕ 已标问题", "✕ Problem marked") : t("标问题", "Mark problem") })),
     verdict === "issue" ? h("div", { class: "issue-box" },
-      h("div", { class: "chips", role: "group", "aria-label": "问题类型" },
+      h("div", { class: "chips", role: "group", "aria-label": t("问题类型", "Kind of problem") },
         Object.entries(TAGS).map(([tag, label]) => h("button", { type: "button", "data-tag": tag, "aria-pressed": String(entry.tags.includes(tag)), disabled: off, text: label }))),
-      h("input", { type: "text", class: "issue-note", placeholder: "哪里不对，改成什么", value: entry.note, disabled: off, "aria-label": `${row.id} 的问题说明` })) : null);
+      h("input", { type: "text", class: "issue-note", placeholder: t("哪里不对？希望改成什么？", "What is wrong, and what should it be?"), value: entry.note, disabled: off,
+        "aria-label": t(`${row.id} 的问题说明`, `Problem note for ${row.id}`) })) : null);
 }
 
 function refreshRow(id) {
@@ -61,9 +70,9 @@ function refreshRow(id) {
 }
 
 function render() {
-  const list = rows.filter(matches);
-  $("rows").replaceChildren(...list.map(rowElement));
-  $("shown").textContent = `显示 ${list.length} / ${rows.length} 句`;
+  const shown = rows.filter(matches);
+  $("rows").replaceChildren(...shown.map(rowElement));
+  $("shown").textContent = t(`显示 ${shown.length} / ${rows.length} 句`, `Showing ${shown.length} of ${rows.length}`);
 }
 
 // After a repair, a reviewer who heard the earlier version in full (or all of its flagged sentences) only
@@ -84,13 +93,18 @@ function listening() {
 function renderCoverage() {
   const info = listening();
   $("coverage").value = info.shareAt1x;
-  $("coverage-short").textContent = `1 倍速已听 ${Math.round(info.shareAt1x * 100)}%`
-    + (info.mode === "partial" ? ` · 标记句还差 ${info.flaggedUnheard} 句` : "");
-  const modeText = { whole_track: info.basis === "declared" ? "整轨（你的声明）" : "整轨", flagged_only: "只听标记", changed_only: "只听这次改的（上一版已经听过）",
-    partial: `还不够：${info.requiredSet === "changed" ? "这次改的" : "有标记的"} ${info.flaggedSentences} 句里还有 ${info.flaggedUnheard} 句没听` }[info.mode];
+  const percent = Math.round(info.shareAt1x * 100);
+  $("coverage-short").textContent = t(`1 倍速已听 ${percent}%`, `${percent}% heard at 1×`)
+    + (info.mode === "partial" ? t(` · 标记句还差 ${info.flaggedUnheard} 句`, ` · ${info.flaggedUnheard} flagged left`) : "");
+  const modeText = { whole_track: info.basis === "declared" ? t("整轨（审核者声明）", "full track (your statement)") : t("整轨", "full track"),
+    flagged_only: t("只听标记", "flagged only"), changed_only: t("只听这次改的（上一版已经听过）", "changes only (the previous version was already heard)"),
+    partial: t(`还不够：${subset(info.requiredSet)} ${info.flaggedSentences} 句里还有 ${info.flaggedUnheard} 句没听`,
+      `not enough yet (${info.flaggedUnheard} of the ${info.flaggedSentences} ${subset(info.requiredSet)} sentences not heard)`) }[info.mode];
   const other = info.heardSecondsAnySpeed - info.heardSecondsAt1x;
-  $("coverage-text").textContent = `已按 1 倍速听 ${fmtClock(info.heardSecondsAt1x)} / ${fmtClock(info.trackSeconds)}（${Math.round(info.shareAt1x * 100)}%）`
-    + `${other > 0 ? `，另有 ${fmtClock(other)} 是变速听的` : ""}。听审方式：${modeText}。`;
+  $("coverage-text").textContent = t(`已按 1 倍速听 ${fmtClock(info.heardSecondsAt1x)} / ${fmtClock(info.trackSeconds)}（${percent}%）`
+      + `${other > 0 ? `，另有 ${fmtClock(other)} 是变速听的` : ""}。听审方式：${modeText}。`,
+    `Heard ${fmtClock(info.heardSecondsAt1x)} of ${fmtClock(info.trackSeconds)} at 1× speed (${percent}%)`
+      + `${other > 0 ? `, plus ${fmtClock(other)} at another speed` : ""}. Counted as: ${modeText}.`);
 }
 
 function save(force) {
@@ -119,22 +133,30 @@ function collect(verdict) {
   const issues = rows.filter(r => verdictOf(r.id) === "issue");
   const passed = rows.length - issues.length;
   let blocked = null;
-  if (issues.length) blocked = `有 ${issues.length} 句标了问题，不能直接通过；退回修改，或取消这些标记`;
-  else if (info.mode === "partial") blocked = `${info.requiredSet === "changed" ? "这次改的" : "有标记的"}句子还有 ${info.flaggedUnheard} 句没听；听完它们或按 1 倍速听完整轨后才能通过`;
+  if (issues.length) blocked = t(`有 ${issues.length} 句标了问题，所以不能直接通过：请选择「退回修改」，或者取消这些标记`,
+    `${count(issues.length, "sentence")} marked with a problem, so the track can't be approved as it is. Request changes, or clear those marks`);
+  else if (info.mode === "partial") blocked = t(`${subset(info.requiredSet)}句子还有 ${info.flaggedUnheard} 句没听；请先听完这些句子，或以 1 倍速听完整条音轨，然后再通过`,
+    `${info.flaggedUnheard} ${subset(info.requiredSet)} sentence${info.flaggedUnheard === 1 ? "" : "s"} not heard yet. Hear them, or play the whole track at 1×, before approving`);
   const marks = Object.fromEntries(Object.entries(state.marks).filter(([, m]) => m.verdict === "issue").map(([id, m]) => [id, m]));
-  const modeText = { whole_track: info.basis === "declared" ? "整轨（你声明在别处听完）" : "整轨（页面测到）", flagged_only: "只听标记", changed_only: "只听这次改的（上一版已经听过）", partial: "不完整" }[info.mode];
+  const modeText = { whole_track: info.basis === "declared" ? t("整轨（审核者声明已在别处听完）", "full track (you stated you heard it elsewhere)") : t("整轨（页面记录）", "full track (measured by the page)"),
+    flagged_only: t("只听标记", "flagged only"), changed_only: t("只听这次改的（上一版已经听过）", "changes only (the previous version was already heard)"), partial: t("不完整", "incomplete") }[info.mode];
+  const language = LOCALE_NAMES[data.locale] || data.locale;
   return {
     blocked, hasIssues: issues.length > 0,
-    ready: `没标问题的 ${passed} 句按默认通过`,
+    ready: t(`没标问题的 ${passed} 句按默认通过`, `${count(passed, "unmarked sentence")} pass${passed === 1 ? "es" : ""} by default`),
     payload: { locale: data.locale, rows: marks, issueIds: issues.map(r => r.id), listening: info,
       approval: { mode: "default_approve_unmarked", units: rows.length, issueUnits: issues.length, heardUnits: info.heardSentences } },
     client: { reviewMode: info.mode },
     summary: [
-      verdict === "approved" ? `${LOCALE_NAMES[data.locale] || data.locale}音轨通过` : `${LOCALE_NAMES[data.locale] || data.locale}音轨退回修改`,
-      `听审方式：${modeText}；按 1 倍速听了 ${fmtClock(info.heardSecondsAt1x)} / ${fmtClock(info.trackSeconds)}`,
-      `逐句：标了问题 ${issues.length} 句，其余 ${passed} 句${verdict === "approved" ? "按默认通过" : "不改"}；听过 ${info.heardSentences} / ${rows.length} 句`,
-      issues.length ? `要改的句子：${issues.slice(0, 8).map(r => r.id).join("、")}${issues.length > 8 ? " 等" : ""}` : "没有标问题的句子",
-      verdict === "approved" ? "收据会绑定这一版音轨的哈希；之后重配就要重新听" : "改完只重配这些句子，再请你听",
+      verdict === "approved" ? t(`${language}音轨通过`, `${language} track approved`) : t(`${language}音轨退回修改`, `${language} track sent back for changes`),
+      t(`听审方式：${modeText}；按 1 倍速听了 ${fmtClock(info.heardSecondsAt1x)} / ${fmtClock(info.trackSeconds)}`,
+        `Counted as: ${modeText}; heard ${fmtClock(info.heardSecondsAt1x)} of ${fmtClock(info.trackSeconds)} at 1× speed`),
+      t(`逐句：标了问题 ${issues.length} 句，其余 ${passed} 句${verdict === "approved" ? "按默认通过" : "不改"}；听过 ${info.heardSentences} / ${rows.length} 句`,
+        `Sentences: ${issues.length} marked with a problem, the other ${passed} ${verdict === "approved" ? "pass by default" : "stay as they are"}; ${info.heardSentences} of ${rows.length} heard`),
+      issues.length ? t(`要改的句子：${list(issues.slice(0, 8).map(r => r.id))}${issues.length > 8 ? " 等" : ""}`, `To fix: ${list(issues.slice(0, 8).map(r => r.id))}${issues.length > 8 ? " and more" : ""}`)
+        : t("没有标问题的句子", "No sentence is marked with a problem"),
+      verdict === "approved" ? t("审核记录只对这一版音轨有效；之后如果重新配音，需要重新听审", "The review record covers this exact version of the track; if it is re-dubbed later, it has to be reviewed again")
+        : t("修改后只重新配音这些句子，届时再请审核", "Only these sentences are re-dubbed, and the track then comes back for review"),
     ],
   };
 }
@@ -153,21 +175,28 @@ async function main() {
     state.position = saved.position || 0;
     coverage.restore(saved.coverage);
   }
-  const sync = data.sync;
+  const sync = data.sync, flaggedCount = rows.filter(r => r.flags.length).length;
   $("track-facts").replaceChildren(
-    h("dt", { text: "语言" }), h("dd", { text: LOCALE_NAMES[data.locale] || data.locale }),
-    h("dt", { text: "时长" }), h("dd", { text: `${fmtDuration(data.track.seconds)}，共 ${rows.length} 句，${rows.filter(r => r.flags.length).length} 句有标记` }),
-    h("dt", { text: "同步" }), h("dd", { text: sync.mode === "synced"
-      ? `跟视频同步；最大落后 ${sync.maxLagSeconds.toFixed(1)} 秒，超过 8 秒的 ${sync.over8s} 句` : "独立音轨，不跟视频同步" }),
-    h("dt", { text: "配音" }), h("dd", { text: data.track.voice || "—" }),
-    h("dt", { text: "音轨哈希" }), h("dd", { class: "mono", title: data.track.trackWavSha256, text: short(data.track.trackWavSha256) }));
+    h("dt", { text: t("语言", "Language") }), h("dd", { text: LOCALE_NAMES[data.locale] || data.locale }),
+    h("dt", { text: t("时长", "Length") }), h("dd", { text: t(`${fmtDuration(data.track.seconds)}，共 ${rows.length} 句，${flaggedCount} 句有标记`,
+      `${fmtDuration(data.track.seconds)}, ${count(rows.length, "sentence")}, ${flaggedCount} flagged`) }),
+    h("dt", { text: t("同步", "Sync") }), h("dd", { text: sync.mode === "synced"
+      ? t(`跟视频同步；最大落后 ${sync.maxLagSeconds.toFixed(1)} 秒，超过 8 秒的 ${sync.over8s} 句`,
+        `Synced to the video; largest lag ${sync.maxLagSeconds.toFixed(1)} s, ${count(sync.over8s, "sentence")} over 8 s`)
+      : t("独立音轨，不跟视频同步", "Stand-alone audio, not synced to the video") }),
+    h("dt", { text: t("配音", "Voice") }), h("dd", { text: data.track.voice || "—" }),
+    h("dt", { text: t("音轨指纹", "Track checksum") }), h("dd", { class: "mono", title: data.track.trackWavSha256, text: short(data.track.trackWavSha256) }));
   const previous = data.previous;
   if (previous) {
-    const count = name => previous[name].length;
+    const did = name => previous[name].length;
     $("previous").hidden = false;
-    $("previous").textContent = `这是第 ${gate.revision} 版。你在上一版标了 ${previous.issues} 句：按你的要求改字 ${count("fixed")} 句，`
-      + `重新配音 ${count("rerendered")} 句（改字的句子和它同一批的句子都会重配）${count("unclear") ? `，没看懂要求、没有改 ${count("unclear")} 句` : ""}。`
-      + "其余句子的文字和声音与上一版相同。点「这次改的」只听这些句子。";
+    // Whoever marked the previous version may not be the person reading this, so it is not "you marked".
+    $("previous").textContent = t(`这是第 ${gate.revision} 版。上一版共标了 ${previous.issues} 句问题：按要求改字 ${did("fixed")} 句，`
+      + `重新配音 ${did("rerendered")} 句（改过字的句子，以及和它同一批合成的句子，都会重新配音）${did("unclear") ? `，另有 ${did("unclear")} 句没看懂要求、没有改` : ""}。`
+      + "其余句子的文字和声音都与上一版相同。点「这次改的」可以只听这些句子。",
+      `This is version ${gate.revision}. ${count(previous.issues, "sentence")} ${previous.issues === 1 ? "was" : "were"} marked on the previous version: ${did("fixed")} reworded as requested, `
+      + `${did("rerendered")} re-dubbed (a reworded sentence is re-dubbed together with the others in its batch)${did("unclear") ? `, and ${did("unclear")} left unchanged because the request was unclear` : ""}. `
+      + "Every other sentence has the same text and audio as before. Tap “Changed this time” to hear only these.");
     $("filters").querySelector('[data-filter="changed"]').hidden = false;
   }
   $("sync-check").hidden = sync.mode !== "synced";
@@ -232,7 +261,7 @@ async function main() {
   $("next-unheard").addEventListener("click", () => {
     const required = changedOnly() ? r => r.flags.some(flag => CHANGED.includes(flag)) : r => r.flags.length;
     const todo = rows.filter(r => required(r) && !heard(r));
-    if (!todo.length) { $("next-unheard").textContent = "标记句都听过了"; return; }
+    if (!todo.length) { $("next-unheard").textContent = t("有标记的句子都听过了", "All flagged sentences heard"); return; }
     const after = todo.find(r => r.start > cursor) || todo[0];
     if (!rows.filter(matches).includes(after)) {
       state.filter = "all"; state.query = ""; $("search").value = "";
