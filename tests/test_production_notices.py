@@ -82,16 +82,17 @@ def test_a_missing_field_is_an_error_not_a_blank():
         notices.build("no.such.event", production="p")
 
 
-def test_one_reminder_after_the_waiting_time_and_never_in_quiet_hours():
+def test_a_reminder_every_half_hour_and_never_in_quiet_hours():
     at = lambda text: dt.datetime.fromisoformat(text).replace(tzinfo=notices.TZ)
     opened = at("2026-11-28T20:05")
-    assert notices.reminder_due("english", opened, at("2026-11-28T20:30"), 0) is False
-    assert notices.reminder_due("english", opened, at("2026-11-28T20:36"), 0) is True
-    assert notices.reminder_due("english", opened, at("2026-11-28T21:30"), 1) is False, "only one reminder"
-    assert notices.reminder_due("track", opened, at("2026-11-28T22:00"), 0) is False, "a track takes time to hear"
-    assert notices.reminder_due("track", opened, at("2026-11-28T23:30"), 0) is False, "quiet hours"
-    assert notices.reminder_due("track", opened, at("2026-11-29T07:00"), 0) is False
-    assert notices.reminder_due("track", opened, at("2026-11-29T07:31"), 0) is True
+    assert notices.reminder_due("english", opened, at("2026-11-28T20:34"), 0) is False
+    assert notices.reminder_due("english", opened, at("2026-11-28T20:35"), 0) is True
+    assert notices.reminder_due("english", opened, at("2026-11-28T21:04"), 1) is False
+    assert notices.reminder_due("english", opened, at("2026-11-28T21:05"), 1) is True, "every half hour, not once"
+    assert notices.reminder_due("track", opened, at("2026-11-28T23:30"), 2) is False, "quiet hours"
+    assert notices.reminder_due("track", opened, at("2026-11-29T07:00"), 2) is False
+    assert notices.reminder_due("track", opened, at("2026-11-29T07:31"), 2) is True
+    assert all(row["remindAfterMinutes"] == 30 for row in notices.table() if "remindAfterMinutes" in row)
 
 
 def test_critical_message_is_silent_but_breaks_through():

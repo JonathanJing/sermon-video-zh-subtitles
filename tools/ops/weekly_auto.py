@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+from dataclasses import replace
 import fcntl
 import hashlib
 import json
@@ -271,17 +272,47 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         except Exception as exc:  # noqa: BLE001
             self.log(record["production"], "notice.failed", noticeEvent=event, error=type(exc).__name__)
 
+    def mail_thread(self, record: dict) -> dict:
+        """One email conversation per production (user decision 2026-11-30).
+
+        The first email names the week; every later one is a reply to the previous one, so a
+        reviewer's mailbox holds one thread per production instead of one per step. Only message
+        ids the server accepted are kept: a failed send is retried with the same parent."""
+        thread = record.get("mailThread")
+        if not thread:
+            prefix = "[同行·演练]" if record.get("rehearsal") else "[同行]"
+            thread = {"subject": f"{prefix} {record.get('sunday') or record['production']} · 本期审核", "ids": []}
+            record["mailThread"] = thread
+        return thread
+
+    def threaded(self, record: dict, built: dict):
+        """The Message to send, plus the Message-ID when it goes by email."""
+        message = notices.to_message(built)
+        if not built.get("email", built["level"] != "passive"):
+            return message, None
+        thread = self.mail_thread(record)
+        identifier = notify.message_id()
+        message = replace(message, subject=(f"Re: {thread['subject']}" if thread["ids"] else thread["subject"]),
+                          message_id=identifier, in_reply_to=thread["ids"][-1] if thread["ids"] else None,
+                          references=" ".join(thread["ids"][-20:]) or None)
+        return message, identifier
+
     def deliver(self, record: dict, key: str, built: dict, attempt: int) -> None:
         """Send; a notice no channel took stays in the outbox and is tried again on the next run."""
-        results = self.notifier().send(notices.to_message(built))
+        message, identifier = self.threaded(record, built)
+        results = self.notifier().send(message)
         delivered = notify.delivered(results) or bool(results.get("printed"))
+        if identifier and results.get("email") is True:     # only an accepted email extends the thread
+            ids = self.mail_thread(record)["ids"]
+            ids.append(identifier)
+            del ids[:-50]                                  # keep the record small on a long wait
         record["notices"][key] = {"at": review_gates.now_iso(), "event": built["event"], "level": built["level"], "delivered": delivered,
                                   "channels": sorted(name for name, ok in results.items() if ok), "attempts": attempt}
         outbox = record.setdefault("outbox", {})
         if delivered or attempt >= MAX_NOTICE_ATTEMPTS:
             outbox.pop(key, None)
         else:
-            outbox[key] = {**{name: built[name] for name in ("event", "level", "title", "body", "url")}, "attempts": attempt}
+            outbox[key] = {**{name: built[name] for name in ("event", "level", "title", "body", "url", "email")}, "attempts": attempt}
         self.log(record["production"], "notice", key=key, level=built["level"], delivered=delivered,
                  channels=record["notices"][key]["channels"], attempt=attempt)
 
@@ -692,7 +723,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             if notices.reminder_due(gate["kind"], opened, now, sent):
                 waited = int((now - opened).total_seconds() // 60)
                 self.notice(record, "gate.reminder", kind=gate["kind"], gate_id=gate["gateId"], locale=gate.get("locale"),
-                            once=f"reminder:{gate['gateId']}:{gate['revision']}", waited=f"{waited} 分钟" if waited < 120 else f"{waited // 60} 小时")
+                            once=f"reminder:{gate['gateId']}:{gate['revision']}:{sent + 1}",   # every half hour is a new reply
+                            waited=f"{waited} 分钟" if waited < 120 else f"{waited // 60} 小时")
                 record["reminders"][key] = sent + 1
         reworking = [gate["title"] for gate in waiting if gate["state"] in ("changes_requested", "stale")]
         self.worker(record, "等修改后重出" if reworking and len(reworking) == len(waiting) else "等你审核",

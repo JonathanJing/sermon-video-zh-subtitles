@@ -111,9 +111,21 @@ export function renderState(gate) {
   if (!strip) return;
   const [title, detail] = STATE_TEXT[gate.state] || [gate.state, ""];
   const rehearsal = Boolean(gate.labels && gate.labels.rehearsal);
+  const prefix = `${demo ? "演示 · " : ""}${rehearsal ? "演练 · " : ""}`;
   strip.dataset.state = gate.state;
+  // Waiting for a person is the one state that asks for an action: say so at the top of the
+  // page and put the way to the decision bar in the same line, not only in the colored state.
+  if (gate.state === "open") {
+    strip.classList.add("needs-review");
+    strip.replaceChildren(
+      h("strong", { text: `${prefix}需要你审核` }),
+      h("span", { text: `这一步在等你下结论；没有结论，流程不会往下走。${gate.openedAt ? ` ${fmtWhen(gate.openedAt)} 起等你。` : ""}` }),
+      h("a", { class: "strip-go", href: "#actions", text: "去下结论 ›" }));
+    return;
+  }
+  strip.classList.remove("needs-review");
   const shown = rehearsal && gate.state === "applied" ? "生产机已核对文件指纹，生成了演练文件。" : detail;
-  strip.replaceChildren(h("strong", { text: `${demo ? "演示 · " : ""}${rehearsal ? "演练 · " : ""}${title}` }),
+  strip.replaceChildren(h("strong", { text: `${prefix}${title}` }),
     rehearsal ? `${shown} 这是演练：提交的决定不产生任何人工批准。` : shown);
 }
 

@@ -33,6 +33,16 @@ def test_page_obeys_the_strict_csp(page):
     assert '<html lang="zh-Hans" data-theme="dark">' in html and 'name="robots" content="noindex"' in html
 
 
+def test_a_waiting_step_shows_a_review_reminder_at_the_top():
+    gate = (WEB / "gate.mjs").read_text(encoding="utf-8")
+    assert "需要你审核" in gate and "这一步在等你下结论" in gate
+    assert 'h("a", { class: "strip-go", href: "#actions", text: "去下结论 ›" })' in gate
+    index = (WEB / "index.mjs").read_text(encoding="utf-8")
+    assert "需要你审核 · ${open.length} 步" in index and 'text: "去审核 ›"' in index
+    css = (WEB / "review.css").read_text(encoding="utf-8")
+    assert ".label-strip.needs-review" in css and ".label-strip .strip-go" in css
+
+
 @pytest.mark.parametrize("kind", GATE_KINDS)
 def test_gate_page_has_the_decision_bar_and_its_checks(kind):
     html = (WEB / f"{kind}.html").read_text(encoding="utf-8")

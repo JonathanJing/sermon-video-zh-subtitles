@@ -21,10 +21,13 @@ function render(index) {
   const open = index.gates.filter(gate => gate.state === "open");
   const strip = $("label-strip");
   strip.dataset.state = open.length ? "open" : "";
-  const label = `${index.rehearsal ? "演练 · " : ""}${demo ? "演示数据" : (open.length ? `有 ${open.length} 步在等你` : "现在没有等你的步骤")}`;
+  strip.classList.toggle("needs-review", open.length > 0);
+  const label = `${index.rehearsal ? "演练 · " : ""}${demo ? "演示数据" : (open.length ? `需要你审核 · ${open.length} 步` : "现在没有等你的步骤")}`;
+  const first = open[0];
   strip.replaceChildren(h("strong", { text: label }),
     (open.length ? open.map(gate => gate.title).join("、") : "机器在继续做，或这一期已经做完。")
-      + (index.rehearsal ? " 这是演练，不产生任何人工批准。" : ""));
+      + (index.rehearsal ? " 这是演练，不产生任何人工批准。" : ""),
+    first ? h("a", { class: "strip-go", href: pageHref(PAGES[first.kind], first.gateId, index.production), text: "去审核 ›" }) : null);
 
   const worker = index.worker || {};
   const stale = !demo && worker.lastSeenAt && Date.now() - new Date(worker.lastSeenAt).getTime() > 120000;

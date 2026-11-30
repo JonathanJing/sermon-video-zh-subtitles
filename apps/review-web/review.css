@@ -54,6 +54,10 @@ a { color: var(--accent); }
 .label-strip[data-state="open"] { background: var(--warning-bg); color: var(--warning); }
 .label-strip[data-state="applied"] { background: var(--success-bg); color: var(--success); }
 .label-strip[data-state="stale"], .label-strip[data-state="error"] { background: var(--danger-bg); color: var(--danger); }
+/* A step is waiting for a person: a reminder, and the way to the decision, at the top of the page. */
+.label-strip.needs-review { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.label-strip.needs-review strong { font-size: 15px; }
+.label-strip .strip-go { margin-left: auto; color: inherit; font-weight: 600; white-space: nowrap; }
 
 main { max-width: 960px; margin: 0 auto; padding: 14px 16px; display: grid; gap: 14px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }

@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import secrets
 import shutil
 import smtplib
 import subprocess
@@ -64,10 +65,19 @@ class Message:
     url: str | None = None
     sound: str | None = None
     volume: str | None = None  # Bark: 0-10, critical-alert ringtone volume only
+    subject: str | None = None       # email thread subject; the Bark title when unset
+    message_id: str | None = None    # one per email, so the next one can reply to it
+    in_reply_to: str | None = None
+    references: str | None = None
 
     def __post_init__(self) -> None:
         if self.level not in LEVELS:
             raise ValueError(f"Bark level must be one of {', '.join(LEVELS)}")
+
+
+def message_id() -> str:
+    """A unique Message-ID for one email in a production's thread."""
+    return f"<{time.time_ns()}.{secrets.token_hex(6)}@ai-for-god-sermon-review.web.app>"
 
 
 def log(message: str) -> None:
@@ -139,12 +149,21 @@ def send_email(message: Message, *, credentials: tuple[str, str, str] | None = N
         return False
     mail = EmailMessage()
     mail["From"], mail["To"] = sender, ", ".join(recipients)
-    mail["Subject"] = message.title
+    mail["Subject"] = message.subject or message.title
+    if message.message_id:
+        mail["Message-ID"] = message.message_id
+    if message.in_reply_to:
+        mail["In-Reply-To"] = message.in_reply_to
+    if message.references:
+        mail["References"] = message.references
     if message.level in ("timeSensitive", "critical"):
         # Outlook and Apple Mail flag these; Gmail decides "Important" on its own.
         mail["Importance"] = "high"
         mail["X-Priority"] = "1 (Highest)"
-    body = f"{message.body}\n\n{message.url}" if message.url else message.body
+    # A thread keeps one subject for the whole production, so the step it is about goes first in
+    # the body; the Bark title is unchanged.
+    body = f"{message.title}\n\n{message.body}" if message.subject else message.body
+    body = f"{body}\n\n{message.url}" if message.url else body
     mail.set_content(f"{body}\n\nbark-level={message.level}")
     factory = smtp_factory or smtplib.SMTP_SSL
     try:

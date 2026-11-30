@@ -440,6 +440,41 @@ def test_one_reminder_after_the_waiting_time(driver, monkeypatch):
     assert gate["revision"] == 1
 
 
+def test_every_email_of_a_production_is_one_thread(driver):
+    record = start(driver)                                   # the kickoff gate opens and emails
+    name = record["production"]
+    thread_subject = f"[同行] {record['sunday']} · 本期审核"
+
+    def emails():
+        return [message for message in driver.notifier().messages if message.subject]
+    first = emails()[0]
+    assert first.subject == thread_subject and first.message_id
+    assert not first.in_reply_to and not first.references, "the first email starts the thread"
+    submit(driver, name, "l0.decisions", kickoff_payload(driver, name), key="a" * 20)
+    driver.advance(name)                                     # the English gate opens and replies
+    second = emails()[-1]
+    assert second.title == "[同行] 待批准 · 英文表"
+    assert second.subject == f"Re: {thread_subject}"
+    assert (second.in_reply_to, second.references) == (first.message_id, first.message_id)
+    assert driver.store.production(name)["mailThread"]["ids"] == [first.message_id, second.message_id]
+
+
+def test_a_half_hour_reminder_is_another_reply_in_the_thread(driver, monkeypatch):
+    start(driver)
+    name = "20261121-sermon"
+    opened = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=75)
+    driver.store.set_state(name, "l1.english-review", "open", openedAt=opened.isoformat(timespec="seconds"))
+    monkeypatch.setattr(weekly_auto.notices, "reminder_due",
+                        lambda kind, at, now, sent: kind == "english" and sent < 2)
+    driver.advance(name)
+    driver.advance(name)
+    reminders = [message for message in driver.notifier().messages if message.title == "[同行] 还在等你 · 英文表"]
+    assert len(reminders) == 2, "a reminder every half hour while the step waits"
+    assert reminders[0].subject.startswith("Re: ") and reminders[1].subject.startswith("Re: ")
+    assert reminders[1].in_reply_to == reminders[0].message_id
+    assert driver.store.production(name)["mailThread"]["ids"][-2:] == [reminders[0].message_id, reminders[1].message_id]
+
+
 def test_a_notice_no_channel_took_is_sent_again_on_the_next_run(driver):
     class Flaky(Notifier):
         fail = 2

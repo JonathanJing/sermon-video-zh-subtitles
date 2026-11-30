@@ -18,6 +18,10 @@ Levels (docs/design/progress-and-status-display.zh.md, 4.2):
   timeSensitive  a failure, a stall, or a decision that did not take effect
   critical       a paid request with an unknown outcome (needs the phone's Critical Alerts permission)
 
+A production has one email conversation (the driver threads every later message as a reply,
+subject ``Re: [同行] <sunday> · 本期审核``); while a step waits for a person a reminder replies
+into it every half hour, never during quiet hours (22:30–07:30).
+
 The Drive watcher (tools/ops/drive_upload_watch.py) keeps its own copy of its five notices,
 because its installed copy must run with the system Python and no imports from this checkout;
 they are listed here with ``sender: watcher`` so the table is complete, and a test keeps the
@@ -40,32 +44,33 @@ import notify  # noqa: E402
 TZ = ZoneInfo("America/Los_Angeles")
 PREFIX = "[同行]"
 REHEARSAL_PREFIX = "[同行·演练]"
+REMIND_EVERY_MINUTES = 30       # a reminder every half hour while a step waits for a person
 QUIET_START = dt.time(22, 30)   # no reminders from here ...
 QUIET_END = dt.time(7, 30)      # ... until here; a reminder that falls inside waits for the morning
 LOCALE_NAMES = {"zh-Hans": "中文", "ko": "韩语", "es": "西班牙语", "en": "英文"}
 
 # The steps that wait for a person. Each one has a review page; `stage` is the run_status stage
-# the handoff is recorded under. `remind` is minutes of waiting before the single reminder.
+# the handoff is recorded under.
 GATES = {
-    "decisions": {"stage": "l0.decisions", "page": "decisions.html", "name": "开工决定", "remind": 30,
+    "decisions": {"stage": "l0.decisions", "page": "decisions.html", "name": "开工决定",
                   "opened": ("待确认 · 开工决定", "{summary}。确认之前不会开始翻译。"),
                   "waiting": "没有确认就不会开始翻译"},
-    "english": {"stage": "l1.english-review", "page": "english.html", "name": "英文表", "remind": 30,
+    "english": {"stage": "l1.english-review", "page": "english.html", "name": "英文表",
                 "opened": ("待批准 · 英文表", "{units} 句，其中 {flagged} 句要重点看，大约 {minutes} 分钟。批准后开始三种语言的翻译。"),
                 "waiting": "没有批准就不会开始翻译"},
-    "speakers": {"stage": "l1.speakers", "page": "speakers.html", "name": "讲员", "remind": 30,
+    "speakers": {"stage": "l1.speakers", "page": "speakers.html", "name": "讲员",
                  "opened": ("待确认 · 讲员", "{toCheck} 句机器拿不准是谁说的，大约 5 分钟。确认后才开始翻译和配音。"),
                  "waiting": "没有确认就不会开始配音"},
-    "track": {"stage": "l3.review.{locale}", "page": "track.html", "name": "{localeName}音轨", "remind": 180,
+    "track": {"stage": "l3.review.{locale}", "page": "track.html", "name": "{localeName}音轨",
               "opened": ("可审 · {localeName}音轨", "{trackMinutes} 分钟，{flagged} 句有标记，最大落后 {maxLag} 秒。下一种语言还在配，不用等。"),
               "waiting": "这条音轨没有结论就不能发布"},
-    "publish": {"stage": "l4.publish.authorization", "page": "publish.html", "name": "发布", "remind": 60,
+    "publish": {"stage": "l4.publish.authorization", "page": "publish.html", "name": "发布",
                 "opened": ("待授权 · 发布", "{pageId}：要上线 {deployments} 次，发布前的机器核对全部通过。授权之前不会上线。"),
                 "waiting": "没有授权就不会部署"},
-    "confirm": {"stage": "l4.device-confirm", "page": "confirm.html", "name": "发布后确认", "remind": 120,
+    "confirm": {"stage": "l4.device-confirm", "page": "confirm.html", "name": "发布后确认",
                 "opened": ("已发布 · 请在手机上确认", "{pageId} 已上线并通过发布门禁。请把三种语言各打开看一遍。"),
                 "waiting": "没有你的确认，这一期不记为完成"},
-    "poster": {"stage": "l4.poster", "page": "poster.html", "name": "海报", "remind": 180,
+    "poster": {"stage": "l4.poster", "page": "poster.html", "name": "海报",
                "opened": ("待选 · 海报", "{pageId}：{candidates} 张候选，每张三种语言。批准其中一张才会上传。"),
                "waiting": "没有批准就不会上传海报"},
 }
@@ -169,10 +174,11 @@ def build(event: str, *, production: str, kind: str | None = None, locale: str |
 
 
 def reminder_due(kind: str, opened_at: dt.datetime, now: dt.datetime, already_sent: int) -> bool:
-    """One reminder per waiting step, after the step's waiting time, never in the quiet hours."""
-    if already_sent >= 1:
-        return False
-    if now - opened_at < dt.timedelta(minutes=GATES[kind]["remind"]):
+    """A reminder every half hour while the step waits, never in the quiet hours.
+
+    ``already_sent`` is how many reminders this gate revision already got; the next one is due
+    half an hour after the previous one (the first one half an hour after it opened)."""
+    if now - opened_at < dt.timedelta(minutes=REMIND_EVERY_MINUTES * (already_sent + 1)):
         return False
     local = now.astimezone(TZ).time()
     return not (local >= QUIET_START or local < QUIET_END)
@@ -192,7 +198,7 @@ def table() -> list[dict]:
                 rows.append({"event": f"gate.opened[{kind}]", "sender": sender, "level": level, "bark": True,
                              "email": level in EMAIL_LEVELS, "link": link, "page": gate["page"], "stage": gate["stage"],
                              "title": f"{PREFIX} {gate['opened'][0]}", "body": gate["opened"][1],
-                             "remindAfterMinutes": gate["remind"]})
+                             "remindAfterMinutes": REMIND_EVERY_MINUTES})
             continue
         rows.append({"event": event, "sender": sender, "level": level, "bark": True, "email": level in EMAIL_LEVELS,
                      "link": link, "title": title if sender == "watcher" else f"{PREFIX} {title}", "body": body})

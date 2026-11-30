@@ -197,6 +197,31 @@ class EmailChannelTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(seen["mail"]["To"], "achilles@example.com, jonathan@example.com")
 
+    def test_a_threaded_email_sets_its_headers_and_keeps_the_step_in_the_body(self):
+        seen = {}
+
+        class FakeSMTP:
+            def __init__(self, host, port, timeout):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+            def login(self, user, password):
+                pass
+            def send_message(self, mail):
+                seen["mail"] = mail
+
+        message = notify.Message("待批准 · 英文表", "457 句", "active", "https://example.test/english.html",
+                                 subject="Re: [同行] 2026-11-22 · 本期审核", message_id="<m2@x>",
+                                 in_reply_to="<m1@x>", references="<m1@x>")
+        assert notify.send_email(message, credentials=("s@example.com", "pw", "r@example.com"), smtp_factory=FakeSMTP)
+        mail = seen["mail"]
+        assert (mail["Subject"], mail["Message-ID"], mail["In-Reply-To"], mail["References"]) == (
+            "Re: [同行] 2026-11-22 · 本期审核", "<m2@x>", "<m1@x>", "<m1@x>")
+        body = mail.get_content()
+        assert body.startswith("待批准 · 英文表") and "457 句" in body
+
     def test_only_real_addresses_are_sent_and_none_means_no_send(self):
         self.assertEqual(notify.email_recipients("a@example.com, , b@example.com; A@EXAMPLE.com"),
                          ["a@example.com", "b@example.com"])
