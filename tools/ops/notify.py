@@ -9,8 +9,9 @@ key or a failed push returns a result dict, never raises into a production comma
 
 Email is the independent backup channel, as in the Drive watcher: every notice that is not
 ``passive`` also goes out by Gmail SMTP when the keychain holds ``gmail-user`` (sender) and
-``gmail-app`` (app password) under the same service; ``gmail-to`` overrides the recipient.
-An email cannot break through silent or focus mode; it is a record and a second path.
+``gmail-app`` (app password) under the same service; ``gmail-to`` overrides the recipient and
+may name several reviewers (comma or semicolon separated), so one notice reaches each. An email
+cannot break through silent or focus mode; it is a record and a second path.
 
 Default policy (kept in run_status.py, not here):
   passive       informational (run started)
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import smtplib
 import subprocess
@@ -93,17 +95,35 @@ def post_json(url: str, payload: dict, timeout: float = 15) -> dict:
 
 
 def email_credentials(*, service: str = SERVICE, run: Callable = subprocess.run) -> tuple[str, str, str] | None:
-    """(sender, app password, recipient) from the login keychain, or None when email is not set up.
+    """(sender, app password, recipients) from the login keychain, or None when email is not set up.
 
-    The Gmail accounts are looked up under `service` first and then under the Drive watcher's
-    service: it is the same mailbox, and the app password is already stored there on a Mac that
-    runs the watcher. Bark device keys are not shared this way."""
+    ``recipients`` is the raw ``gmail-to`` text: one address or several separated by commas or
+    semicolons (``send_email`` splits it). The Gmail accounts are looked up under `service` first
+    and then under the Drive watcher's service: it is the same mailbox, and the app password is
+    already stored there on a Mac that runs the watcher. Bark device keys are not shared this way."""
     for name in dict.fromkeys((service, EMAIL_FALLBACK_SERVICE)):
         stored = keychain_keys(EMAIL_ACCOUNTS, service=name, run=run)
         sender, password = stored.get("gmail-user"), stored.get("gmail-app")
         if sender and password:
             return sender, password, stored.get("gmail-to", sender)
     return None
+
+
+GMAIL_ADDRESS = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+")
+
+
+def email_recipients(stored: str | None) -> list[str]:
+    """The addresses in ``gmail-to``: one or several, separated by commas or semicolons.
+
+    Reviewers share the notice stream, so every address here gets the same message. Blanks,
+    duplicates (any case) and anything that is not an address are dropped instead of sent."""
+    addresses, seen = [], set()
+    for part in re.split(r"[,;]", str(stored or "")):
+        address = part.strip()
+        if address and GMAIL_ADDRESS.fullmatch(address) and address.lower() not in seen:
+            seen.add(address.lower())
+            addresses.append(address)
+    return addresses
 
 
 def send_email(message: Message, *, credentials: tuple[str, str, str] | None = None,
@@ -113,8 +133,12 @@ def send_email(message: Message, *, credentials: tuple[str, str, str] | None = N
     if not credentials:
         return False
     sender, password, recipient = credentials
+    recipients = email_recipients(recipient)
+    if not recipients:                                  # never a silent send to nobody
+        log("email failed: no valid recipient")
+        return False
     mail = EmailMessage()
-    mail["From"], mail["To"] = sender, recipient
+    mail["From"], mail["To"] = sender, ", ".join(recipients)
     mail["Subject"] = message.title
     if message.level in ("timeSensitive", "critical"):
         # Outlook and Apple Mail flag these; Gmail decides "Important" on its own.

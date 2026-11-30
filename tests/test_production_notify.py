@@ -175,6 +175,38 @@ class EmailChannelTests(unittest.TestCase):
             return completed(0, stored[account] + "\n") if account in stored else completed(44)
         self.assertEqual(notify.email_credentials(run=keychain), ("sender@example.com", "pw", "sender@example.com"))
 
+    def test_gmail_to_can_name_several_reviewers_in_one_message(self):
+        seen = {}
+
+        class FakeSMTP:
+            def __init__(self, host, port, timeout):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+            def login(self, user, password):
+                pass
+            def send_message(self, mail):
+                seen["mail"] = mail
+
+        ok = notify.send_email(notify.Message("t", "b", "active"),
+                               credentials=("sender@example.com", "pw",
+                                            "achilles@example.com, jonathan@example.com; achilles@example.com"),
+                               smtp_factory=FakeSMTP)
+        self.assertTrue(ok)
+        self.assertEqual(seen["mail"]["To"], "achilles@example.com, jonathan@example.com")
+
+    def test_only_real_addresses_are_sent_and_none_means_no_send(self):
+        self.assertEqual(notify.email_recipients("a@example.com, , b@example.com; A@EXAMPLE.com"),
+                         ["a@example.com", "b@example.com"])
+        self.assertEqual(notify.email_recipients("nobody"), [])
+
+        def never(**kwargs):
+            raise AssertionError("SMTP must not open without a recipient")
+        self.assertFalse(notify.send_email(notify.Message("t", "b", "active"),
+                                           credentials=("s@example.com", "pw", "nobody"), smtp_factory=never))
+
 
 if __name__ == "__main__":
     unittest.main()

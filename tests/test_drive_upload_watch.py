@@ -389,6 +389,18 @@ def test_email_failure_is_logged_without_the_address_or_password(monkeypatch, ca
     assert "APPPASSWORD" not in out and "me@example.com" not in out
 
 
+def test_email_goes_to_every_address_in_gmail_to(monkeypatch, capsys):
+    monkeypatch.setattr(watch, "email_credentials",
+                        lambda: ("me@example.com", "APPPASSWORD", "first@example.com, second@example.com, FIRST@example.com"))
+    FakeSMTP.instances = []
+    monkeypatch.setattr(watch.smtplib, "SMTP_SSL", FakeSMTP)
+    assert watch.send_email(watch.Message("t", "b")) is True
+    assert FakeSMTP.instances[-1].messages[-1]["To"] == "first@example.com, second@example.com"
+    assert watch.email_recipients("nobody") == [] and watch.email_recipients("  ") == []
+    assert watch.send_email(watch.Message("t", "b"), credentials=("a@example.com", "pw", "nobody")) is False
+    assert "second@example.com" not in capsys.readouterr().out
+
+
 def test_email_channel_is_skipped_when_unconfigured(monkeypatch):
     monkeypatch.setattr(watch, "email_credentials", lambda: None)
     assert watch.send_email(watch.Message("t", "b")) is False

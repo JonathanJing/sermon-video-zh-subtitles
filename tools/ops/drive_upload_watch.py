@@ -16,7 +16,8 @@ login keychain (service org.sermonvideo.drive-upload-watch, accounts bark-iphone
 bark-mac and optionally bark-mbp14); a macOS notification is shown when the Mac's Bark push did not
 arrive. Every non-passive notice also goes out by Gmail SMTP as an independent
 backup channel (same keychain service, accounts gmail-user and gmail-app, plus
-an optional gmail-to recipient; the sender is the default recipient).
+an optional gmail-to list of recipients separated by commas; the sender is the
+default recipient).
 Read-only: no download, no Google sign-in, no production stage. Each new file also gets
 one trigger file, triggers/<file id>.json next to state.json, written whether or not a notice
 was delivered. Nothing here reads it: tools/ops/weekly_auto.py starts production from it when
@@ -252,12 +253,32 @@ def local_notify(message: Message) -> bool:
 
 
 def email_credentials() -> Optional[tuple]:
-    """(sender, app password, recipient) from the login keychain, or None when unset."""
+    """(sender, app password, recipients) from the login keychain, or None when unset.
+
+    ``recipients`` is the raw ``gmail-to`` text: one address or several separated by commas or
+    semicolons; ``send_email`` splits it."""
     stored = keychain_keys(EMAIL_ACCOUNTS)
     sender, password = stored.get("gmail-user"), stored.get("gmail-app")
     if not sender or not password:
         return None
     return sender, password, stored.get("gmail-to", sender)
+
+
+GMAIL_ADDRESS = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+")
+
+
+def email_recipients(stored: Optional[str]) -> list:
+    """The addresses in ``gmail-to``: one or several, separated by commas or semicolons.
+
+    Blanks, duplicates (any case) and anything that is not an address are dropped instead of
+    sent, so a mistyped list never turns one notice into an error at Gmail."""
+    addresses, seen = [], set()
+    for part in re.split(r"[,;]", str(stored or "")):
+        address = part.strip()
+        if address and GMAIL_ADDRESS.fullmatch(address) and address.lower() not in seen:
+            seen.add(address.lower())
+            addresses.append(address)
+    return addresses
 
 
 def send_email(message: Message, *, credentials: Optional[tuple] = None,
@@ -267,8 +288,12 @@ def send_email(message: Message, *, credentials: Optional[tuple] = None,
     if not credentials:
         return False
     sender, password, recipient = credentials
+    recipients = email_recipients(recipient)
+    if not recipients:                                  # never a silent send to nobody
+        log("email push failed: no valid recipient")
+        return False
     mail = EmailMessage()
-    mail["From"], mail["To"] = sender, recipient
+    mail["From"], mail["To"] = sender, ", ".join(recipients)
     mail["Subject"] = f"{EMAIL_SUBJECT_PREFIX} {message.title}"
     # Standard priority headers: Outlook and Apple Mail flag the message as high importance.
     # Gmail decides its own "Important" marker by algorithm and ignores these; no email can be critical.
