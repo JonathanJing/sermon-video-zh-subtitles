@@ -202,7 +202,7 @@ def test_track_approvals_write_the_verdict_and_a_request_without_marked_sentence
     driver = make()
     start(driver)
     approve_layer1(driver)
-    approve_track(driver, "zh-Hans", mode="whole_track")
+    approve_track(driver, "zh-Hans", mode="whole_track", approval={"mode": "default_approve_unmarked", "units": 6, "issueUnits": 0, "heardUnits": 2})
     approve_track(driver, "ko", mode="flagged_only")
     approve_track(driver, "es", verdict="changes_requested", issueIds=[])
     record = driver.advance(NAME)
@@ -211,6 +211,10 @@ def test_track_approvals_write_the_verdict_and_a_request_without_marked_sentence
     assert sorted(driver.notifier().titles()[-3:]) == sorted(["[同行] 已生效 · 中文音轨", "[同行] 已生效 · 韩语音轨", "[同行] 已收到修改要求 · 西班牙语音轨"])
     zh = json.loads((tmp_path / "artifacts/weekly-auto" / NAME / "reviews" / "zh-Hans.json").read_text())
     assert zh["humanApproval"] is True and zh["reviewMode"] == "whole_track" and zh["reviewer"] == REVIEWER
+    # sentences nobody marked passed by default, and the receipt says how many (a page from before 2026-11-29 sends no count)
+    assert zh["reviewScope"] == {"mode": "default_approve_unmarked", "units": 6, "issueUnits": 0, "heardUnits": 2, "approvedByDefaultUnits": 6}
+    ko = json.loads((tmp_path / "artifacts/weekly-auto" / NAME / "reviews" / "ko.json").read_text())
+    assert ko["reviewScope"] == {"mode": "page_checks", "units": None, "issueUnits": None, "heardUnits": None, "approvedByDefaultUnits": 0}
     assert zh["trackWavSha256"] == weekly_auto.sha256_file(tmp_path / "artifacts/sentence-first-agent" / f"{NAME}-zh" / "track.wav")
     assert not (tmp_path / "artifacts/sentence-first-agent" / f"{NAME}-review").exists(), "no verdict until every language is approved"
     # a request with only a note names no sentence to repair: a person handles it and opens the step again

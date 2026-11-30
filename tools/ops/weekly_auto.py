@@ -1194,6 +1194,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "reviewMode": mode, "reviewModeBasis": listening.get("basis"), "listening": listening,
             "perSentence": decision["payload"].get("rows") or {}, "decisionId": item["decisionId"],
             "earlierRounds": rounds,
+        # Only problems are marked on the track page (2026-11-29): the receipt says how many sentences
+        # passed without a mark, apart from the listening that was measured.
+        scope = decision["payload"].get("approval") or {}
+        counted = all(isinstance(scope.get(name), int) and not isinstance(scope.get(name), bool) for name in ("units", "issueUnits"))
             "reviewer": item["reviewer"], "approvedAt": item["receivedAt"],
             "authority": self.config["authorizations"]["pageDecisions"]})
         locales = self.kickoff(record)["decisions"]["locales"]
@@ -1205,6 +1209,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         """Keep the reviewer's marked sentences with the track they heard, and send this language back to the repair stage."""
         decision = item["decision"]
         locale = decision["locale"]
+            "reviewScope": {"mode": scope.get("mode") or "page_checks", "units": scope.get("units"), "issueUnits": scope.get("issueUnits"),
+                            "heardUnits": scope.get("heardUnits"),
+                            "approvedByDefaultUnits": max(0, scope["units"] - scope["issueUnits"])
+                            if counted and scope.get("mode") == "default_approve_unmarked" else 0},
         run = self.locale_run(record, locale)
         if decision["bindings"] != self.track_hashes(run):
             raise StageError("stale", "音轨或译文在提交后变了")
