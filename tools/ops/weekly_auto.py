@@ -61,6 +61,8 @@ import production_notices as notices  # noqa: E402
 import review_gates  # noqa: E402
 from review_gate_server import tailnet_name  # noqa: E402
 import weekly_auto_publish  # noqa: E402
+sys.path.append(str(Path(__file__).resolve().parents[2] / "experiments" / "sentence-first-agent"))
+import l2_scripture  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EXP = ROOT / "experiments" / "sentence-first-agent"
@@ -72,7 +74,7 @@ LABEL_DRIVER = "org.sermonvideo.weekly-auto.driver"
 AGENT_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 TZ = notices.TZ
 STAGES = ("source.accept", "source.download", "source.derive", "gate.decisions", "l1.prompt", "l1.transcribe",
-          "l1.whisperx", "l1.anchor", "l1.rows", "gate.english", "wait.review", "handoff")
+          "l1.whisperx", "l1.anchor", "l1.scripture", "l1.rows", "gate.english", "wait.review", "handoff")
 DELIVERABLES = ("页面 + 三语 assets（page/content/audio/captions）", "release 包", "目录（multilingual-v5/v4/v3）",
                 "英文对照 /english-reference/<pageId>.json", "现场对齐（sidecar + 每语指纹索引）", "研读手册条目", "统计目录")
 MAX_NOTICE_ATTEMPTS = 6
@@ -605,6 +607,31 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.sync_words(run / "layer1" / "candidate" / "anchor-manifest.json", run / "layer1" / "words.json")
         return "done"
 
+    def scripture_enabled(self) -> bool:
+        return bool((self.config.get("scripture") or {}).get("detect", True))
+
+    def stage_l1_scripture(self, record: dict) -> str:
+        """Mark scripture readings in the candidate table (machine evidence; text and times unchanged)."""
+        candidate = self.source_run(record) / "layer1" / "candidate"
+        out = candidate / "scripture.json"
+        if not self.scripture_enabled():
+            out.unlink(missing_ok=True)
+            return "done"
+        self.worker(record, "读经标记", "找直接读经的句子，对到节")
+        command = [self.python, str(EXP / "l1_scripture.py"), "--manifest", str(candidate / "anchor-manifest.json"), "--out", str(out)]
+        for passage in record.get("episode", {}).get("passages") or []:
+            command += ["--passage", passage]
+        self.step(record, "读经标记", command)
+        return "done"
+
+    def english_bindings(self, record: dict, manifest: dict) -> dict:
+        """What an English decision is bound to: the table, the media and, when marked, the scripture spans."""
+        bindings = {"anchorManifestJsonSha256": json_sha(manifest), "sourceMediaSha256": record["source"]["sha256"]}
+        scripture = read_json(self.source_run(record) / "layer1" / "candidate" / "scripture.json")
+        if scripture is not None:
+            bindings["scriptureJsonSha256"] = json_sha(scripture)
+        return bindings
+
     def stage_l1_rows(self, record: dict) -> str:
         run = self.source_run(record)
         candidate, out = run / "layer1" / "candidate", run / "review" / "english"
@@ -613,6 +640,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                    "--audio", str(run / "source" / "source.wav"), "--out", str(out), "--file-name", record["source"]["name"],
                    "--crosscheck", str(candidate / "english-crosscheck.json"), "--fixes-applied", str(candidate / "english-fixes-applied.json"),
                    "--reviewer-edits", str(candidate / "english-edits-applied.json")]
+        if (candidate / "scripture.json").is_file():
+            command += ["--scripture", str(candidate / "scripture.json")]
+            if (run / "layer1" / "scripture-carry.json").is_file():
+                command += ["--scripture-carry", str(run / "layer1" / "scripture-carry.json")]
         self.step(record, "英文审核数据", command)
         return "done"
 
@@ -622,7 +653,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         data = read_json(run / "review" / "english" / "rows.json")
         flagged = sum(1 for row in data["rows"] if row["flags"])
         gate = self.store.open_gate(record["production"], gate_id="l1.english-review", kind="english", title="英文表批准",
-                                    bindings={"anchorManifestJsonSha256": json_sha(manifest), "sourceMediaSha256": record["source"]["sha256"]},
+                                    bindings=self.english_bindings(record, manifest),
                                     data=data, assets_root=run / "review" / "english", summary=f"{len(data['rows'])} 句 · {flagged} 句有标记")
         self.notice(record, "gate.opened", kind="english", gate_id="l1.english-review", revision=gate["revision"],
                     units=len(data["rows"]), flagged=flagged, minutes=max(10, min(30, round(flagged * 0.3))))
@@ -716,7 +747,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def stage_list(self, record: dict) -> list[str]:
         stages = list(STAGES[:-1])
         if self.to_tracks(record) and self.kickoff(record):
-            stages += ["l2.start", "l2.brief", "l2.translate", "l2.audit", "l2.speech"]
+            stages += ["l2.start", "l2.brief", "l2.translate", "l2.audit", "l2.scripture", "l2.speech"]
             for locale in self.kickoff(record)["decisions"]["locales"]:
                 stages += [prefix + locale for prefix in LOCALE_STAGES]
             stages += ["wait.tracks", "l3.verdict"]
@@ -870,10 +901,26 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.each_locale(record, one, workers=3)
         return "done"
 
+    def stage_l2_scripture(self, record: dict) -> str:
+        """Confirmed whole-verse readings take the locale's pinned edition (zh-Hans: CUV), before the speech rows."""
+        layer1 = self.source_run(record) / "layer1"
+        receipt = layer1 / "scripture-review.json"
+        if not receipt.is_file() or record.get("rehearsal"):    # a rehearsal approves nothing, so nothing is replaced
+            return "done"
+        for locale in self.kickoff(record)["decisions"]["locales"]:
+            run = self.locale_run(record, locale)
+            out = run / f"scripture-{locale}.json"
+            if out.is_file():
+                continue
+            self.script(record, f"经文替换 {locale}", "l2_scripture.py", "--alignment", layer1 / "scripture.json",
+                        "--span-review", receipt, "--run", run, "--locale", locale, "--out", out,
+                        "--review", run / "review.json", "--review-out", run / "review.json")
+        return "done"
+
     def build_speech(self, record: dict, run: Path, locale: str) -> None:
         """Revisions into the translation, reading forms for numbers, then the speech rows (the order the runbook fixes)."""
         review = read_json(run / "review.json")
-        review["spokenForms"] = {}                          # rebuilt below; a form left from an earlier wording would be refused
+        review["spokenForms"] = l2_scripture.spoken_forms_for(run)   # rebuilt below; a form left from an earlier wording would be refused
         review_gates.write_json(run / "review.json", review)
         self.script(record, f"口播稿 {locale}", "build_speech.py", "--run", run, "--review", run / "review.json")
         self.script(record, f"口播读法 {locale}", "spoken_forms.py", "--run", run, "--locale", locale)
@@ -1202,7 +1249,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     raise StageError("unsupported", "这一步还没有接到自动流程")
                 if decision["verdict"] == "changes_requested":
                     edits = (decision["payload"].get("edits") or {}) if kind == "english" else {}
-                    count = sum(len(edits.get(name) or []) for name in ("replace", "mergeWithPrevious", "drop"))
+                    count = sum(len(edits.get(name) or []) for name in ("replace", "splitBefore", "mergeWithPrevious", "drop"))
                     if count:
                         self.rebuild_english(record, item)        # the reviewer's own edits: apply them and show the next version
                     if kind == "track":
@@ -1214,6 +1261,12 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     self.notice(record, "decision.changes_requested", kind=kind, gate_id=gate_id, locale=decision.get("locale"),
                                 once=f"changes:{item['decisionId']}", count=count or 1)
                     continue
+                if kind == "english" and self.scripture_recut(record, item):
+                    # confirmed readings whose verses are not one per sentence: cut the table at the verses, then ask again
+                    done("applied", next_stage="按节重切后再请你批准英文表")
+                    self.notice(record, "decision.changes_requested", kind=kind, gate_id=gate_id, locale=None,
+                                once=f"recut:{item['decisionId']}", count=1)
+                    continue
                 receipt, following = {"decisions": self.apply_kickoff, "english": self.apply_english, "track": self.apply_track,
                                       "publish": self.apply_publish, "confirm": self.apply_confirm, "poster": self.apply_poster}[kind](record, item)
                 done("applied", receipt_sha256=receipt, next_stage=following)
@@ -1224,7 +1277,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     done("rejected_stale", message=exc.message)
                     self.notice(record, "decision.rejected_stale", kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"stale:{item['decisionId']}")
                     # the notice says "open the new version": build that version from what the files are now
-                    again = {"decisions": ["gate.decisions", "wait.review"], "english": ["l1.rows", "gate.english", "wait.review"],
+                    again = {"decisions": ["gate.decisions", "wait.review"], "english": ["l1.scripture", "l1.rows", "gate.english", "wait.review"],
                              "track": [f"gate.track.{decision.get('locale')}", "wait.tracks"],
                              "publish": ["gate.publish", "wait.publish"], "confirm": ["gate.confirm", "wait.confirm"],
                              "poster": ["gate.poster", "wait.poster"]}[kind]
@@ -1236,19 +1289,21 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.log(record["production"], "decision.handled", decisionId=item["decisionId"], gate=gate_id,
                      outcome=self.store.outcome(record["production"], gate_id, item["decisionId"])["outcome"])
 
-    def rebuild_english(self, record: dict, item: dict) -> None:
+    def rebuild_english(self, record: dict, item: dict, edits: dict | None = None) -> None:
         """Apply the edits of a request for changes to the candidate it was about, and queue the next review round."""
         run, decision = self.source_run(record), item["decision"]
         layer1, candidate = run / "layer1", run / "layer1" / "candidate"
         manifest = read_json(candidate / "anchor-manifest.json")
-        if decision["bindings"] != {"anchorManifestJsonSha256": json_sha(manifest), "sourceMediaSha256": record["source"]["sha256"]}:
+        if decision["bindings"] != self.english_bindings(record, manifest):
             raise StageError("stale", "句表在提交后变了")
         folder = self.store.gate_dir(record["production"], decision["gateId"])
         edits_path = folder / f"edits-{item['decisionId']}.json"
-        review_gates.write_json(edits_path, decision["payload"].get("edits") or {})
+        review_gates.write_json(edits_path, edits if edits is not None else (decision["payload"].get("edits") or {}))
         earlier = layer1 / "candidates" / f"r{decision['revision']}"
         earlier.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(candidate / "anchor-manifest.json", earlier / "anchor-manifest.json")
+        if (candidate / "scripture.json").is_file():
+            shutil.copyfile(candidate / "scripture.json", earlier / "scripture.json")
         try:
             self.step(record, "应用修改", [self.python, str(EXP / "l1_anchor.py"), "revise", "--candidate", str(earlier / "anchor-manifest.json"),
                                        "--edits", str(edits_path), "--out", str(candidate), "--text-chunks", str(layer1 / "gpt-4o-chunks.json")])
@@ -1259,8 +1314,51 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         applied = read_json(candidate / "english-edits-applied.json")
         with (layer1 / "reviewer-edits-history.ndjson").open("a", encoding="utf-8") as handle:
             handle.write(json.dumps({"decisionId": item["decisionId"], "receivedAt": item["receivedAt"], **applied}, ensure_ascii=False) + "\n")
-        for stage in ("l1.rows", "gate.english", "wait.review", "handoff"):
+        for stage in ("l1.scripture", "l1.rows", "gate.english", "wait.review", "handoff"):
             record["stages"].pop(stage, None)
+
+    def scripture_recut(self, record: dict, item: dict) -> bool:
+        """The reviewer's answer on each scripture span of an approved English table.
+
+        A confirmed reading whose verses are not one per sentence is cut at the verses first (the
+        reviewer's choice of 2026-11-29): the table is rebuilt with the cut, the confirmations follow
+        the verses into the next round, and the approval is asked again (True). Otherwise the span
+        review receipt is written for Layer 2 and the approval goes ahead (False)."""
+        run, decision = self.source_run(record), item["decision"]
+        layer1, candidate = run / "layer1", run / "layer1" / "candidate"
+        scripture = read_json(candidate / "scripture.json")
+        if scripture is None:
+            return False
+        if decision["bindings"].get("scriptureJsonSha256") != json_sha(scripture):
+            raise StageError("stale", "读经标记在提交后变了")
+        answers = ((decision["payload"].get("scripture") or {}).get("spans")) or {}
+        spans = {span["spanId"]: span for span in scripture["spans"]}
+        if set(answers) - set(spans) or any(value not in ("confirmed", "as_spoken") for value in answers.values()):
+            raise StageError("process", "读经结论里有不认识的段落或取值")
+        undecided = [span_id for span_id, span in spans.items() if span["decision"]["status"] == "pending" and span_id not in answers]
+        if undecided:
+            raise StageError("process", f"还有 {len(undecided)} 段读经没有给结论：{'、'.join(undecided)}")
+        confirmed = [spans[span_id] for span_id, value in answers.items() if value == "confirmed"]
+        cuts = [span for span in confirmed if span["kind"] == "direct_quote" and span["recut"]["needed"]]
+        reviewer = dict(decision["payload"].get("edits") or {})
+        # Merges and drops renumber the table, so the spans would point at other units: mark and ask again.
+        regrouped = any(reviewer.get(name) for name in ("splitBefore", "mergeWithPrevious", "drop"))
+        if cuts or (confirmed and regrouped):
+            edits = {"replace": reviewer.get("replace") or {}, "drop": reviewer.get("drop") or [],
+                     "splitBefore": [cut for span in cuts for cut in span["recut"]["splitBefore"]],
+                     "mergeWithPrevious": sorted({*reviewer.get("mergeWithPrevious", []),
+                                                  *(unit for span in cuts for unit in span["recut"]["mergeWithPrevious"])})}
+            review_gates.write_json(layer1 / "scripture-carry.json",
+                                    {spans[span_id]["canonicalRef"]: value for span_id, value in answers.items()})
+            self.rebuild_english(record, item, edits=edits)
+            return True
+        review_gates.write_json(layer1 / "scripture.json", scripture)
+        review_gates.write_json(layer1 / "scripture-review.json", {
+            "schemaVersion": "sermon-scripture-span-review-v1", "scriptureJsonSha256": json_sha(scripture),
+            "humanApproval": not record.get("rehearsal"),
+            "reviewedBy": item["reviewer"].get("name") or item["reviewer"]["login"], "reviewedAt": item["receivedAt"],
+            "spans": [{"spanId": span_id, "decision": answers.get(span_id, "as_spoken")} for span_id in sorted(spans)]})
+        return False
 
     def apply_kickoff(self, record: dict, item: dict) -> tuple[str, str]:
         decision, source = item["decision"], record["source"]
@@ -1289,7 +1387,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         run, decision = self.source_run(record), item["decision"]
         layer1, candidate = run / "layer1", run / "layer1" / "candidate"
         manifest = read_json(candidate / "anchor-manifest.json")
-        if decision["bindings"] != {"anchorManifestJsonSha256": json_sha(manifest), "sourceMediaSha256": record["source"]["sha256"]}:
+        if decision["bindings"] != self.english_bindings(record, manifest):
             raise StageError("stale", "句表在提交后变了")
         folder = self.store.gate_dir(record["production"], decision["gateId"])
         edits_path = folder / f"edits-{item['decisionId']}.json"

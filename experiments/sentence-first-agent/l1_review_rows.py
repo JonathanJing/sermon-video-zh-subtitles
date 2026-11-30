@@ -9,6 +9,8 @@ writes rows.json: per unit the text, the times, and the reasons to look at it:
   disagree   the two transcription passes read this unit differently (the page shows the other reading)
   number     the text has a number or a chapter/verse reference
   long       longer than --long-seconds
+  scripture  part of a scripture reading l1_scripture.py found (--scripture); the page asks the
+             reviewer to confirm it or keep the speaker's words, and rows.json carries the spans
 
 The output directory is the review step's asset directory: rows.json and slices/<unit>.wav.
 This is the 2026-11-21 week-11 review page builder without the page: the page is
@@ -17,6 +19,7 @@ apps/review-web/english.html, and this script only prepares its data.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import wave
@@ -39,13 +42,40 @@ def slice_wav(source: wave.Wave_read, start: float, end: float, target: Path) ->
         out.writeframes(data)
 
 
+REASONS = {"verse_not_read_whole": "没有念完整节", "verse_skipped_inside_span": "中间跳过了某节",
+           "verse_across_units": "一节跨了几句", "verse_boundary_inside_unit": "节的分界在句子中间",
+           "negation_mismatch": "否定词与经文不一致"}
+
+
+def scripture_view(scripture: dict, manifest_sha: str, carried: dict | None = None) -> dict:
+    """What the English page shows for each span: reference, kind, the verses per unit, why it needs a look.
+
+    `carried` holds the reviewer's earlier confirmations by canonical reference (a re-cut round
+    renumbers units and span ids, so a confirmation follows the verses, not the ids)."""
+    if scripture.get("anchorManifestJsonSha256") != manifest_sha:
+        raise SystemExit("scripture.json was built from another sentence table")
+    spans = []
+    for span in scripture["spans"]:
+        spans.append({"spanId": span["spanId"], "canonicalRef": span["canonicalRef"], "displayRef": span["displayRef"],
+                      "kind": span["kind"], "status": span["decision"]["status"],
+                      "reasons": [REASONS.get(code, code) for code in span["decision"]["reasons"]],
+                      "recutNeeded": span["recut"]["needed"], "sourceUnitIds": span["sourceUnitIds"],
+                      "verses": [{"verse": v["verse"], "sourceUnitIds": v["sourceUnitIds"], "wholeVerse": v["wholeVerse"]}
+                                 for v in span["verses"]],
+                      "carried": (carried or {}).get(span["canonicalRef"])})
+    return {"scriptureJsonSha256": hashlib.sha256(json.dumps(scripture, ensure_ascii=False, sort_keys=True,
+                                                             separators=(",", ":")).encode("utf-8")).hexdigest(),
+            "spans": spans}
+
+
 def build_rows(manifest: dict, *, fixes: dict | None = None, crosscheck: dict | None = None, long_seconds: float = 12.0,
-               reviewer_edits: dict | None = None) -> list[dict]:
+               reviewer_edits: dict | None = None, scripture: dict | None = None) -> list[dict]:
     edited: dict[str, dict] = {}
     for item in (fixes or {}).get("fixes", []):
         edited.setdefault(item["after"], item)
     mine = {item["after"]: item["before"] for item in (reviewer_edits or {}).get("replaced", [])}
     checked = (crosscheck or {}).get("units", {})
+    in_span = {unit_id: span["spanId"] for span in (scripture or {}).get("spans", []) for unit_id in span["sourceUnitIds"]}
     rows = []
     for unit in manifest["sourceUnits"]:
         text, unit_id = unit["english"], unit["sourceUnitId"]
@@ -61,11 +91,15 @@ def build_rows(manifest: dict, *, fixes: dict | None = None, crosscheck: dict | 
             flags.append("number")
         if unit["end"] - unit["start"] > long_seconds:
             flags.append("long")
+        if unit_id in in_span:
+            flags.append("scripture")
         rows.append({"id": unit_id, "start": unit["start"], "end": unit["end"],
                      "seconds": round(unit["end"] - unit["start"], 2), "english": text, "flags": flags,
                      "before": mine[text] if text in mine else (edited[text]["before"] if text in edited else None),
                      "secondPass": second["secondPass"] if second and not second["agrees"] else None,
                      "audio": f"slices/{unit_id}.wav"})
+        if unit_id in in_span:
+            rows[-1]["scripture"] = in_span[unit_id]
     return rows
 
 
@@ -77,6 +111,8 @@ def main(argv=None) -> int:
     parser.add_argument("--fixes-applied", type=Path, help="english-fixes-applied.json")
     parser.add_argument("--crosscheck", type=Path, help="english-crosscheck.json")
     parser.add_argument("--reviewer-edits", type=Path, help="english-edits-applied.json from an earlier review round")
+    parser.add_argument("--scripture", type=Path, help="scripture.json from l1_scripture.py for this sentence table")
+    parser.add_argument("--scripture-carry", type=Path, help="earlier confirmations by canonical reference (a re-cut round)")
     parser.add_argument("--file-name", default="")
     parser.add_argument("--transcription", default="whisper-1 给词级时间，gpt-4o-transcribe 做第二遍文字核对；不是 MFA 对齐")
     parser.add_argument("--long-seconds", type=float, default=12.0)
@@ -84,8 +120,13 @@ def main(argv=None) -> int:
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     load = lambda path: json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else None
+    scripture = load(args.scripture)
+    view = None
+    if scripture is not None:
+        manifest_sha = hashlib.sha256(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        view = scripture_view(scripture, manifest_sha, load(args.scripture_carry))
     rows = build_rows(manifest, fixes=load(args.fixes_applied), crosscheck=load(args.crosscheck), long_seconds=args.long_seconds,
-                      reviewer_edits=load(args.reviewer_edits))
+                      reviewer_edits=load(args.reviewer_edits), scripture=view)
     slices = args.out / "slices"
     slices.mkdir(parents=True, exist_ok=True)
     wanted = {f"{row['id']}.wav" for row in rows}
@@ -99,9 +140,11 @@ def main(argv=None) -> int:
     data = {"summary": {"fileName": args.file_name, "durationSeconds": duration, "window": {"start": 0.0, "end": duration},
                         "transcription": args.transcription},
             "rows": rows}
+    if view is not None:
+        data["scripture"] = view
     (args.out / "rows.json").write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(json.dumps({"rows": len(rows), "flagged": sum(1 for row in rows if row["flags"]),
-                      "counts": {name: sum(1 for row in rows if name in row["flags"]) for name in ("reviewer", "edited", "disagree", "number", "long")},
+                      "counts": {name: sum(1 for row in rows if name in row["flags"]) for name in ("reviewer", "edited", "disagree", "number", "long", "scripture")},
                       "out": str(args.out)}, ensure_ascii=False))
     return 0
 

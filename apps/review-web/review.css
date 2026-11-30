@@ -120,6 +120,8 @@ label.field > span { color: var(--muted); }
 .row .secondary { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .row .before { color: var(--muted); font-size: 13px; text-decoration: line-through; }
 .row-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.scripture-span { border: 1px dashed var(--warning); border-radius: 8px; padding: 8px; display: grid; gap: 4px; background: var(--warning-bg); }
+.scripture-span .scripture-title { font-weight: 600; }
 .play { min-width: 42px; }
 
 /* Checks */

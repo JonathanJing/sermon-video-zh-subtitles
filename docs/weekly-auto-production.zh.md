@@ -77,6 +77,7 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 
 - **可续跑。** 每一步的产物已经在就跳过；中途停了，下一次运行接着做。
 - **失败不自动重试。** 一步失败后，定时运行不会再碰它；人看过之后用 `run --production <名> --retry` 重试这一步。
+- **读经标记在英文表之前（2026-11-29）。** 拆句后 `l1.scripture` 找出直接读经并对到节，英文表页用「读经」标出；确认是读经且一节跨了几句时，先按节重切再请你批准一次。批准后 `l2.scripture` 把确认的整节换成各语言登记的译本（中文和合本；韩语 NKRV-1998、西语 RVR60-1960，生产机 `artifacts/scripture-downloads/` 里要有哈希相符的文件，否则该语言按原话翻译）。设计见 [Layer 1 经文识别与按节对齐](design/l1-scripture-alignment.zh.md)。
 - **WhisperX 默认在英文表之前。** `transcription.timelineBackend` 默认 `whisperx`：付费转写后先用 WhisperX 对 timing-pass 的分段文本做强制对齐，再用 `raw-whisperx.json` 建句表；你在英文表页看到并批准的就是这份时间轴（不需要再单独批准一次）。对齐失败或 `local.json` 没有 `whisperxPython` 时这一步失败并通知，不会静默退回 `whisper-1`。回滚：把 `timelineBackend` 设为 `whisper-1`，或对该 run 用 `--allow-parent-timeline`。
 - **付费先预留。** 转写前在周预算账本（`artifacts/weekly-auto/budget/openai-<年>-W<周>.json`，按花钱当天所在的 ISO 周，不按证道所属的周）按最坏情况预留；超过上限就不发请求。预留用的单价是估算，不是账单。
 - **结果不明就停。** 付费步骤没有明确结果时记为未知，之后所有付费步骤都不再发出，直到用 `reconcile --production <名> --outcome charged|not_charged` 对账。
