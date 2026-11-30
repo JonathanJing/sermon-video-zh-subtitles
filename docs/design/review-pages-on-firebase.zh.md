@@ -1,6 +1,6 @@
 # 生产进度与审核页托管到 Firebase
 
-状态：**代码和测试已完成（2026-11-29），还没有部署，也没有在手机上走过一遍。** 部署步骤见 [infra/firebase/review](../../infra/firebase/review/README.zh.md)。本页只讲设计：为什么这样分、权威在哪、决定怎样回到生产机。审核页本身、决定格式和通知见[人工审核页与通知](review-gates-and-notifications.zh.md)。
+状态：**云端已部署（2026-11-29，https://ai-for-god-sermon-review.web.app），Google 登录还没接通，手机上也没走过一遍。** 部署步骤见 [infra/firebase/review](../../infra/firebase/review/README.zh.md)。本页只讲设计：为什么这样分、权威在哪、决定怎样回到生产机。审核页本身、决定格式和通知见[人工审核页与通知](review-gates-and-notifications.zh.md)。
 
 ## 要解决的问题
 
@@ -58,6 +58,21 @@ weekly_auto.py 核对哈希 → 收据 → 下一步
 - 不在云端运行任何生产步骤；生产机关机时，页面能看进度、能提交决定，但什么都不会往下走。
 - 不改审核页的判断规则、决定格式和通知规则；通知链接在装好同步器后改指向托管站点（`local.json` 的 `cloudReviewBaseUrl`），没装时仍是 tailnet 地址。
 
-## 还没有验证的
+## 部署状态（2026-11-29）
 
-部署、Google 登录、手机上播放签名地址的音频与拖动、从托管页提交一次决定并在生产机上生效：这些都要在部署后实测，结果写进运行报告。`tracker-remote-review-bridge.zh.md` 里的 Callable + 指令队列设计没有采用：现在的审核任务存储已经有幂等和版本核对，直接复用比另立指令合同少一层。
+已经建好并实测的：
+
+- 项目 `ai-for-god-caption-dev` 里新建：命名数据库 `sermon-review`（us-west1；三个集合组的 `expiresAt` 都开了 TTL，部署时三条里两条 ACTIVE、一条还在 CREATING）、私有桶 `ai-for-god-sermon-review-private`（不公开，60 天删除）、运行身份 `sermon-review-runtime`（只对这个数据库 `datastore.user`、只读这个桶、给自己签发媒体地址）、Hosting 站点 `ai-for-god-sermon-review`。
+- 函数 `sermonReview`（us-west1、Node 22、自定义运行身份、两个 Secret）部署成功。未登录访问 `/api/gates` 返回 401 `login_required`；`/auth/login` 返回带 state、nonce 和签名 `__session` 的 302 到 Google。
+- 托管页与集成分支的 `apps/review-web/` 逐字节一致（`index.html`、`english.html`、`gate.mjs` 比对相同）；严格 CSP、`noindex`、`no-cache` 响应头生效。
+- 同步器推过一次：`20261128-sermon`、`rehearsal-20261125-full`、`rehearsal-20261125-paid` 三期总览、15 个审核任务、约 1.37 GB 媒体对象，Firestore 里 `reviewProductions` 和 `reviewGates` 都有数据。
+
+还没有验证的：
+
+- **Google 登录**。项目里还没有 OAuth Web 客户端，现在用的是占位 client ID 和 secret：登录会 302 到 Google 然后停在报错页。建好客户端、换掉 `services/review/server-config.json` 的 `oauthClientId`、重设 `REVIEW_OAUTH_CLIENT_SECRET` 并重新部署函数后，才谈得上登录、白名单和会话。
+- 常驻同步器（LaunchAgent）还没装。装了之后通知链接会改成托管站点，所以在登录可用以前不装。
+- 手机上播放签名地址的音频并拖动；从托管页提交一次决定、在生产机上核对哈希并生效。
+
+## 不采用的方案
+
+`tracker-remote-review-bridge.zh.md` 里的 Callable + 指令队列设计没有采用：现在的审核任务存储已经有幂等和版本核对，直接复用比另立指令合同少一层。
