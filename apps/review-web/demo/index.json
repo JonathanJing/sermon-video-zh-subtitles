@@ -9,8 +9,11 @@
  "worker": {
   "lastSeenAt": "2026-11-29T04:52:00+00:00",
   "state": "在线",
+  "stateEn": "Online",
   "stage": "韩语配音",
-  "detail": "212 / 435 句，预计 8 分钟后可审"
+  "stageEn": "Korean dubbing",
+  "detail": "212 / 435 句，预计 8 分钟后可审",
+  "detailEn": "212 / 435 sentences; ready for review in about 8 minutes"
  },
  "gates": [
   {
@@ -18,8 +21,10 @@
    "kind": "decisions",
    "locale": null,
    "title": "开工确认",
+   "titleEn": "Kickoff decisions",
    "state": "applied",
    "summary": "整期 · 三语 · 同步 · 正式页 · 全部按默认",
+   "summaryEn": "Full sermon · three languages · synced · public page · all defaults",
    "openedAt": null,
    "decidedAt": "2026-11-29T03:52:00+00:00"
   },
@@ -28,8 +33,10 @@
    "kind": "english",
    "locale": null,
    "title": "英文表批准",
+   "titleEn": "English transcript approval",
    "state": "applied",
-   "summary": "457 句 · 你改了 3 句",
+   "summary": "457 句 · 改了 3 句",
+   "summaryEn": "457 sentences · 3 edited",
    "openedAt": null,
    "decidedAt": "2026-11-29T04:08:00+00:00"
   },
@@ -38,8 +45,10 @@
    "kind": "speakers",
    "locale": null,
    "title": "讲员确认",
+   "titleEn": "Speaker check",
    "state": "skipped",
    "summary": "单讲员，不需要",
+   "summaryEn": "One speaker; not needed",
    "openedAt": null,
    "decidedAt": null
   },
@@ -48,8 +57,10 @@
    "kind": "track",
    "locale": "zh-Hans",
    "title": "整轨听审",
+   "titleEn": "Audio track review",
    "state": "open",
    "summary": "32 分 22 秒 · 41 句有标记 · 最大落后 3.4 秒",
+   "summaryEn": "32 min 22 s · 41 flagged · largest lag 3.4 s",
    "openedAt": "2026-11-29T04:45:00+00:00",
    "decidedAt": null
   },
@@ -58,8 +69,10 @@
    "kind": "track",
    "locale": "ko",
    "title": "整轨听审",
+   "titleEn": "Audio track review",
    "state": "pending",
    "summary": "配音中",
+   "summaryEn": "Dubbing",
    "openedAt": null,
    "decidedAt": null
   },
@@ -68,8 +81,10 @@
    "kind": "track",
    "locale": "es",
    "title": "整轨听审",
+   "titleEn": "Audio track review",
    "state": "pending",
    "summary": "排在韩语之后",
+   "summaryEn": "After Korean",
    "openedAt": null,
    "decidedAt": null
   },
@@ -78,8 +93,10 @@
    "kind": "publish",
    "locale": null,
    "title": "发布授权",
+   "titleEn": "Publish authorization",
    "state": "pending",
    "summary": "等三条音轨都有结论",
+   "summaryEn": "Waiting until all three tracks have a decision",
    "openedAt": null,
    "decidedAt": null
   },
@@ -88,8 +105,10 @@
    "kind": "confirm",
    "locale": null,
    "title": "发布后确认",
+   "titleEn": "After-publish check",
    "state": "pending",
    "summary": "发布之后",
+   "summaryEn": "After publishing",
    "openedAt": null,
    "decidedAt": null
   },
@@ -98,8 +117,10 @@
    "kind": "poster",
    "locale": null,
    "title": "海报",
+   "titleEn": "Poster",
    "state": "pending",
    "summary": "页面上线之后",
+   "summaryEn": "After the page is live",
    "openedAt": null,
    "decidedAt": null
   }

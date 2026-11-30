@@ -15,6 +15,10 @@ it writes any receipt. Nothing here is a receipt, and nothing here sets humanApp
 
 The shapes the pages see are schemas/sermon-review-gate-v1, -decision-v1 and -index-v1.
 Standard library only.
+
+Text for the reviewer is written in Chinese and carries its English: T("下载", "Downloading").
+A T is an ordinary str everywhere else (logs, notices, comparisons). When the store writes
+what a page reads, each T leaves `<key>En` beside its key, and the page shows that in English.
 """
 from __future__ import annotations
 
@@ -32,6 +36,41 @@ KINDS = ("decisions", "english", "speakers", "track", "publish", "confirm", "pos
 ORDER = ("l0.decisions", "l1.english-review", "l1.speakers", "l3.review.", "l4.publish.authorization", "l4.device-confirm", "l4.poster")
 VERDICTS = ("approved", "changes_requested")
 MAX_NOTE = 4000
+
+
+LOCALE_NAMES_EN = {"zh-Hans": "Chinese", "ko": "Korean", "es": "Spanish", "en": "English"}
+
+
+class T(str):
+    """Chinese text for a reviewer, with its English. Joining or formatting it gives a plain str,
+    so a composed sentence is written as a new T with both halves."""
+
+    def __new__(cls, zh: str, en: str):
+        text = super().__new__(cls, zh)
+        text.en = en
+        return text
+
+
+def en(value):
+    """The English of a text if it has one; a plain str (a name, a number, machine notes) reads the same in both."""
+    return value.en if isinstance(value, T) else value
+
+
+def with_english(value):
+    """A copy of what a page will read, where every T leaves `<key>En` beside its key.
+    A list of texts leaves a `<key>En` list of the same length."""
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            out[key] = with_english(item)
+            if isinstance(item, T):
+                out[f"{key}En"] = item.en
+            elif isinstance(item, (list, tuple)) and any(isinstance(x, T) for x in item) and all(isinstance(x, str) for x in item):
+                out[f"{key}En"] = [en(x) for x in item]
+        return out
+    if isinstance(value, (list, tuple)):
+        return [with_english(item) for item in value]
+    return value
 
 
 class GateError(Exception):
@@ -159,12 +198,12 @@ class Store:
         if previous and previous["bindings"] == bindings and previous["state"] not in ("stale", "changes_requested"):
             return previous
         record = self.production(production)
-        gate = {"schemaVersion": "sermon-review-gate-record-v1", "gateId": gate_id, "kind": kind, "production": production,
+        gate = with_english({"schemaVersion": "sermon-review-gate-record-v1", "gateId": gate_id, "kind": kind, "production": production,
                 "locale": locale, "title": title, "state": state, "revision": (previous["revision"] + 1) if previous else 1,
                 "openedAt": now_iso() if state == "open" else None, "bindings": bindings, "summary": summary,
                 "episode": record.get("episode") or {},
-                "assetsRoot": str(Path(assets_root).resolve()) if assets_root else None}
-        write_json(folder / "data.json", data)
+                "assetsRoot": str(Path(assets_root).resolve()) if assets_root else None})
+        write_json(folder / "data.json", with_english(data))
         write_json(path, gate)
         return gate
 
@@ -217,8 +256,8 @@ class Store:
         if outcome not in ("applied", "rejected_stale", "failed"):
             raise ValueError(outcome)
         record = next(r for r in self._decisions(production, gate_id) if r["decisionId"] == decision_id)
-        result = {"decisionId": decision_id, "outcome": outcome, "at": now_iso(), "message": message,
-                  "receiptSha256": receipt_sha256, "nextStage": next_stage}
+        result = with_english({"decisionId": decision_id, "outcome": outcome, "at": now_iso(), "message": message,
+                               "receiptSha256": receipt_sha256, "nextStage": next_stage})
         write_json(self.gate_dir(production, gate_id) / "outcomes" / f"{decision_id}.json", result)
         verdict = record["decision"]["verdict"]
         if record["decision"]["revision"] != self.gate(production, gate_id)["revision"]:
@@ -239,13 +278,15 @@ class Store:
         return {"decisionId": record["decisionId"], "verdict": record["decision"]["verdict"], "submittedAt": record["receivedAt"],
                 "reviewer": record["reviewer"].get("name") or record["reviewer"].get("login"),
                 "outcome": outcome.get("outcome", "queued"), "message": outcome.get("message"),
-                "receiptSha256": outcome.get("receiptSha256"), "nextStage": outcome.get("nextStage")}
+                "receiptSha256": outcome.get("receiptSha256"), "nextStage": outcome.get("nextStage"),
+                **{key: outcome[key] for key in ("messageEn", "nextStageEn") if outcome.get(key)}}
 
     # ---- what the pages load
     def descriptor(self, production: str, gate_id: str, viewer: dict) -> dict:
         gate = self.gate(production, gate_id)
         return {"schemaVersion": "sermon-review-gate-v1", "gateId": gate["gateId"], "kind": gate["kind"],
-                "production": production, "locale": gate["locale"], "title": gate["title"], "state": gate["state"],
+                "production": production, "locale": gate["locale"], "title": gate["title"],
+                **({"titleEn": gate["titleEn"]} if gate.get("titleEn") else {}), "state": gate["state"],
                 "revision": gate["revision"], "openedAt": gate.get("openedAt"), "bindings": gate["bindings"],
                 "labels": {"machineGenerated": True, "humanApproval": False,
                            "rehearsal": bool(self.production(production).get("rehearsal"))},
@@ -260,7 +301,8 @@ class Store:
         for gate in self.gates(production):
             gates.append({"gateId": gate["gateId"], "kind": gate["kind"], "locale": gate["locale"], "title": gate["title"],
                           "state": gate["state"], "summary": gate.get("summary"), "openedAt": gate.get("openedAt"),
-                          "decidedAt": gate.get("decidedAt")})
+                          "decidedAt": gate.get("decidedAt"),
+                          **{key: gate[key] for key in ("titleEn", "summaryEn") if gate.get(key)}})
         return {"schemaVersion": "sermon-review-index-v1", "production": production, "rehearsal": bool(record.get("rehearsal")),
                 "episode": record.get("episode") or {},
                 "worker": record.get("worker") or {}, "gates": gates}

@@ -5,6 +5,7 @@
  "production": "demo-20261129-sample",
  "locale": null,
  "title": "海报",
+ "titleEn": "Poster",
  "state": "open",
  "revision": 1,
  "openedAt": "2026-11-29T06:30:00+00:00",
@@ -75,11 +76,13 @@
    {
     "id": "a1",
     "label": "第 1 张",
+    "labelEn": "No. 1",
     "artSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
     "qrOk": true,
     "lint": {
      "ok": true,
-     "text": "构图检查通过"
+     "text": "构图检查通过",
+     "textEn": "Composition check passed"
     },
     "locales": [
      {
@@ -105,11 +108,13 @@
    {
     "id": "a2",
     "label": "第 2 张",
+    "labelEn": "No. 2",
     "artSha256": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b",
     "qrOk": true,
     "lint": {
      "ok": false,
-     "text": "主体偏低，标题区可能被挡"
+     "text": "主体偏低，标题区可能被挡",
+     "textEn": "The subject sits low and may be covered by the title area"
     },
     "locales": [
      {
@@ -135,12 +140,20 @@
   ],
   "upload": {
    "note": "批准后，选中那一张的三语海报会上传到站点，并写进 App 读取的公告清单。不会发到聊天或邮件。",
+   "noteEn": "After approval, the chosen poster in three languages is uploaded to the site and written into the announcement list the app reads. Nothing is sent to chat or email.",
    "files": [
     "/posters/demo-sample-20261129/zh-Hans-<哈希>.png",
     "/posters/demo-sample-20261129/ko-<哈希>.png",
     "/posters/demo-sample-20261129/es-<哈希>.png",
     "/weekly-announcements-v1.json",
     "/announcement-binding-receipts/demo-sample-20261129-<语言>.json"
+   ],
+   "filesEn": [
+    "/posters/demo-sample-20261129/zh-Hans-<hash>.png",
+    "/posters/demo-sample-20261129/ko-<hash>.png",
+    "/posters/demo-sample-20261129/es-<hash>.png",
+    "/weekly-announcements-v1.json",
+    "/announcement-binding-receipts/demo-sample-20261129-<language>.json"
    ]
   }
  },

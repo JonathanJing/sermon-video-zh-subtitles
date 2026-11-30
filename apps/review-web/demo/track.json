@@ -5,6 +5,7 @@
  "production": "demo-20261129-sample",
  "locale": "zh-Hans",
  "title": "整轨听审",
+ "titleEn": "Audio track review",
  "state": "open",
  "revision": 1,
  "openedAt": "2026-11-29T03:40:00+00:00",
@@ -37,7 +38,8 @@
    "trackWavSha256": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
    "reviewMp3Sha256": "0707070707070707070707070707070707070707070707070707070707070707",
    "video": "dub-preview-640.mp4",
-   "voice": "示例讲员甲的授权声音，本机逐句合成"
+   "voice": "示例讲员甲的授权声音，本机逐句合成",
+   "voiceEn": "示例讲员甲's authorized voice, synthesized sentence by sentence on the production machine"
   },
   "sync": {
    "mode": "synced",

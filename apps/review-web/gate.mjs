@@ -2,21 +2,28 @@
 // submit one decision. A page never writes a receipt; it posts a decision that names the
 // gate revision and the hashes it showed, and the Mac validates those before anything continues.
 
+import { t, dateLocale, sent } from "./i18n.mjs";
+export { lang, t, list, quoted, count, sent } from "./i18n.mjs";
+
 export const params = new URLSearchParams(location.search);
 export const demo = params.has("demo");
 export const $ = id => document.getElementById(id);
 
-export const LOCALE_NAMES = { "zh-Hans": "中文", ko: "韩语", es: "西班牙语", en: "英文" };
+export const LOCALE_NAMES = { "zh-Hans": t("中文", "Chinese"), ko: t("韩语", "Korean"), es: t("西班牙语", "Spanish"), en: t("英文", "English") };
 
+// Wording rule for every page (README.zh.md): several reviewers read these pages, so "你 / you" is only
+// used for what the person on this page is doing right now. Anything decided earlier, possibly by someone
+// else, is described without it. Machine output and human conclusions are always named apart.
 export const STATE_TEXT = {
-  pending: ["还没到这一步", "机器还在准备，暂时不用看。"],
-  open: ["等你审核", "下面是机器产物，还没有人工结论。"],
-  submitted: ["决定已提交", "决定已保存，等生产机核对哈希并生成收据。"],
-  applied: ["已应用", "本机已核对哈希并生成收据。"],
-  changes_requested: ["已退回修改", "你要求修改。改完会出新版本，再请你审。"],
-  stale: ["这一版已过期", "页面展示的文件已经变了，这一版不能再提交。请回总览打开新版本。"],
-  skipped: ["本期不需要", "本期不走这一步。"],
+  pending: [t("还没到这一步", "Not ready yet"), t("内容还在准备中，暂时不需要处理。", "Still being prepared. Nothing to do for now.")],
+  open: [t("等待审核", "Ready for review"), t("下面的内容由机器生成，还没有人审核过。", "Everything below is machine-generated and has not been reviewed by a person yet.")],
+  submitted: [t("决定已提交", "Decision submitted"), t("决定已保存。制作系统确认文件没有变化之后，它才会生效并生成审核记录。", "The decision is saved. It takes effect, and a review record is written, once the production system confirms the files have not changed.")],
+  applied: [t("已生效", "Applied"), t("制作系统已确认文件没有变化，并生成了审核记录。", "The production system confirmed the files had not changed and wrote the review record.")],
+  changes_requested: [t("已退回修改", "Changes requested"), t("审核者要求修改。改好之后会出新版本，届时再请审核。", "A reviewer asked for changes. A new version will come back for review once they are made.")],
+  stale: [t("这一版已过期", "This version is out of date"), t("这一页展示的文件已经更新，这一版不能再提交。请回到总览打开新版本。", "The files shown here have changed, so this version can no longer be submitted. Please go back to the overview and open the new version.")],
+  skipped: [t("本期不需要", "Not needed this week"), t("这一期不需要这一步。", "This step is not needed this week.")],
 };
+
 
 // Element builder. Attributes only: no style, no inline handlers (CSP style-src/script-src 'self').
 export function h(tag, attrs = {}, ...children) {
@@ -45,7 +52,7 @@ export function fmtClock(seconds) {
 
 export function fmtDuration(seconds) {
   const s = Math.round(seconds || 0);
-  return s >= 60 ? `${Math.floor(s / 60)} 分 ${s % 60} 秒` : `${s} 秒`;
+  return s >= 60 ? t(`${Math.floor(s / 60)} 分 ${s % 60} 秒`, `${Math.floor(s / 60)} min ${s % 60} s`) : t(`${s} 秒`, `${s} s`);
 }
 
 export const short = sha => (sha ? String(sha).slice(0, 12) : "—");
@@ -53,7 +60,7 @@ export const short = sha => (sha ? String(sha).slice(0, 12) : "—");
 export function fmtWhen(iso) {
   if (!iso) return "—";
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? String(iso) : date.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(date.getTime()) ? String(iso) : date.toLocaleString(dateLocale, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 // Links between pages keep the production and the demo switch.
@@ -74,10 +81,28 @@ export function signIn() {
   location.assign(`auth/login?next=${encodeURIComponent(location.pathname + location.search)}`);
 }
 
+// What the service says when it refuses, by its error code. Its own message is Chinese and written for
+// the operator, so a reviewer gets these instead; an unknown code falls back to the message as sent.
+const REFUSALS = {
+  login_required: () => t("请先用 Google 账号登录。", "Please sign in with your Google account first."),
+  not_a_reviewer: () => t("这个 Google 账号不在审核者名单里。如果需要参与审核，请联系制作负责人。", "This Google account is not on the reviewer list. If you should be reviewing, please contact the production lead."),
+  stale: () => t("这一页展示的版本已经更新，请刷新页面后再审核新版本。", "The version shown here has been replaced. Please refresh the page and review the new one."),
+  not_open: () => t("这一步现在不能提交：可能已经有另一位审核者提交了决定，或者这一步已经结束。请回到总览查看。", "This step can't take a decision right now: another reviewer may already have submitted one, or the step has closed. Please check the overview."),
+  unavailable: () => t("审核服务暂时不可用，请稍后再试。", "The review service is temporarily unavailable. Please try again in a moment."),
+  no_production: () => t("现在还没有进行中的制作。", "No production is under way yet."),
+  unknown_production: () => t("没有找到这一期制作，请确认链接是否完整。", "This production was not found. Please check that the link is complete."),
+  unknown_gate: () => t("没有找到这一步审核，请从总览重新进入。", "This review step was not found. Please open it again from the overview."),
+};
+const refusal = (reply, fallback) => (REFUSALS[reply && reply.code] ? REFUSALS[reply.code]() : (reply && reply.message) || fallback);
+
 async function getJson(url) {
   const response = await fetch(url, { cache: "no-store" });
-  if (response.status === 401 && !demo) { signIn(); throw new Error("请先用 Google 账号登录，正在跳转……"); }
-  if (!response.ok) throw new Error(`读取失败（HTTP ${response.status}）：${url}`);
+  if (response.status === 401 && !demo) { signIn(); throw new Error(t("请先用 Google 账号登录，正在为你跳转……", "Please sign in with Google. Redirecting…")); }
+  if (!response.ok) {
+    const reply = await response.json().catch(() => null);
+    throw new Error(refusal(reply, t(`暂时读取不到内容，请稍后刷新重试；如果一直不行，请告诉制作负责人。（HTTP ${response.status} · ${url}）`,
+      `The content could not be loaded. Please refresh in a moment; if it keeps happening, let the production lead know. (HTTP ${response.status} · ${url})`)));
+  }
   return response.json();
 }
 
@@ -85,7 +110,7 @@ export function showFatal(error) {
   const strip = $("label-strip");
   if (strip) {
     strip.dataset.state = "error";
-    strip.replaceChildren(h("strong", { text: "打不开这一页" }), String(error.message || error));
+    strip.replaceChildren(h("strong", { text: t("这一页暂时打不开", "This page can't be opened right now") }), String(error.message || error));
   }
   const actions = $("actions");
   if (actions) actions.hidden = true;
@@ -100,8 +125,10 @@ export async function loadGate(kind) {
   const url = demo ? `demo/${kind}.json`
     : `api/gate?production=${encodeURIComponent(params.get("production") || "")}&gate=${encodeURIComponent(params.get("gate") || "")}`;
   const gate = await getJson(url);
-  if (gate.schemaVersion !== "sermon-review-gate-v1") throw new Error(`不认识的任务版本：${gate.schemaVersion}`);
-  if (gate.kind !== kind) throw new Error(`这个任务是「${gate.kind}」，不该在这一页打开`);
+  if (gate.schemaVersion !== "sermon-review-gate-v1") throw new Error(t(`这一页还不支持这个版本的审核任务（${gate.schemaVersion}）。请刷新页面，或联系制作负责人。`,
+    `This page does not support this version of the review step (${gate.schemaVersion}). Please refresh, or contact the production lead.`));
+  if (gate.kind !== kind) throw new Error(t(`这个链接对应的是另一种审核步骤（${gate.kind}），请从总览重新进入。`,
+    `This link belongs to a different kind of step (${gate.kind}). Please open it from the overview.`));
   renderShell(gate);
   return gate;
 }
@@ -112,9 +139,10 @@ export function renderState(gate) {
   const [title, detail] = STATE_TEXT[gate.state] || [gate.state, ""];
   const rehearsal = Boolean(gate.labels && gate.labels.rehearsal);
   strip.dataset.state = gate.state;
-  const shown = rehearsal && gate.state === "applied" ? "本机已核对哈希并生成演练文件。" : detail;
-  strip.replaceChildren(h("strong", { text: `${demo ? "演示 · " : ""}${rehearsal ? "演练 · " : ""}${title}` }),
-    rehearsal ? `${shown} 这是演练：提交的决定不产生任何人工批准。` : shown);
+  const shown = rehearsal && gate.state === "applied"
+    ? t("制作系统已确认文件没有变化，并生成了演练文件。", "The production system confirmed the files had not changed and wrote the rehearsal files.") : detail;
+  strip.replaceChildren(h("strong", { text: `${demo ? t("演示 · ", "Demo · ") : ""}${rehearsal ? t("演练 · ", "Rehearsal · ") : ""}${title}` }),
+    rehearsal ? `${shown} ${t("这是演练：提交的决定不算任何人工批准。", "This is a rehearsal: a decision submitted here does not count as human approval.")}` : shown);
 }
 
 function renderShell(gate) {
@@ -127,11 +155,12 @@ function renderShell(gate) {
   const bindings = $("bindings");
   if (bindings) {
     const viewer = gate.viewer || {};
-    const source = { tailscale: "Tailscale 身份", google: "Google 账号" }[viewer.source] || viewer.source || "本机";
-    const who = viewer.login ? `${viewer.name || viewer.login}（${source}）` : "未识别";
+    const source = { tailscale: t("Tailscale 身份", "Tailscale identity"), google: t("Google 账号", "Google account") }[viewer.source]
+      || viewer.source || t("本机", "this computer");
+    const who = viewer.login ? t(`${viewer.name || viewer.login}（${source}）`, `${viewer.name || viewer.login} (${source})`) : t("未识别", "Not identified");
     bindings.replaceChildren(
-      h("dt", { text: "审核者" }), h("dd", { text: who }),
-      h("dt", { text: "任务" }), h("dd", { class: "mono", text: `${gate.gateId} · 第 ${gate.revision} 版` }),
+      h("dt", { text: t("当前审核者", "Reviewing as") }), h("dd", { text: who }),
+      h("dt", { text: t("审核步骤", "Step") }), h("dd", { class: "mono", text: t(`${gate.gateId} · 第 ${gate.revision} 版`, `${gate.gateId} · version ${gate.revision}`) }),
       ...Object.entries(gate.bindings || {}).flatMap(([name, value]) => [
         h("dt", { class: "mono", text: name }), h("dd", { class: "mono", title: String(value), text: short(value) })]));
   }
@@ -147,18 +176,23 @@ export function renderResult(gate, last, sent) {
   const outcome = last.outcome || "queued";
   const failed = outcome === "rejected_stale" || outcome === "failed";
   const applied = outcome === "applied";
-  const verdictText = last.verdict === "approved" ? "同意" : "要求修改";
+  const verdictText = last.verdict === "approved" ? t("同意", "approved") : t("要求修改", "changes requested");
+  const who = last.reviewer || t("提交人未识别", "submitter not identified");
+  const record = gate.labels && gate.labels.rehearsal
+    ? t("演练文件（不是审核记录，不算人工批准）", "the rehearsal files (not a review record, and not human approval)") : t("审核记录", "the review record");
   const steps = [
-    ["true", `决定已提交：${verdictText} · ${last.reviewer || "审核者未识别"} · ${fmtWhen(last.submittedAt)}`],
+    ["true", t(`决定已提交：${verdictText} · ${who} · ${fmtWhen(last.submittedAt)}`, `Decision submitted: ${verdictText} · ${who} · ${fmtWhen(last.submittedAt)}`)],
     [failed ? "failed" : String(applied), failed
-      ? (outcome === "rejected_stale" ? "本机拒绝：文件已变化，这一版作废，没有产生批准" : `本机处理失败：${last.message || "见本机日志"}`)
-      : (applied ? `本机已核对哈希并生成${gate.labels && gate.labels.rehearsal ? "演练文件（不是收据，没有人工批准）" : "收据"}${last.receiptSha256 ? ` ${short(last.receiptSha256)}` : ""}`
-        : "等待本机核对哈希并生成收据")],
-    [String(Boolean(last.nextStage)), last.nextStage ? `下一步：${last.nextStage}` : "下一步尚未开始"],
+      ? (outcome === "rejected_stale" ? t("没有生效：文件已经更新，这一版作废，没有产生任何批准", "Not applied: the files changed, so this version is void and nothing was approved")
+        : t(`处理失败：${last.message || "请联系制作负责人查看日志"}`, `Processing failed: ${sent(last, "message") || "please ask the production lead to check the logs"}`))
+      : (applied ? t(`已生效：制作系统确认文件没有变化，并生成了${record}`, `Applied: the production system confirmed the files had not changed and wrote ${record}`)
+          + (last.receiptSha256 ? ` ${short(last.receiptSha256)}` : "")
+        : t("等待制作系统确认文件没有变化", "Waiting for the production system to confirm the files have not changed"))],
+    [String(Boolean(last.nextStage)), last.nextStage ? t(`下一步：${last.nextStage}`, `Next: ${sent(last, "nextStage")}`) : t("下一步还没有开始", "The next step has not started yet")],
   ];
   const list = h("ol", { class: "steps" }, steps.map(([done, text]) => h("li", { dataset: { done }, text })));
-  const children = [h("h2", { text: demo ? "演示：这是将要提交的决定（没有发送）" : "提交结果" })];
-  if (!demo) children.push(list, h("p", { class: "small muted", text: `决定编号 ${last.decisionId || "—"}` }));
+  const children = [h("h2", { text: demo ? t("演示：这是将要提交的决定（没有真的发送）", "Demo: this is the decision that would be sent (nothing was sent)") : t("提交结果", "What happened to the decision") })];
+  if (!demo) children.push(list, h("p", { class: "small muted", text: t(`决定编号 ${last.decisionId || "—"}`, `Decision ID ${last.decisionId || "—"}`) }));
   if (sent) children.push(h("pre", { class: "json", text: JSON.stringify(sent, null, 2) }));
   box.replaceChildren(...children);
 }
@@ -192,8 +226,8 @@ export async function submitDecision(gate, body, idempotencyKey) {
   const response = await fetch("api/decisions", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(decision) });
   const reply = await response.json().catch(() => ({}));
-  if (response.status === 401) { signIn(); throw new Error("登录已过期，正在跳转到 Google 登录；草稿已保存在这台设备上"); }
-  if (!response.ok) throw new Error(reply.message || `提交失败（HTTP ${response.status}）`);
+  if (response.status === 401) { signIn(); throw new Error(t("登录已过期，正在跳转到 Google 登录。草稿已保存在这台设备上，不会丢。", "Your sign-in has expired. Redirecting to Google sign-in — your draft is saved on this device.")); }
+  if (!response.ok) throw new Error(refusal(reply, t(`没有提交成功，请稍后再试。（HTTP ${response.status}）`, `The decision was not submitted. Please try again in a moment. (HTTP ${response.status})`)));
   return { ...reply, decision };
 }
 
@@ -218,17 +252,17 @@ export function setupDecision(gate, { collect, onChange }) {
   function refresh() {
     const unticked = boxes.filter(box => !box.checked && visible(box)).length;
     const result = editable ? collect("approved") : null;
-    const blocked = editable ? result.blocked : "这一版已不能提交";
+    const blocked = editable ? result.blocked : t("这一版现在不能提交", "This version can no longer be submitted");
     approve.disabled = !editable || Boolean(blocked) || unticked > 0;
     reject.disabled = !editable;
     hint.dataset.blocked = String(Boolean(editable && (blocked || unticked)));
-    hint.textContent = blocked || (unticked ? `还有 ${unticked} 项确认没有勾` : (result && result.ready) || "");
+    hint.textContent = blocked || (unticked ? t(`还有 ${unticked} 项确认没有勾选`, `${unticked} confirmation(s) not ticked yet`) : (result && result.ready) || "");
     if (onChange) onChange();
   }
   function open(verdict) {
     const result = collect(verdict);
     if (verdict === "changes_requested" && !note.value.trim() && !result.hasIssues) {
-      hint.textContent = "要求修改时，请在备注里写清要改什么，或在条目上标出问题";
+      hint.textContent = t("请先在备注里写明原因或需要改的地方（也可以在具体条目上标出问题），然后再提交", "Before submitting, please give the reason or what needs changing in the note (or mark the problem on the item itself)");
       note.focus();
       return;
     }
@@ -357,6 +391,6 @@ export function createClipPlayer(gate, audio, { onPlayed } = {}) {
   return { stop() { audio.pause(); reset(); } };
 }
 
-export function playButton(path, label = "▶", title = "播放") {
+export function playButton(path, label = "▶", title = t("播放", "Play")) {
   return h("button", { type: "button", class: "play small", "data-audio": path, "aria-pressed": "false", title, text: label });
 }

@@ -184,7 +184,7 @@ def test_media_supports_range_and_stays_inside_the_gate_directory(service):
 def test_static_pages_come_with_the_strict_csp_and_nothing_else_is_served(service):
     request, _ = service
     page, body = request("GET", "/")
-    assert page.status == 200 and b"<title>" in body and page.getheader("Content-Type").startswith("text/html")
+    assert page.status == 200 and b"<title" in body and page.getheader("Content-Type").startswith("text/html")
     csp = page.getheader("Content-Security-Policy")
     assert "default-src 'none'" in csp and "script-src 'self'" in csp and "'unsafe-inline'" not in csp
     assert page.getheader("X-Content-Type-Options") == "nosniff"

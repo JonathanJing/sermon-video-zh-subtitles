@@ -5,6 +5,7 @@
  "production": "demo-20261129-sample",
  "locale": null,
  "title": "讲员确认",
+ "titleEn": "Speaker check",
  "state": "open",
  "revision": 1,
  "openedAt": "2026-11-29T03:40:00+00:00",

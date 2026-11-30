@@ -5,6 +5,7 @@
  "production": "demo-20261129-sample",
  "locale": null,
  "title": "发布后确认",
+ "titleEn": "After-publish check",
  "state": "open",
  "revision": 1,
  "openedAt": "2026-11-29T03:40:00+00:00",
@@ -32,7 +33,9 @@
   "published": {
    "deployedAt": "2026-11-29T06:10:00+00:00",
    "gate": "机器核对：通过（目录、release、资产、英文对照、对齐、手册）",
-   "smoke": "机器核对：三种语言通过"
+   "gateEn": "Machine check: passed (catalog, release, assets, English reference, alignment, guide)",
+   "smoke": "机器核对：三种语言通过",
+   "smokeEn": "Machine check: passed in three languages"
   },
   "locales": [
    {
@@ -55,26 +58,33 @@
    {
     "key": "plays",
     "label": "音频能播放",
+    "labelEn": "Audio plays",
     "required": true
    },
    {
     "key": "captions",
     "label": "字幕跟着音频走",
+    "labelEn": "Captions follow the audio",
     "required": true
    },
    {
     "key": "english",
     "label": "英文对照显示",
+    "labelEn": "The English reference shows",
     "required": false
    },
    {
     "key": "app",
     "label": "App 里能看到本页",
+    "labelEn": "The page appears in the app",
     "required": false
    }
   ],
   "notDelivered": [
    "7. 统计目录：本周不交付，发布后手工补（补之前本页的收听统计不可用）"
+  ],
+  "notDeliveredEn": [
+   "7. Statistics catalog: not delivered this week; added by hand after publishing (until then this page has no listening statistics)"
   ]
  },
  "lastDecision": null

@@ -128,17 +128,28 @@ import json
 import shutil
 from pathlib import Path
 
+from review_gates import LOCALE_NAMES_EN, T, en  # text a reviewer reads: Chinese that carries its English
+
 ROOT = Path(__file__).resolve().parents[2]
 EXP = ROOT / "experiments" / "sentence-first-agent"
 PUBLISH_STAGES = ("l4.config", "l4.preflight", "l4.assets", "l4.fingerprint", "l4.stage1", "gate.publish", "wait.publish",
                   "l4.deploy1", "l4.verify", "l4.stage2", "l4.deploy2", "l4.readback", "l4.gate", "gate.confirm", "wait.confirm")
 ENVIRONMENT = {"production_page": "production", "dev_review": "dev"}
 # What the kickoff page lists (weekly_auto.DELIVERABLES, by number) and where each one stands in this driver.
-NOT_AUTOMATED = {6: "研读手册条目还没有接到自动流程，发布后按 runbook 10.7 手工补",
-                 7: "统计目录还没有接到自动流程，发布后按 runbook 10.7 手工补（补之前本页的赞踩和收听统计不可用）"}
-EVIDENCE = {1: "资产目录 + 逐文件 HTTP 核对 SHA", 2: "资产目录里的 release 模板，第二次部署时定稿", 3: "第二份快照 + 回读线上目录",
-            4: "随第二次部署上线 + 回读", 5: "/alignment/<pageId>.json + 门禁 --require-alignment",
-            6: "candidate 快照 + 门禁 --require-guide", 7: "函数更新时间 + 三语 /api/session 200"}
+NOT_AUTOMATED = {6: T("研读手册条目还没有接到自动流程，发布后按 runbook 10.7 手工补",
+                      "The study guide entry is not in the automatic flow yet; it is added by hand after publishing (runbook 10.7)"),
+                 7: T("统计目录还没有接到自动流程，发布后按 runbook 10.7 手工补（补之前本页的赞踩和收听统计不可用）",
+                      "The statistics catalog is not in the automatic flow yet; it is added by hand after publishing (runbook 10.7). "
+                      "Until then this page has no ratings or listening statistics")}
+EVIDENCE = {1: T("资产目录 + 逐文件 HTTP 核对 SHA", "assets folder + per-file checksum check over HTTP"),
+            2: T("资产目录里的 release 模板，第二次部署时定稿", "release templates in the assets folder, finalized at the second deployment"),
+            3: T("第二份快照 + 回读线上目录", "second snapshot + reading the live catalog back"),
+            4: T("随第二次部署上线 + 回读", "goes live with the second deployment + read back"),
+            5: T("/alignment/<pageId>.json + 门禁 --require-alignment", "/alignment/<pageId>.json + release checks with --require-alignment"),
+            6: T("candidate 快照 + 门禁 --require-guide", "candidate snapshot + release checks with --require-guide"),
+            7: T("函数更新时间 + 三语 /api/session 200", "function update time + /api/session 200 in three languages")}
+NOT_CHOSEN = T("开工确认时选了本轮不交付", "Left out at kickoff")
+NO_ALIGNMENT = T("独立音轨不跟原视频的时间走，做不了现场对齐", "Stand-alone audio does not follow the video's timing, so live alignment is not possible")
 
 
 def _sha(path: Path) -> str:
@@ -231,15 +242,27 @@ class PublishStages:
         rows = []
         for n, label in enumerate(self.DELIVERABLE_LABELS, start=1):
             asked = (chosen.get(n) or {"deliver": True, "reason": None})
-            reason = None if self.delivers(record, n) else (NOT_AUTOMATED.get(n) if asked.get("deliver") else asked.get("reason") or "开工确认时选了本轮不交付")
+            reason = None if self.delivers(record, n) else (NOT_AUTOMATED.get(n) if asked.get("deliver") else asked.get("reason") or NOT_CHOSEN)
             if n == 5 and asked.get("deliver") and not self.synced(record):
-                reason = "独立音轨不跟原视频的时间走，做不了现场对齐"
+                reason = NO_ALIGNMENT
             rows.append({"n": n, "label": label, "deliver": reason is None, "state": "ready", "evidence": EVIDENCE[n], "reason": reason})
         return rows
 
+    def deliverables_as_planned(self, record: dict, rows: list[dict]) -> list[dict]:
+        """The publish intent's rows as a page shows them. The intent file keeps Chinese only, so the English
+        is put back from the same wording here; a reason someone typed has no English and stays as written."""
+        worded = {row["n"]: row for row in self.deliverables(record)}
+        return [{**row, **{key: worded[row["n"]][key] for key in ("label", "evidence", "reason")
+                           if row["n"] in worded and isinstance(worded[row["n"]].get(key), T) and worded[row["n"]][key] == row.get(key)}}
+                for row in rows]
+
+    @staticmethod
+    def deliverable_line(row: dict) -> T:
+        return T(f"{row['n']}. {row['label']}：{row['reason']}", f"{row['n']}. {en(row['label'])}: {en(row['reason'])}")
+
     def stage_l4_preflight(self, record: dict) -> str:
         folder = self.publish_dir(record)
-        self.worker(record, "发布预检", "页面身份、英文包批准、听审收据、标题")
+        self.worker(record, T("发布预检", "Publish preflight"), T("页面身份、英文包批准、听审收据、标题", "page identity, English package approval, track review records, titles"))
         self.sfa_publish(record, "页面配置核对", "validate")
         _write(folder / "preflight.json", self.sfa_publish(record, "发布预检", "preflight"))
         return "done"
@@ -249,8 +272,8 @@ class PublishStages:
         if (folder / "assets.json").is_file():
             return "done"
         shutil.rmtree(folder / "assets", ignore_errors=True)     # nothing is deployed yet: a half-written directory is simply made again
-        self.worker(record, "页面资产", "每种语言的页面、文稿、字幕、MP3 和 release 模板")
-        with self.heartbeat(record, "页面资产", lambda: "生成中"):
+        self.worker(record, T("页面资产", "Page assets"), T("每种语言的页面、文稿、字幕、MP3 和 release 模板", "the page, transcript, captions, MP3 and release template for each language"))
+        with self.heartbeat(record, T("页面资产", "Page assets"), lambda: T("生成中", "generating")):
             _write(folder / "assets.json", self.sfa_publish(record, "页面资产", "assets", "--out", folder / "assets"))
         return "done"
 
@@ -275,7 +298,7 @@ class PublishStages:
             _write(receipt, done)
             return done
 
-        self.worker(record, "现场对齐指纹", "原视频的声音指纹")
+        self.worker(record, T("现场对齐指纹", "Live alignment fingerprints"), T("原视频的声音指纹", "the audio fingerprint of the original video"))
         source = made(folder / "source-landmarks.receipt.json", folder / "source-landmarks.json", "原声指纹", "--mode", "precompute", "--source", media)
         for locale in page["locales"]:
             made(folder / f"index-{locale}.receipt.json", folder / f"index-{locale}.json", f"指纹绑定 {locale}", "--mode", "bind",
@@ -289,8 +312,8 @@ class PublishStages:
             return "done"
         for name in ("baseline", "stage1"):
             shutil.rmtree(folder / name, ignore_errors=True)
-        self.worker(record, "第一份快照", "取线上现状，叠上本页的资产")
-        with self.heartbeat(record, "第一份快照", lambda: "取线上现状并核对"):
+        self.worker(record, T("第一份快照", "First snapshot"), T("取线上现状，叠上本页的资产", "taking the live state and adding this page's assets"))
+        with self.heartbeat(record, T("第一份快照", "First snapshot"), lambda: T("取线上现状并核对", "taking the live state and checking it")):
             self.sfa_publish(record, "线上现状", "baseline", "--out", folder / "baseline")
             staged = self.sfa_publish(record, "第一份快照", "stage1", "--baseline", folder / "baseline", "--assets", folder / "assets", "--out", folder / "stage1")
             check = self.sfa_publish(record, "部署前核对 1", "publish-check", "--snapshot", folder / "stage1", "--assets", folder / "assets", "--baseline", folder / "baseline")
@@ -308,48 +331,72 @@ class PublishStages:
     def planned_deployments(self, record: dict) -> list[dict]:
         page = self.page(record)
         pid, count = page["pageId"], len(page["locales"])
-        second = [f"{count} 种语言的 release", "multilingual-v5/v4/v3 目录", f"/english-reference/{pid}.json"]
+        second = [T(f"{count} 种语言的 release", f"releases for {count} languages"), T("multilingual-v5/v4/v3 目录", "multilingual-v5/v4/v3 catalogs"),
+                  f"/english-reference/{pid}.json"]
         if self.aligns(record):
-            second += [f"/alignment/{pid}.json", f"{count} 个声音指纹索引"]
+            second += [f"/alignment/{pid}.json", T(f"{count} 个声音指纹索引", f"{count} audio fingerprint indexes")]
         return [
-            {"n": 1, "label": "页面与各语言资产", "changes": [f"/pages/{pid}/…", f"/content/{pid}/…", f"/captions/{pid}/…", f"{count} 种语言的 MP3"],
-             "touchesOtherPages": False, "otherPagesNote": None, "verify": "逐文件 HTTP 核对 SHA，MP3 支持按范围请求"},
-            {"n": 2, "label": "release、目录、英文对照" + ("、现场对齐" if self.aligns(record) else ""), "changes": second, "touchesOtherPages": True,
-             "otherPagesNote": "目录是所有页面共用的：这次把本页加进目录，默认打开的页面按规则取日期最新的一篇证道。其他页面自己的条目不变，生成快照时由机器逐页核对。",
-             "verify": "回读线上目录、release 和英文对照，再过发布完整性门禁"}]
+            {"n": 1, "label": T("页面与各语言资产", "The page and each language's assets"),
+             "changes": [f"/pages/{pid}/…", f"/content/{pid}/…", f"/captions/{pid}/…", T(f"{count} 种语言的 MP3", f"MP3s for {count} languages")],
+             "touchesOtherPages": False, "otherPagesNote": None,
+             "verify": T("逐文件 HTTP 核对 SHA，MP3 支持按范围请求", "per-file checksum check over HTTP; the MP3s support range requests")},
+            {"n": 2, "label": T("release、目录、英文对照" + ("、现场对齐" if self.aligns(record) else ""),
+                                "Release, catalog, English reference" + (", live alignment" if self.aligns(record) else "")),
+             "changes": second, "touchesOtherPages": True,
+             "otherPagesNote": T("目录是所有页面共用的：这次把本页加进目录，默认打开的页面按规则取日期最新的一篇证道。其他页面自己的条目不变，生成快照时由机器逐页核对。",
+                                 "The catalog is shared by every page: this adds the page to it, and the page opened by default is, by rule, the most recent sermon. "
+                                 "Other pages' own entries do not change; the machine checks every page when the snapshot is built."),
+             "verify": T("回读线上目录、release 和英文对照，再过发布完整性门禁", "reading the live catalog, release and English reference back, then the release integrity checks")}]
 
     def stage_gate_publish(self, record: dict) -> str:
         folder, page = self.publish_dir(record), self.page(record)
         preflight, intent = _read(folder / "preflight.json"), _read(folder / "publish-intent.json")
         reviews = {locale: _read(self.store.production_dir(record["production"]) / "reviews" / f"{locale}.json") for locale in page["locales"]}
-        mode = {"whole_track": "整轨", "flagged_only": "只听标记", "partial": "不完整"}
+        mode = {"whole_track": T("整轨", "full track"), "flagged_only": T("只听标记", "flagged only"), "partial": T("不完整", "incomplete")}
         names = self.LOCALE_NAMES
+        heard = lambda locale: mode.get(reviews[locale]["reviewMode"], reviews[locale]["reviewMode"])
         title = preflight["titleCheck"]
+        planned = self.deliverables_as_planned(record, intent["deliverables"])
+        warnings = len(preflight.get("warnings") or [])
         data = {
             "intent": {"id": intent["id"], "pageId": page["pageId"], "environment": page["environment"], "origin": preflight["origin"],
-                       "kindLabel": "首次发布", "preparedAt": self.now()},
-            "page": {"date": page["source"]["date"], "speaker": page["speakers"], "reviewLabel": "AI 合成配音 · 已人工审核（human_reviewed）",
+                       "kindLabel": T("首次发布", "First release"), "preparedAt": self.now()},
+            "page": {"date": page["source"]["date"], "speaker": page["speakers"],
+                     "reviewLabel": T("AI 合成配音 · 已人工审核（human_reviewed）", "AI-synthesized dub · human reviewed (human_reviewed)"),
                      "titleCheck": {"mode": title["mode"], "ok": True,
-                                    "detail": "三语标题与标题表一致" if title["mode"] == "table" else "主标题只显示本篇讲题（开工确认时的选择）；三语讲题与标题表一致"},
+                                    "detail": T("三语标题与标题表一致", "The titles in all three languages match the title table") if title["mode"] == "table"
+                                    else T("主标题只显示本篇讲题（开工确认时的选择）；三语讲题与标题表一致",
+                                           "The main title shows only this sermon's title (chosen at kickoff); the sermon titles in all three languages match the title table")},
                      "locales": [{"locale": locale, "category": page["category"]["labels"].get(locale), **{key: page["meta"][locale][key] for key in ("title", "series", "scripture", "badge", "note")},
                                   "url": f"{preflight['origin']}/pages/{page['pageId']}/{locale}/index.html"} for locale in page["locales"]]},
             "preconditions": [
-                {"key": "english", "label": "英文来源包已人工批准", "ok": True, "detail": "机器核对：发布预检读了英文包和它的批准收据"},
-                {"key": "reviews", "label": "各语言听审收据为通过，音轨哈希与当前文件一致", "ok": True,
-                 "detail": "机器核对：" + "、".join(f"{names.get(locale, locale)}{mode.get(reviews[locale]['reviewMode'], reviews[locale]['reviewMode'])}" for locale in page["locales"])},
-                {"key": "preflight", "label": "发布预检通过", "ok": True, "detail": "机器核对：标题、开工决定、各语言的预检记录"
-                 + (f"；提示 {len(preflight['warnings'])} 条" if preflight.get("warnings") else "")},
-                {"key": "publishCheck", "label": "第一次部署前的哈希核对通过", "ok": True, "detail": "机器核对：快照里的资产与 release 模板一致，目录里还没有本页"},
-                {"key": "devGate", "label": "候选快照先在 dev 过门禁", "ok": None, "detail": "没有做：上线后在目标站点过发布完整性门禁，不过就停下并通知"},
-                {"key": "concurrency", "label": "同一页面没有其他代理在改", "ok": None, "detail": "没有机器核对；线上现状在取快照之后如果变了，部署会被拒绝"}],
-            "deliverables": intent["deliverables"],
+                {"key": "english", "label": T("英文来源包已人工批准", "English source package approved by a person"), "ok": True,
+                 "detail": T("机器核对：发布预检读了英文包和它的批准收据", "Machine check: the publish preflight read the English package and its approval record")},
+                {"key": "reviews", "label": T("各语言听审收据为通过，音轨哈希与当前文件一致", "Every language's track review is approved, and the track files match"), "ok": True,
+                 "detail": T("机器核对：" + "、".join(f"{names.get(locale, locale)}{heard(locale)}" for locale in page["locales"]),
+                             "Machine check: " + ", ".join(f"{LOCALE_NAMES_EN.get(locale, locale)} {en(heard(locale))}" for locale in page["locales"]))},
+                {"key": "preflight", "label": T("发布预检通过", "Publish preflight passed"), "ok": True,
+                 "detail": T("机器核对：标题、开工决定、各语言的预检记录" + (f"；提示 {warnings} 条" if warnings else ""),
+                             "Machine check: titles, kickoff decisions, each language's preflight record" + (f"; {warnings} warning(s)" if warnings else ""))},
+                {"key": "publishCheck", "label": T("第一次部署前的哈希核对通过", "File-version check before the first deployment passed"), "ok": True,
+                 "detail": T("机器核对：快照里的资产与 release 模板一致，目录里还没有本页",
+                             "Machine check: the assets in the snapshot match the release templates, and the catalog does not list this page yet")},
+                {"key": "devGate", "label": T("候选快照先在 dev 过门禁", "Candidate snapshot passes the checks on dev first"), "ok": None,
+                 "detail": T("没有做：上线后在目标站点过发布完整性门禁，不过就停下并通知",
+                             "Not done: the release integrity checks run on the target site after it goes live; if they fail, everything stops and a notice is sent")},
+                {"key": "concurrency", "label": T("同一页面没有其他代理在改", "No other agent is changing this page"), "ok": None,
+                 "detail": T("没有机器核对；线上现状在取快照之后如果变了，部署会被拒绝",
+                             "No machine check; if the live site changes after the snapshot was taken, the deployment is refused")}],
+            "deliverables": planned,
             "deployments": self.planned_deployments(record),
-            "afterPublish": ["回读线上文件，再过发布完整性门禁；不过就停下并通知你", "推送「发布后确认」请你在手机上看",
-                             "导出运行报告（公开仍是单独一步）"]
-                            + [f"{row['n']}. {row['label']}：{row['reason']}" for row in intent["deliverables"] if row["n"] in NOT_AUTOMATED]}
-        gate = self.store.open_gate(record["production"], gate_id="l4.publish.authorization", kind="publish", title="发布授权",
+            "afterPublish": [T("回读线上文件，再过发布完整性门禁；不过就停下并通知", "Reading the live files back, then the release integrity checks; if they fail, everything stops and a notice is sent"),
+                             T("推送「发布后确认」，请审核者在手机上查看", "A notice for the “After-publish check”, asking a reviewer to look on a phone"),
+                             T("导出运行报告（公开仍是单独一步）", "Exporting the run report (making it public is still a separate step)")]
+                            + [self.deliverable_line(row) for row in planned if row["n"] in NOT_AUTOMATED]}
+        count = len(data["deployments"])
+        gate = self.store.open_gate(record["production"], gate_id="l4.publish.authorization", kind="publish", title=T("发布授权", "Publish authorization"),
                                     bindings=self.publish_bindings(record), data=data,
-                                    summary=f"{page['pageId']} · {page['environment']} · {len(data['deployments'])} 次部署")
+                                    summary=T(f"{page['pageId']} · {page['environment']} · {count} 次部署", f"{page['pageId']} · {page['environment']} · {count} deployments"))
         self.notice(record, "gate.opened", kind="publish", gate_id="l4.publish.authorization", revision=gate["revision"],
                     pageId=page["pageId"], deployments=len(data["deployments"]))
         return "done"
@@ -360,24 +407,24 @@ class PublishStages:
     def apply_publish(self, record: dict, item: dict) -> tuple[str, str]:
         decision, folder = item["decision"], self.publish_dir(record)
         if decision["bindings"] != self.publish_bindings(record):
-            raise self.Error("stale", "准备好的快照、release 或听审结论在提交后变了")
+            raise self.Error("stale", T("准备好的快照、release 或听审结论在提交后变了", "The prepared snapshot, release or track decisions changed after the decision was submitted"))
         planned = [row["n"] for row in self.planned_deployments(record)]
         payload = decision["payload"]
         if sorted(payload.get("authorizedDeployments") or []) != planned or payload.get("pageId") != self.page(record)["pageId"]:
-            raise self.Error("unsupported", "授权里列的部署和准备好的不一致")
+            raise self.Error("unsupported", T("授权里列的部署和准备好的不一致", "The deployments named in the authorization do not match the prepared ones"))
         path = self.store.production_dir(record["production"]) / "publish-authorization.json"
         _write(path, {"schemaVersion": "weekly-auto-publish-authorization-v1", "intentId": payload["intentId"], "pageId": payload["pageId"],
                       "environment": payload["environment"], "authorizedDeployments": planned, "bindings": decision["bindings"],
                       "humanApproval": True, "decisionId": item["decisionId"], "authorizedBy": item["reviewer"], "authorizedAt": item["receivedAt"],
                       "authority": self.config["authorizations"]["pageDecisions"]})
         self.intent(record, authorization={"decisionId": item["decisionId"], "by": item["reviewer"], "at": item["receivedAt"], "deployments": planned})
-        return _sha(path), "部署"
+        return _sha(path), T("部署", "deployment")
 
     # ---- the two deployments
     def deploy(self, record: dict, n: int, snapshot: Path) -> str:
         """One guarded deployment. It needs the reviewer's authorization for this number and for these files,
         and it is never repeated: an attempt that did not end as deployed is for a person to reconcile."""
-        name, folder = f"第 {n} 次部署", self.publish_dir(record)
+        name, folder = T(f"第 {n} 次部署", f"Deployment {n}"), self.publish_dir(record)
         granted = _read(self.store.production_dir(record["production"]) / "publish-authorization.json")
         if not granted or n not in granted["authorizedDeployments"] or granted["bindings"] != self.publish_bindings(record):
             raise self.Error("authorization", "没有覆盖这次部署的授权，或授权之后文件变了", stageName=name)
@@ -386,8 +433,8 @@ class PublishStages:
             return "done"
         if attempt:
             raise self.Error("unknown_outcome", f"上一次尝试的结果是 {attempt.get('status')}：先核对线上版本，不要重试", stageName=name)
-        self.worker(record, name, "带保护的发布：线上现状与取快照时不同就拒绝")
-        with self.heartbeat(record, name, lambda: "上传并切换版本"):
+        self.worker(record, name, T("带保护的发布：线上现状与取快照时不同就拒绝", "guarded publish: refused if the live site differs from the snapshot"))
+        with self.heartbeat(record, name, lambda: T("上传并切换版本", "uploading and switching the version")):
             result = self.sfa_publish(record, name, "publish", "--snapshot", snapshot)
         deployments = (_read(folder / "publish-intent.json") or {}).get("deployments") or {}
         self.intent(record, deployments={**deployments, str(n): {**result, "snapshot": snapshot.name, "at": self.now()}})
@@ -398,7 +445,7 @@ class PublishStages:
 
     def stage_l4_verify(self, record: dict) -> str:
         folder = self.publish_dir(record)
-        self.worker(record, "核对线上资产", "逐文件取回并比对 SHA")
+        self.worker(record, T("核对线上资产", "Checking the live assets"), T("逐文件取回并比对 SHA", "fetching each file and comparing checksums"))
         self.sfa_publish(record, "核对线上资产", "verify", "--assets", folder / "assets", "--out", folder / "http-verification.json")
         return "done"
 
@@ -409,8 +456,9 @@ class PublishStages:
         if (folder / "stage2" / "deployment-attempt-v2.json").is_file():
             raise self.Error("unknown_outcome", "第二份快照已经有过部署尝试：先核对线上版本", stageName="第二份快照")
         shutil.rmtree(folder / "stage2", ignore_errors=True)
-        self.worker(record, "第二份快照", "release、目录、英文对照" + ("、现场对齐" if self.aligns(record) else ""))
-        with self.heartbeat(record, "第二份快照", lambda: "生成并核对"):
+        self.worker(record, T("第二份快照", "Second snapshot"), T("release、目录、英文对照" + ("、现场对齐" if self.aligns(record) else ""),
+                                     "release, catalog, English reference" + (", live alignment" if self.aligns(record) else "")))
+        with self.heartbeat(record, T("第二份快照", "Second snapshot"), lambda: T("生成并核对", "building and checking")):
             staged = self.sfa_publish(record, "第二份快照", "stage2", "--stage1", folder / "stage1", "--assets", folder / "assets",
                                       "--evidence", folder / "http-verification.json", "--out", folder / "stage2", "--with-english")
             if self.aligns(record):
@@ -432,7 +480,7 @@ class PublishStages:
 
     def stage_l4_readback(self, record: dict) -> str:
         folder, page = self.publish_dir(record), self.page(record)
-        self.worker(record, "回读线上", "目录、release、英文对照")
+        self.worker(record, T("回读线上", "Reading the live site back"), T("目录、release、英文对照", "catalog, release, English reference"))
         # a passed readback also exports the run report and the reading PDF to the private stores: production pages only
         quiet = None if page["environment"] == "production" else {"SFA_RUN_REPORT": "0", "SFA_READING_PDF": "0"}
         _write(folder / "readback.json", self.sfa_publish(record, "回读线上", "readback", "--stage2", folder / "stage2", env=quiet))
@@ -443,7 +491,8 @@ class PublishStages:
         origin = _read(folder / "preflight.json")["origin"]
         command = [self.python, ROOT / "tools" / "ops" / "sfa_publish_gate.py", "--page-id", page["pageId"], "--origin", origin,
                    "--json-out", folder / "publish-gate.json", *(["--require-alignment"] if self.aligns(record) else [])]
-        self.worker(record, "发布完整性门禁", "目录、release、资产、英文对照" + ("、对齐" if self.aligns(record) else ""))
+        self.worker(record, T("发布完整性门禁", "Release integrity checks"), T("目录、release、资产、英文对照" + ("、对齐" if self.aligns(record) else ""),
+                                                                    "catalog, release, assets, English reference" + (", alignment" if self.aligns(record) else "")))
         try:
             self.step(record, "发布完整性门禁", command, cwd=self.work_root)
         except self.Error as exc:
@@ -464,15 +513,19 @@ class PublishStages:
         intent, origin = _read(folder / "publish-intent.json"), _read(folder / "preflight.json")["origin"]
         last = intent["deployments"][str(max(int(n) for n in intent["deployments"]))]
         data = {"pageId": page["pageId"],
-                "published": {"deployedAt": last["at"], "gate": "机器核对：通过（目录、release、资产、英文对照" + ("、对齐" if self.aligns(record) else "") + "）",
-                              "smoke": "没有做浏览器冒烟；回读和门禁只核对文件"},
+                "published": {"deployedAt": last["at"],
+                              "gate": T("机器核对：通过（目录、release、资产、英文对照" + ("、对齐" if self.aligns(record) else "") + "）",
+                                        "Machine check: passed (catalog, release, assets, English reference" + (", alignment" if self.aligns(record) else "") + ")"),
+                              "smoke": T("没有做浏览器自动检查；回读和发布检查只核对文件", "No automated browser check was run; the read-back and the release checks only verify files")},
                 "locales": [{"locale": locale, "url": f"{origin}/pages/{page['pageId']}/{locale}/index.html", "appUrl": None} for locale in page["locales"]],
-                "items": [{"key": "plays", "label": "音频能播放", "required": True}, {"key": "captions", "label": "字幕跟着音频走", "required": True},
-                          {"key": "english", "label": "英文对照显示", "required": False}, {"key": "app", "label": "App 里能看到本页", "required": False}],
-                "notDelivered": [f"{row['n']}. {row['label']}：{row['reason']}" for row in intent["deliverables"] if not row["deliver"]]}
-        gate = self.store.open_gate(record["production"], gate_id="l4.device-confirm", kind="confirm", title="发布后确认",
+                "items": [{"key": "plays", "label": T("音频能播放", "Audio plays"), "required": True},
+                          {"key": "captions", "label": T("字幕跟着音频走", "Captions follow the audio"), "required": True},
+                          {"key": "english", "label": T("英文对照显示", "The English reference shows"), "required": False},
+                          {"key": "app", "label": T("App 里能看到本页", "The page appears in the app"), "required": False}],
+                "notDelivered": [self.deliverable_line(row) for row in self.deliverables_as_planned(record, intent["deliverables"]) if not row["deliver"]]}
+        gate = self.store.open_gate(record["production"], gate_id="l4.device-confirm", kind="confirm", title=T("发布后确认", "After-publish check"),
                                     bindings={"publishIntentId": intent["id"], "publishGateJsonSha256": _sha(folder / "publish-gate.json")}, data=data,
-                                    summary=f"{page['pageId']} 已上线，请在手机上确认")
+                                    summary=T(f"{page['pageId']} 已上线，请在手机上确认", f"{page['pageId']} is live; please confirm on a phone"))
         self.notice(record, "gate.opened", kind="confirm", gate_id="l4.device-confirm", revision=gate["revision"], pageId=page["pageId"])
         return "done"
 
@@ -483,7 +536,7 @@ class PublishStages:
         decision, folder = item["decision"], self.publish_dir(record)
         intent = _read(folder / "publish-intent.json")
         if decision["bindings"] != {"publishIntentId": intent["id"], "publishGateJsonSha256": _sha(folder / "publish-gate.json")}:
-            raise self.Error("stale", "发布门禁的结果在提交后变了")
+            raise self.Error("stale", T("发布检查的结果在提交后变了", "The release check result changed after the decision was submitted"))
         path = self.store.production_dir(record["production"]) / "device-confirmation.json"
         _write(path, {"schemaVersion": "weekly-auto-device-confirmation-v1", "pageId": self.page(record)["pageId"], "intentId": intent["id"],
                       "humanApproval": True, "checks": decision.get("checks") or {}, "items": decision["payload"], "note": decision.get("note"),
@@ -491,14 +544,16 @@ class PublishStages:
                       "authority": self.config["authorizations"]["pageDecisions"],
                       "scope": "这位审核人在自己的设备上看过页面；不是现场验收，也不是 App 商店版本的验收"})
         self.intent(record, confirmation={"decisionId": item["decisionId"], "by": item["reviewer"], "at": item["receivedAt"]})
-        return _sha(path), "完成"
+        return _sha(path), T("完成", "done")
 
 
 # ---------------------------------------------------------------- posters, after the page is live
 
 POSTER_STAGES = ("poster.design", "poster.artwork", "poster.compose", "gate.poster", "wait.poster", "poster.publish")
 POSTER_ROUNDS = 3                                            # each round is new image generations: stop and say so after this many
-PLACEMENT = {"ok": (True, "构图检查通过"), "low": (False, "主体偏低，可能被下方的文字区挡住"), "unknown": (False, "构图检查没有结论")}
+NO_PLACEMENT = T("构图检查没有结论", "The composition check gave no result")
+PLACEMENT = {"ok": (True, T("构图检查通过", "Composition check passed")),
+             "low": (False, T("主体偏低，可能被下方的文字区挡住", "The subject sits low and may be covered by the text area below")), "unknown": (False, NO_PLACEMENT)}
 
 
 class PosterStages:
@@ -544,9 +599,9 @@ class PosterStages:
                 return "done"
             for name in ("draft", "design"):
                 shutil.rmtree(folder / name, ignore_errors=True)
-            self.worker(record, "海报设计", "根据已发布的文稿起草主视觉的概念")
+            self.worker(record, T("海报设计", "Poster design"), T("根据已发布的文稿起草主视觉的概念", "drafting the artwork concept from the published transcript"))
             release = self.publish_dir(record) / "stage2"
-            with self.heartbeat(record, "海报设计", lambda: "起草中"):
+            with self.heartbeat(record, T("海报设计", "Poster design"), lambda: T("起草中", "drafting")):
                 self.poster_module(record, "海报概念草稿", "draft_design", "--release", release, "--page-id", page["pageId"], "--out", folder / "draft")
                 self.poster_module(record, "海报设计校验", "design", "--design", folder / "draft" / "poster-design.draft.json", "--release", release,
                                    "--page-id", page["pageId"], "--out", folder / "design")
@@ -563,8 +618,8 @@ class PosterStages:
                 if (out / "started.json").is_file():        # a generation without a recorded answer: never sent again by itself
                     raise self.Error("unknown_outcome", f"{candidate} 的图像生成没有确认结果，不会自动重发")
                 shutil.rmtree(out, ignore_errors=True)
-                self.worker(record, "海报主视觉", f"第 {index + 1} / {len(self.poster_candidates(record))} 张")
-                with self.heartbeat(record, "海报主视觉", lambda: "图像生成中"):
+                self.worker(record, T("海报主视觉", "Poster artwork"), T(f"第 {index + 1} / {len(self.poster_candidates(record))} 张", f"{index + 1} of {len(self.poster_candidates(record))}"))
+                with self.heartbeat(record, T("海报主视觉", "Poster artwork"), lambda: T("图像生成中", "generating the image")):
                     self.poster_module(record, f"海报主视觉 {candidate}", "artwork", "--prompt", folder / "design" / "art-prompt.txt", "--out", out, "--retry-on-low")
             return "done"
         return self.poster_try(record, "海报主视觉", work)
@@ -582,7 +637,7 @@ class PosterStages:
             for candidate in self.poster_candidates(record):
                 if not (self.poster_round(record) / candidate / "render" / "poster-manifest.json").is_file():
                     shutil.rmtree(self.poster_round(record) / candidate / "render", ignore_errors=True)
-                    self.worker(record, "海报合成", f"{candidate}：三种语言的标题、二维码和主视觉")
+                    self.worker(record, T("海报合成", "Composing the poster"), T(f"{candidate}：三种语言的标题、二维码和主视觉", f"{candidate}: titles, QR codes and artwork in three languages"))
                     self.poster_build(record, candidate)
             return "done"
         return self.poster_try(record, "海报合成", work)
@@ -602,10 +657,10 @@ class PosterStages:
             candidates = []
             for index, candidate in enumerate(self.poster_candidates(record)):
                 art = _read(folder / candidate / "art" / "art-receipt.json")
-                ok, text = PLACEMENT.get((art.get("composition") or {}).get("placement"), (False, "构图检查没有结论"))
+                ok, text = PLACEMENT.get((art.get("composition") or {}).get("placement"), (False, NO_PLACEMENT))
                 receipts = {locale: _read(folder / candidate / "render" / locale / "poster-receipt.json") for locale in page["locales"]}
                 candidates.append({
-                    "id": candidate, "label": f"第 {index + 1} 张", "artSha256": art["artSha256"], "lint": {"ok": ok, "text": text},
+                    "id": candidate, "label": T(f"第 {index + 1} 张", f"No. {index + 1}"), "artSha256": art["artSha256"], "lint": {"ok": ok, "text": text},
                     "qrOk": all(receipt and receipt.get("status") in ("qr_verified_visual_review_pending", "complete") for receipt in receipts.values()),
                     "locales": [{"locale": locale, "preview": f"round-{state['round']}/{candidate}/render/{locale}/poster-preview.png",
                                  "poster": f"round-{state['round']}/{candidate}/render/{locale}/poster.png",
@@ -615,11 +670,14 @@ class PosterStages:
                     "design": {"why": design["choice"].get("why") or "", "chosen": {**pick(chosen), "evidence": chosen["evidence"]},
                                "others": [{**pick(item), "rejected": rejected.get(item["id"])} for item in design["candidates"] if item["id"] != chosen["id"]]},
                     "candidates": candidates,
-                    "upload": {"note": "批准后，选中那一张的各语言海报会上传到站点，并写进 App 读取的公告清单。不会发到聊天或邮件。",
-                               "files": [f"/posters/{pid}/{locale}-<哈希>.png" for locale in page["locales"]]
-                                        + ["/weekly-announcements-v1.json", f"/announcement-binding-receipts/{pid}-<语言>.json"]}}
-            gate = self.store.open_gate(record["production"], gate_id="l4.poster", kind="poster", title="海报", bindings=self.poster_bindings(record), data=data,
-                                        assets_root=self.poster_dir(record), summary=f"{pid} · {len(candidates)} 张候选 · 第 {state['round']} 轮")
+                    "upload": {"note": T("批准后，选中那一张的各语言海报会上传到站点，并写进 App 读取的公告清单。不会发到聊天或邮件。",
+                                         "After approval, the chosen poster in each language is uploaded to the site and written into the announcement list the app reads. "
+                                         "Nothing is sent to chat or email."),
+                               "files": [T(f"/posters/{pid}/{locale}-<哈希>.png", f"/posters/{pid}/{locale}-<hash>.png") for locale in page["locales"]]
+                                        + ["/weekly-announcements-v1.json", T(f"/announcement-binding-receipts/{pid}-<语言>.json", f"/announcement-binding-receipts/{pid}-<language>.json")]}}
+            gate = self.store.open_gate(record["production"], gate_id="l4.poster", kind="poster", title=T("海报", "Poster"), bindings=self.poster_bindings(record), data=data,
+                                        assets_root=self.poster_dir(record),
+                                        summary=T(f"{pid} · {len(candidates)} 张候选 · 第 {state['round']} 轮", f"{pid} · {len(candidates)} candidates · round {state['round']}"))
             self.notice(record, "gate.opened", kind="poster", gate_id="l4.poster", revision=gate["revision"], pageId=pid, candidates=len(candidates))
             return "done"
         return self.poster_try(record, "海报审核页", work)
@@ -633,10 +691,10 @@ class PosterStages:
         """An approval: the reviewer picked one candidate and told us to upload it."""
         decision, state = item["decision"], self.poster_state(record)
         if decision["bindings"] != self.poster_bindings(record):
-            raise self.Error("stale", "候选海报在提交后变了")
+            raise self.Error("stale", T("候选海报在提交后变了", "The poster candidates changed after the decision was submitted"))
         choice = decision["payload"].get("choice")
         if choice not in self.poster_candidates(record) or not decision["checks"].get("upload"):
-            raise self.Error("unsupported", "批准里没有选中的海报，或没有上传的指示")
+            raise self.Error("unsupported", T("批准里没有选中的海报，或没有上传的指示", "The approval does not name a chosen poster, or does not carry the instruction to upload"))
         path = self.store.production_dir(record["production"]) / "poster-approval.json"
         _write(path, {"schemaVersion": "weekly-auto-poster-approval-v1", "pageId": self.page(record)["pageId"], "round": state["round"], "choice": choice,
                       "artSha256": decision["payload"].get("artSha256"), "bindings": decision["bindings"], "humanApproval": True,
@@ -644,24 +702,24 @@ class PosterStages:
                       "decisionId": item["decisionId"], "approvedBy": item["reviewer"], "approvedAt": item["receivedAt"],
                       "authority": self.config["authorizations"].get("posterUpload") or self.config["authorizations"]["pageDecisions"]})
         state.update(choice=choice, approval=item["decisionId"])
-        return _sha(path), "上传海报"
+        return _sha(path), T("上传海报", "uploading the poster")
 
     def poster_next(self, record: dict, item: dict) -> str:
         """None of the candidates: draw again, design again, or no poster this week."""
         state, wanted = self.poster_state(record), item["decision"]["payload"].get("next") or "redraw"
         if wanted == "skip":
             state.update(state="skipped", reason=item["decision"].get("note") or "审核人选择本周不发海报")
-            return "本周不发海报"
+            return T("本周不发海报", "no poster this week")
         if state["round"] >= POSTER_ROUNDS:
             state.update(state="failed", stage="海报审核页", message=f"已经出了 {POSTER_ROUNDS} 轮候选都没有选中")
-            return "候选轮数用完，海报改按手工流程做"
+            return T("候选轮数用完，海报改按手工流程做", "the candidate rounds are used up; the poster is now made by hand")
         previous = self.poster_round(record)
         state["round"] += 1
         if wanted == "redraw":                              # the same validated design, new pictures
             shutil.copytree(previous / "design", self.poster_round(record) / "design")
         for stage in ("poster.design", "poster.artwork", "poster.compose", "gate.poster", "wait.poster", "poster.publish"):
             record["stages"].pop(stage, None)
-        return "重新画" if wanted == "redraw" else "换概念重新设计"
+        return T("重新画", "drawing again") if wanted == "redraw" else T("换概念重新设计", "designing a new concept")
 
     def stage_poster_publish(self, record: dict) -> str:
         """Upload the chosen posters: mark the review, bind each language to its release, stage on a fresh
@@ -678,12 +736,12 @@ class PosterStages:
                 raise self.Error("unknown_outcome", f"上一次上传的结果是 {attempt.get('status')}：先核对线上版本，不要重试")
             if not attempt:
                 who = approval["approvedBy"]
-                self.worker(record, "上传海报", "绑定到各语言的 release，取线上现状")
+                self.worker(record, T("上传海报", "Uploading the poster"), T("绑定到各语言的 release，取线上现状", "binding to each language's release and taking the live state"))
                 self.poster_build(record, approval["choice"], "--visual-reviewed", "--visual-reviewer",
                                   f"{who.get('name') or who.get('login')} (review page, decision {approval['decisionId']})")
                 for name in ("baseline", "overlay", "stage"):
                     shutil.rmtree(folder / name, ignore_errors=True)
-                with self.heartbeat(record, "上传海报", lambda: "取线上现状并核对"):
+                with self.heartbeat(record, T("上传海报", "Uploading the poster"), lambda: T("取线上现状并核对", "taking the live state and checking it")):
                     self.sfa_publish(record, "线上现状（海报）", "baseline", "--out", folder / "baseline")
                     public, overlay = folder / "baseline" / "public", folder / "overlay"
                     overlay.mkdir(parents=True)
@@ -696,7 +754,7 @@ class PosterStages:
                                            "--poster-file", chosen / locale / "poster.png", "--locale", locale, "--page-id", pid, "--out", overlay, "--origin", origin)
                     staged = self.sfa_publish(record, "海报快照", "stage-posters", "--base", folder / "baseline", "--overlay", overlay, "--out", snapshot)
                     self.sfa_publish(record, "部署前核对（海报）", "publish-check", "--snapshot", snapshot, "--baseline", folder / "baseline", "--require-announcements")
-                with self.heartbeat(record, "上传海报", lambda: "上传并切换版本"):
+                with self.heartbeat(record, T("上传海报", "Uploading the poster"), lambda: T("上传并切换版本", "uploading and switching the version")):
                     result = self.sfa_publish(record, "海报部署", "publish", "--snapshot", snapshot)
                 state.update(deployment={**result, "at": self.now(), "files": staged["changed"]})
             self.sfa_publish(record, "回读海报", "readback-posters", "--snapshot", snapshot)
