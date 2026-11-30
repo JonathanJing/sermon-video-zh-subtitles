@@ -144,7 +144,7 @@ export function renderState(gate) {
   // page and put the way to the decision bar in the same line.
   if (gate.state === "open") {
     strip.classList.add("needs-review");
-    const waited = gate.openedAt ? t(` ${fmtWhen(gate.openedAt)} 起等待。`, ` waiting since ${fmtWhen(gate.openedAt)}.`) : "";
+    const waited = gate.openedAt ? t(` ${fmtWhen(gate.openedAt)} 起等待。`, ` Waiting since ${fmtWhen(gate.openedAt)}.`) : "";
     strip.replaceChildren(
       h("strong", { text: `${prefix}${t("需要审核", "Review needed")}` }),
       h("span", { text: t(`这一步还没有结论；没有结论，流程不会往下走。${waited}`,
