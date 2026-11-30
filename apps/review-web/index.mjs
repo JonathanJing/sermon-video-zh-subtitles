@@ -53,13 +53,15 @@ function renderProgress(index) {
   const layers = Array.isArray(progress.layers) ? progress.layers : [];
   const locales = Array.isArray(progress.locales) ? progress.locales : [];
   const minutes = minutesSince(current.startedAt);
-  const finished = ["published", "rehearsal_complete"].includes(index.state);
-  $("layer-current").textContent = finished ? t("所有层都做完了", "All layers are done")
+  const published = index.state === "published";
+  const ended = ENDED_STATES.includes(index.state);
+  $("layer-current").textContent = published ? t("所有层都做完了", "All layers are done")
+    : ended ? t("这一期到此结束，没有发布。", "This run ended without publishing.")
     : current.stage
       ? t(`${String(current.layer || "").toUpperCase()} · ${LAYER_NAMES[current.layer] || current.layer} — 现在做：${stageLabel(current.stage)}`,
           `${String(current.layer || "").toUpperCase()} · ${LAYER_NAMES[current.layer] || current.layer} — now: ${stageLabel(current.stage)}`)
       : (index.stages && Object.keys(index.stages).length ? t("所有层都做完了", "All layers are done") : t("还没开始", "Not started yet"));
-  $("layer-elapsed").textContent = finished || minutes === null ? "" : t(`这一步已进行约 ${minutes} 分钟`, `This step has been running for about ${minutes} min`);
+  $("layer-elapsed").textContent = published || ended || minutes === null ? "" : t(`这一步已进行约 ${minutes} 分钟`, `This step has been running for about ${minutes} min`);
   $("layers").replaceChildren(...layers.map(layer => h("li", { dataset: { state: layer.state || "pending" } },
     h("span", { class: "layer-id", text: String(layer.id || "").toUpperCase() }),
     h("span", { text: LAYER_NAMES[layer.id] || layer.id }),
@@ -134,6 +136,14 @@ function renderTimeline(index) {
       + (attempt.seconds != null ? ` · ${fmtMinutes(attempt.seconds)}` : "") }))));
 }
 
+const ENDED_STATES = ["published", "rehearsal_complete", "layer1_ready", "tracks_ready"];
+const ENDED_TEXT = {
+  published: t("这一期已经全部完成。", "This week is finished."),
+  rehearsal_complete: t("演练结束，没有发布。", "The rehearsal ended without publishing."),
+  layer1_ready: t("Layer 1 已完成；翻译和发布没有自动进行。", "Layer 1 is done; translation and publishing were not automatic."),
+  tracks_ready: t("三条音轨已审完；页面还没有发布。", "The three tracks are reviewed; the page has not been published yet."),
+};
+
 function ago(iso) {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
   if (seconds < 90) return t(`${seconds} 秒前`, `${seconds} s ago`);
@@ -152,14 +162,13 @@ function render(index) {
     : (open.length ? t(`需要审核 · ${open.length} 步`, `${count(open.length, "step")} need review`) : t("现在没有需要审核的步骤", "Nothing needs review right now"))}`;
   const first = open[0];
   strip.replaceChildren(h("strong", { text: label }),
-    (open.length ? list(open.map(stepName)) : index.state === "published" || index.state === "rehearsal_complete"
-      ? t("这一期已经全部完成。", "This week is finished.") : t("制作还在进行。", "Production is still running."))
+    (open.length ? list(open.map(stepName)) : ENDED_TEXT[index.state] || t("制作还在进行。", "Production is still running."))
       + (index.rehearsal ? t(" 这是演练，提交的决定不算任何人工批准。", " This is a rehearsal: decisions submitted here do not count as human approval.") : ""),
     ...(first ? [h("a", { class: "strip-go", href: pageHref(PAGES[first.kind], first.gateId, index.production),
       text: t("去审核 ›", "Open review ›") })] : []));
 
   const worker = index.worker || {};
-  const finished = ["published", "rehearsal_complete"].includes(index.state);
+  const finished = ENDED_STATES.includes(index.state);
   const stale = !demo && !finished && worker.lastSeenAt && Date.now() - new Date(worker.lastSeenAt).getTime() > 120000;
   const seen = demo ? fmtWhen(worker.lastSeenAt) : ago(worker.lastSeenAt);
   $("heartbeat").textContent = worker.lastSeenAt ? t(`最近更新：${seen}`, `Last update: ${seen}`) : t("还没有收到进度", "No update received yet");

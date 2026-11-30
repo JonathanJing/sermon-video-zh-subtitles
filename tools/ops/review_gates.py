@@ -39,6 +39,7 @@ MAX_NOTE = 4000
 # Which layer of the four-layer contract a stage belongs to, and when that layer is finished.
 # Display only: the driver alone decides what to run next; the hub just has to say where it is.
 LAYER_ORDER = ("l0", "l1", "l2", "l3", "l4")
+FINISHED_STATES = ("published", "rehearsal_complete", "layer1_ready", "tracks_ready")
 LAYER_STAGES = {"l0": ("source.accept", "source.download", "source.derive", "gate.decisions"),
                 "l1": ("l1.prompt", "l1.transcribe", "l1.whisperx", "l1.anchor", "l1.rows", "gate.english", "wait.review"),
                 "l2": ("l2.start", "l2.brief", "l2.translate", "l2.audit", "l2.speech"),
@@ -355,8 +356,9 @@ class Store:
                            for name, state in stages.items()},
                 "progress": {"current": {"layer": layer_of(current), "stage": current,
                                          "startedAt": (stages.get(current) or {}).get("startedAt") or (stages.get(current) or {}).get("at")},
-                             "layers": [{"id": layer, "state": "done" if self._layer_done(layer, stages)
-                                         else ("running" if layer_of(current) == layer else "pending")}
+                             "layers": [{"id": layer, "state": "done" if self._layer_done(layer, stages, record.get("state"))
+                                         else ("running" if layer_of(current) == layer and record.get("state") not in FINISHED_STATES
+                                               else "pending")}
                                         for layer in LAYER_ORDER],
                              "locales": self._locale_progress(record)},
                 "timeline": self._timeline(production),
@@ -479,10 +481,13 @@ class Store:
                 eta["stage"] = {"seconds": remaining, "basis": f"同类步骤本次实测约 {round(sample)} 秒"}
         return eta
 
-    def _layer_done(self, layer: str, stages: dict) -> bool:
-        """All the stages that layer has in this run are done. A layer that has not started is not done."""
+    def _layer_done(self, layer: str, stages: dict, state: str | None = None) -> bool:
+        """All the stages that layer has in this run are done. A layer that has not started is not done.
+
+        Layer 4 is the release package: a run that ended at Layer 1 or after the track reviews has
+        handed off but published nothing, so it is not done (2026-11-30 fix)."""
         if layer == "l4":
-            return (stages.get("handoff") or {}).get("state") == "done"
+            return state == "published"
         if layer == "l3":
             per_locale = [name for name in stages if name.startswith(("l3.", "gate.track."))]
             return bool(per_locale) and all((stages.get(name) or {}).get("state") == "done" for name in per_locale) and all(

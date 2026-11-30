@@ -19,6 +19,30 @@ ROWS = {"summary": {"fileName": "x.mp4", "durationSeconds": 60.0, "window": {"st
                   "secondPass": None, "audio": "slices/u0001.wav"}]}
 
 
+def test_publishing_is_done_only_for_a_published_run(tmp_path):
+    """A rehearsal that ended after Layer 1 or the track reviews handed off but published nothing:
+    the four-layer card must not tick Layer 4 (2026-11-30 fix)."""
+    work = tmp_path
+    folder = work / "artifacts" / "weekly-auto" / "rehearsal-x"
+    folder.mkdir(parents=True)
+    stages = {name: {"state": "done"} for name in (
+        "source.accept", "source.download", "source.derive", "gate.decisions", "l1.prompt", "l1.transcribe",
+        "l1.whisperx", "l1.anchor", "l1.rows", "gate.english", "wait.review", "handoff")}
+    record = {"schemaVersion": "weekly-auto-production-v1", "production": "rehearsal-x", "rehearsal": True,
+              "state": "rehearsal_complete", "sunday": "2026-11-22", "episode": {"sunday": "2026-11-22"}, "stages": stages}
+    (folder / "production.json").write_text(json.dumps(record))
+    store = review_gates.Store(work)
+    layers = {layer["id"]: layer["state"] for layer in store.index("rehearsal-x")["progress"]["layers"]}
+    assert layers == {"l0": "done", "l1": "done", "l2": "pending", "l3": "pending", "l4": "pending"}
+
+    record.update(state="published", stages={**stages, **{name: {"state": "done"} for name in (
+        "l4.config", "l4.preflight", "l4.assets", "l4.stage1", "l4.deploy1", "l4.verify", "l4.stage2",
+        "l4.reading_pdf", "l4.deploy2", "l4.readback", "l4.gate", "gate.publish", "wait.publish", "gate.confirm", "wait.confirm")}})
+    (folder / "production.json").write_text(json.dumps(record))
+    layers = {layer["id"]: layer["state"] for layer in store.index("rehearsal-x")["progress"]["layers"]}
+    assert layers["l4"] == "done" and layers["l0"] == "done"
+
+
 def schema(name):
     return json.loads((ROOT / "schemas" / f"sermon-review-{name}-v1.schema.json").read_text(encoding="utf-8"))
 
