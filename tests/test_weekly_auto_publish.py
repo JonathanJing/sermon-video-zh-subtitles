@@ -229,7 +229,8 @@ def test_after_the_track_reviews_the_page_is_prepared_and_nothing_is_deployed_be
     assert data["intent"]["pageId"] == PAGE and data["intent"]["origin"] == ORIGIN and [d["n"] for d in data["deployments"]] == [1, 2]
     assert not data["deployments"][0]["touchesOtherPages"] and data["deployments"][1]["touchesOtherPages"]
     assert f"/alignment/{PAGE}.json" in data["deployments"][1]["changes"] and f"/english-reference/{PAGE}.json" in data["deployments"][1]["changes"]
-    assert [item["ok"] for item in data["preconditions"]] == [True, True, None, True, True, None, None], "what was not checked says so"
+    assert [item["key"] for item in data["preconditions"]] == ["english", "reviews", "preflight", "publishCheck", "devGate", "concurrency"]
+    assert [item["ok"] for item in data["preconditions"]] == [True, True, True, True, None, None], "what was not checked says so"
     assert data["page"]["locales"][2]["url"] == f"{ORIGIN}/pages/{PAGE}/es/index.html"
     assert any("研读手册条目" in text for text in data["afterPublish"]) and any("统计目录" in text for text in data["afterPublish"])
     assert driver.notifier().titles()[-1] == "[同行] 待授权 · 发布"
