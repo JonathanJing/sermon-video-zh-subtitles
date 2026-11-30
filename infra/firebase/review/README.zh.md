@@ -9,6 +9,8 @@
 
 `.firebaserc`、`services/review/server-config.json` 只在本机，不进 Git。
 
+函数的源码由 `predeploy` 把 `services/review/` 同步到本目录下的 `functions/`，并在那里 `npm ci`（`firebase-tools` 15 拒绝 `source` 指向项目目录之外，第一次按原路径部署会报 `outside of project directory`；没有本地 `firebase-functions` 又会在分析源码时报 `Couldn't find firebase-functions`）。`functions/` 是每次部署前重建的暂存目录，也不进 Git；要部署的内容仍以 `services/review/` 为准。
+
 ## 第一次部署（在生产 Mac 上）
 
 下面以讲道正式站所在的项目 `ai-for-god-caption-dev` 为例；换项目只需改 `PROJECT` 和配置里的名字。部署用 Node 22。
@@ -52,8 +54,8 @@ firebase functions:secrets:set REVIEW_OAUTH_CLIENT_SECRET --project=$PROJECT
 cp services/review/server-config.example.json services/review/server-config.json
 open -e services/review/server-config.json
 
-# 7. 部署
-(cd services/review && npm ci --ignore-scripts)
+# 7. 部署（predeploy 会把 services/review 同步到本目录的 functions/ 并装好依赖）
+(cd services/review && npm ci --ignore-scripts)   # 只为在 services/review 跑测试；部署不需要
 cd infra/firebase/review
 firebase deploy --only functions:review,firestore:sermon-review,hosting:sermonReview --project=$PROJECT
 cd -
