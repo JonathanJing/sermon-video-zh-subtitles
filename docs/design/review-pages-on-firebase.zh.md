@@ -1,6 +1,6 @@
 # 生产进度与审核页托管到 Firebase
 
-状态：**代码和测试已完成（2026-11-29），还没有部署，也没有在手机上走过一遍。** 部署步骤见 [infra/firebase/review](../../infra/firebase/review/README.zh.md)。本页只讲设计：为什么这样分、权威在哪、决定怎样回到生产机。审核页本身、决定格式和通知见[人工审核页与通知](review-gates-and-notifications.zh.md)。
+状态：**云端已部署并跑通 Google 登录（2026-11-30，https://ai-for-god-sermon-review.web.app），桌面浏览器验过登录和播放；手机和第二个账号还没走过。** 部署步骤见 [infra/firebase/review](../../infra/firebase/review/README.zh.md)。本页只讲设计：为什么这样分、权威在哪、决定怎样回到生产机。审核页本身、决定格式和通知见[人工审核页与通知](review-gates-and-notifications.zh.md)。
 
 ## 要解决的问题
 
@@ -58,6 +58,28 @@ weekly_auto.py 核对哈希 → 收据 → 下一步
 - 不在云端运行任何生产步骤；生产机关机时，页面能看进度、能提交决定，但什么都不会往下走。
 - 不改审核页的判断规则、决定格式和通知规则；通知链接在装好同步器后改指向托管站点（`local.json` 的 `cloudReviewBaseUrl`），没装时仍是 tailnet 地址。
 
-## 还没有验证的
+## 部署状态（2026-11-29）
 
-部署、Google 登录、手机上播放签名地址的音频与拖动、从托管页提交一次决定并在生产机上生效：这些都要在部署后实测，结果写进运行报告。`tracker-remote-review-bridge.zh.md` 里的 Callable + 指令队列设计没有采用：现在的审核任务存储已经有幂等和版本核对，直接复用比另立指令合同少一层。
+已经建好并实测的：
+
+- 项目 `ai-for-god-caption-dev` 里新建：命名数据库 `sermon-review`（us-west1；三个集合组的 `expiresAt` 都开了 TTL，部署时三条里两条 ACTIVE、一条还在 CREATING）、私有桶 `ai-for-god-sermon-review-private`（不公开，60 天删除）、运行身份 `sermon-review-runtime`（只对这个数据库 `datastore.user`、只读这个桶、给自己签发媒体地址）、Hosting 站点 `ai-for-god-sermon-review`。
+- 函数 `sermonReview`（us-west1、Node 22、自定义运行身份、两个 Secret）部署成功。未登录访问 `/api/gates` 返回 401 `login_required`；`/auth/login` 返回带 state、nonce 和签名 `__session` 的 302 到 Google。
+- 托管页与集成分支的 `apps/review-web/` 逐字节一致（`index.html`、`english.html`、`gate.mjs` 比对相同）；严格 CSP、`noindex`、`no-cache` 响应头生效。
+- 同步器推过一次：`20261128-sermon`、`rehearsal-20261125-full`、`rehearsal-20261125-paid` 三期总览、15 个审核任务、约 1.37 GB 媒体对象，Firestore 里 `reviewProductions` 和 `reviewGates` 都有数据。
+
+接通 Google 登录（2026-11-30）：
+
+- OAuth Web 客户端 `sermon review pages` 建在 `ai-for-god-caption-dev` 里：External + 测试状态，测试用户 `achillesjing@gmail.com`、`jonathanjing777@gmail.com`，已授权重定向 URI `https://ai-for-god-sermon-review.web.app/auth/callback`。客户端密钥只存 Secret Manager 的 `REVIEW_OAUTH_CLIENT_SECRET`，`services/review/server-config.json` 的 `oauthClientId` 是正式值，函数已重新部署。
+- 桌面 Chrome 实测整条链路：未登录打开站点 → `/auth/login` → Google 选账号 → 同意 → 回到 `/auth/callback` → 总览页显示本期、两句已完成、云端同步时间。会话是 14 天的 `__session`。
+- 音频实测：审核页点 ▶，`/files/...` 由函数签发短时地址，`<audio>` 的 `readyState` 到 4、1.2 秒的切片播完无错误。
+- 常驻同步器已装：LaunchAgent `org.sermonvideo.weekly-auto.cloud-sync`，每 15 秒；`local.json` 的 `cloudReviewBaseUrl` 已指向托管站点，周产通知链接从此走云端。日志在 `~/Library/Application Support/org.sermonvideo.weekly-auto/cloud-sync.log`。
+
+还没有验证的：
+
+- 不在白名单里的账号被拒（手里没有第二个 Google 账号；函数单测覆盖了拒绝路径，但没有实测页面上那句「这个 Google 账号不能查看审核页」）。
+- 手机上打开、播放和拖动（只在桌面 Chrome 验过，托管的是同一份页面）。
+- 从托管页提交一次决定、在生产机上核对哈希并生效（现在同步器在跑，但没有提交过新的决定）。
+
+## 不采用的方案
+
+`tracker-remote-review-bridge.zh.md` 里的 Callable + 指令队列设计没有采用：现在的审核任务存储已经有幂等和版本核对，直接复用比另立指令合同少一层。

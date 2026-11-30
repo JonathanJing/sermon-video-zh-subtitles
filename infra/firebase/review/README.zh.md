@@ -4,10 +4,12 @@
 
 | 文件 | 作用 |
 |---|---|
-| `firebase.json` | Hosting 目标 `sermonReview`（静态页直接取 `apps/review-web/`，不构建）；`/api/**`、`/files/**`、`/auth/**` 转给函数 `sermonReview`（us-west1）；函数代码库 `review`（`services/review/`）；命名数据库 `sermon-review` 的规则 |
+| `firebase.json` | Hosting 目标 `sermonReview`（静态页由 predeploy 从 `apps/review-web/` 同步到 `public/`，不构建）；`/api/**`、`/files/**`、`/auth/**` 转给函数 `sermonReview`（us-west1）；函数代码库 `review`（`services/review/`）；命名数据库 `sermon-review` 的规则 |
 | `firestore.rules` | 全部拒绝：浏览器不能直接读写，函数和生产机经 IAM 访问 |
 
 `.firebaserc`、`services/review/server-config.json` 只在本机，不进 Git。
+
+`firebase-tools` 15 拒绝 `source`/`public` 指向项目目录之外（报 `outside of project directory`），所以这里让 predeploy 先把要部署的东西复制进本目录：`functions/` 来自 `services/review/`（并在那里 `npm ci`，否则分析源码时报 `Couldn't find firebase-functions`），`public/` 来自 `apps/review-web/`。两个目录都是每次部署前重建的暂存副本，不进 Git；要部署的内容仍以源目录为准。
 
 ## 第一次部署（在生产 Mac 上）
 
@@ -52,8 +54,8 @@ firebase functions:secrets:set REVIEW_OAUTH_CLIENT_SECRET --project=$PROJECT
 cp services/review/server-config.example.json services/review/server-config.json
 open -e services/review/server-config.json
 
-# 7. 部署
-(cd services/review && npm ci --ignore-scripts)
+# 7. 部署（predeploy 把 services/review 同步到 functions/、装好依赖，把 apps/review-web 同步到 public/）
+(cd services/review && npm ci --ignore-scripts)   # 只为在 services/review 跑测试；部署不需要
 cd infra/firebase/review
 firebase deploy --only functions:review,firestore:sermon-review,hosting:sermonReview --project=$PROJECT
 cd -

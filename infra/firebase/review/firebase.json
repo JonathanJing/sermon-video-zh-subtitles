@@ -1,7 +1,10 @@
 {
   "hosting": {
     "target": "sermonReview",
-    "public": "../../../apps/review-web",
+    "public": "public",
+    "predeploy": [
+      "rsync -a --delete --exclude node_modules ../../../apps/review-web/ public/"
+    ],
     "cleanUrls": false,
     "ignore": [
       "**/.*",
@@ -65,7 +68,11 @@
   },
   "functions": [
     {
-      "source": "../../../services/review",
+      "source": "functions",
+      "predeploy": [
+        "rsync -a --delete --exclude node_modules --exclude test ../../../services/review/ functions/",
+        "npm ci --prefix functions --ignore-scripts --no-audit --no-fund"
+      ],
       "codebase": "review",
       "ignore": [
         "node_modules",
