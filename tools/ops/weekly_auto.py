@@ -291,7 +291,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         thread = record.get("mailThread")
         if not thread:
             prefix = "[同行·演练]" if record.get("rehearsal") else "[同行]"
-            thread = {"subject": f"{prefix} {record.get('sunday') or record['production']} · 本期审核", "ids": []}
+            thread = {"subject": f"{prefix} {record.get('sunday') or record['production']} 主日 · 本期审核", "ids": []}
             record["mailThread"] = thread
         return thread
 
@@ -303,6 +303,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         thread = self.mail_thread(record)
         identifier = notify.message_id()
         message = replace(message, subject=(f"Re: {thread['subject']}" if thread["ids"] else thread["subject"]),
+                          email_body=notices.email_body(built, rehearsal=bool(record.get("rehearsal"))),
                           message_id=identifier, in_reply_to=thread["ids"][-1] if thread["ids"] else None,
                           references=" ".join(thread["ids"][-20:]) or None)
         return message, identifier

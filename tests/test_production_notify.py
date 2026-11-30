@@ -222,6 +222,28 @@ class EmailChannelTests(unittest.TestCase):
         body = mail.get_content()
         assert body.startswith("待批准 · 英文表") and "457 句" in body
 
+    def test_a_threaded_email_uses_its_written_body_and_a_level_header(self):
+        seen = {}
+
+        class FakeSMTP:
+            def __init__(self, host, port, timeout):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+            def login(self, user, password):
+                pass
+            def send_message(self, mail):
+                seen["mail"] = mail
+
+        text = "待批准 · 英文表\n\n457 句\n\n审核页：https://example.test/e\n\n直接回复这封邮件不会改变生产。"
+        message = notify.Message("t", "b", "active", subject="[同行] 2026-11-22 主日 · 本期审核", email_body=text)
+        assert notify.send_email(message, credentials=("s@example.com", "pw", "r@example.com"), smtp_factory=FakeSMTP)
+        mail = seen["mail"]
+        assert mail.get_content().strip() == text
+        assert mail["X-Bark-Level"] == "active" and "bark-level=" not in mail.get_content()
+
     def test_only_real_addresses_are_sent_and_none_means_no_send(self):
         self.assertEqual(notify.email_recipients("a@example.com, , b@example.com; A@EXAMPLE.com"),
                          ["a@example.com", "b@example.com"])

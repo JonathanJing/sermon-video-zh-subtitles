@@ -114,6 +114,10 @@ EVENTS = {
 }
 
 EMAIL_LEVELS = ("active", "timeSensitive", "critical")
+# The email is read on a phone, away from the page: say what this is, which step, what to do,
+# where, and that a reply does not submit anything. The subject is the production's thread
+# subject (weekly_auto threads every later message as a reply).
+EMAIL_TAIL = "直接回复这封邮件不会改变生产；需要你决定时，请在页面上提交。\n这是自动通知，发给本期审核人。"
 _PATH = re.compile(r"(?:/Users|/home|/private|/var/folders)/[^\s,;，。]+|artifacts/[^\s,;，。]+")
 _KEY = re.compile(r"\bsk-[A-Za-z0-9_-]{6,}")
 
@@ -122,6 +126,25 @@ def safe_text(value, limit: int = 300) -> str:
     """What may leave the Mac: no path, no key, one line."""
     text = _KEY.sub("<key>", _PATH.sub("<path>", str(value if value is not None else "")))
     return re.sub(r"\s+", " ", text).strip()[:limit]
+
+
+def email_body(notice: dict, *, rehearsal: bool = False) -> str:
+    """The whole email for one notice, in the order a phone reader needs it.
+
+    The subject stays the production's thread subject, so the step this message is about has to
+    be the first line. The link and the "a reply changes nothing" line follow."""
+    step = notice["title"]
+    for prefix in (REHEARSAL_PREFIX, PREFIX):
+        step = step.replace(prefix, "", 1).strip()
+    lines = []
+    if rehearsal:
+        lines += ["演练 · 这不是真实审核，提交的决定不产生任何批准。", ""]
+    lines += [step, "", notice["body"]]
+    if notice.get("url"):
+        label = "审核页" if notice.get("link") == "gate" else "页面"
+        lines += ["", f"{label}：{notice['url']}"]
+    lines += ["", EMAIL_TAIL]
+    return "\n".join(lines)
 
 
 def safe_url(value) -> str | None:
@@ -167,7 +190,7 @@ def build(event: str, *, production: str, kind: str | None = None, locale: str |
         raise KeyError(f"{event} needs a gate kind")
     link_url = safe_url(url)
     key = ":".join(str(part) for part in (event, production, stage or "-", fields.get("revision", "-")) if part)
-    return {"event": event, "sender": sender, "key": key, "level": level, "email": level in EMAIL_LEVELS,
+    return {"event": event, "sender": sender, "key": key, "level": level, "email": level in EMAIL_LEVELS, "link": link,
             "title": f"{REHEARSAL_PREFIX if rehearsal else PREFIX} {title.format_map(values)}", "body": body.format_map(values),
             "url": link_url if link != "none" else None, "stage": stage,
             "linkMissing": link in ("gate", "drive") and link_url is None}

@@ -66,6 +66,7 @@ class Message:
     sound: str | None = None
     volume: str | None = None  # Bark: 0-10, critical-alert ringtone volume only
     subject: str | None = None       # email thread subject; the Bark title when unset
+    email_body: str | None = None    # complete email text; the Bark body when unset
     message_id: str | None = None    # one per email, so the next one can reply to it
     in_reply_to: str | None = None
     references: str | None = None
@@ -160,11 +161,13 @@ def send_email(message: Message, *, credentials: tuple[str, str, str] | None = N
         # Outlook and Apple Mail flag these; Gmail decides "Important" on its own.
         mail["Importance"] = "high"
         mail["X-Priority"] = "1 (Highest)"
-    # A thread keeps one subject for the whole production, so the step it is about goes first in
-    # the body; the Bark title is unchanged.
-    body = f"{message.title}\n\n{message.body}" if message.subject else message.body
-    body = f"{body}\n\n{message.url}" if message.url else body
-    mail.set_content(f"{body}\n\nbark-level={message.level}")
+    mail["X-Bark-Level"] = message.level
+    if message.email_body:                              # the producer wrote the whole email
+        mail.set_content(message.email_body)
+    else:                                               # a one-off message: title, body, link
+        body = f"{message.title}\n\n{message.body}" if message.subject else message.body
+        body = f"{body}\n\n{message.url}" if message.url else body
+        mail.set_content(body)
     factory = smtp_factory or smtplib.SMTP_SSL
     try:
         with factory(SMTP_HOST, SMTP_PORT, timeout=15) as client:

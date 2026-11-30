@@ -95,6 +95,20 @@ def test_a_reminder_every_half_hour_and_never_in_quiet_hours():
     assert all(row["remindAfterMinutes"] == 30 for row in notices.table() if "remindAfterMinutes" in row)
 
 
+def test_email_copy_leads_with_the_step_and_says_a_reply_changes_nothing():
+    opened = notices.build("gate.opened", production="p", kind="english", url=URL, **FIELDS)
+    body = notices.email_body(opened)
+    assert body.startswith("待批准 · 英文表\n\n") and "[同行]" not in body
+    assert "457 句" in body and f"审核页：{URL}" in body
+    assert body.endswith("这是自动通知，发给本期审核人。")
+    rehearsal = notices.email_body(notices.build("gate.opened", production="p", kind="english", url=URL,
+                                                 rehearsal=True, **FIELDS), rehearsal=True)
+    assert rehearsal.startswith("演练 · 这不是真实审核") and "\n\n待批准 · 英文表\n\n" in rehearsal
+    failed = notices.build("stage.failed", production="p", stageName="配音", errorClass="process",
+                           message="退出码 1", url=URL)
+    assert "页面：" in notices.email_body(failed), "a failure links the overview page, not a review page"
+
+
 def test_critical_message_is_silent_but_breaks_through():
     message = notices.to_message(notices.build("paid.unknown_outcome", production="p", stageName="英文转写"))
     assert (message.level, message.volume, message.sound) == ("critical", "0", "bell")

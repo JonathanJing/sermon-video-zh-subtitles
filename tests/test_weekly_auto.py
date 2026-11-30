@@ -454,13 +454,15 @@ def test_one_reminder_after_the_waiting_time(driver, monkeypatch):
 def test_every_email_of_a_production_is_one_thread(driver):
     record = start(driver)                                   # the kickoff gate opens and emails
     name = record["production"]
-    thread_subject = f"[同行] {record['sunday']} · 本期审核"
+    thread_subject = f"[同行] {record['sunday']} 主日 · 本期审核"
 
     def emails():
         return [message for message in driver.notifier().messages if message.subject]
     first = emails()[0]
     assert first.subject == thread_subject and first.message_id
     assert not first.in_reply_to and not first.references, "the first email starts the thread"
+    assert first.email_body.startswith("待确认 · 开工决定\n\n"), "the step leads the body, without the [同行] prefix"
+    assert "审核页：https://" in first.email_body and first.email_body.endswith("这是自动通知，发给本期审核人。")
     submit(driver, name, "l0.decisions", kickoff_payload(driver, name), key="a" * 20)
     driver.advance(name)                                     # the English gate opens and replies
     second = emails()[-1]
