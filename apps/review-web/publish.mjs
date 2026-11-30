@@ -3,6 +3,7 @@
 import { $, h, loadGate, showFatal, setupDecision, createDraft, fmtWhen, LOCALE_NAMES } from "./gate.mjs";
 
 let gate, data, decision;
+const ENV_NAMES = { production: "正式环境（线上）", staging: "预览环境", dev: "开发环境" };
 const MAX_DEPLOYMENTS = 3;
 
 function statusItem(ok, title, detail) {
@@ -16,7 +17,7 @@ function collect(verdict) {
   const notReady = data.deliverables.filter(item => item.deliver && item.state !== "ready");
   let blocked = null;
   if (failing.length) blocked = `发布前条件有 ${failing.length} 项没过：${failing[0].label}`;
-  else if (data.deployments.length > MAX_DEPLOYMENTS) blocked = `计划了 ${data.deployments.length} 次部署，超过 ${MAX_DEPLOYMENTS} 次上限，先查清单是不是没列全`;
+  else if (data.deployments.length > MAX_DEPLOYMENTS) blocked = `计划了 ${data.deployments.length} 次上线，超过 ${MAX_DEPLOYMENTS} 次上限，先查清单是不是没列全`;
   else if (notReady.length) blocked = `要交付的 ${notReady[0].label} 还没准备好`;
   const other = data.deployments.filter(d => d.touchesOtherPages);
   return {
@@ -25,11 +26,11 @@ function collect(verdict) {
       authorizedDeployments: verdict === "approved" ? data.deployments.map(d => d.n) : [],
       acknowledgedOtherPageChanges: other.map(d => d.n), maxDeployments: MAX_DEPLOYMENTS },
     summary: [
-      verdict === "approved" ? `授权发布 ${data.intent.pageId} 到 ${data.intent.environment}` : "暂不发布，不会做任何部署",
-      `发布意图 ${data.intent.id}：${data.deployments.length} 次部署`,
+      verdict === "approved" ? `授权发布 ${data.intent.pageId} 到 ${data.intent.environment}` : "暂不发布，什么都不会上线",
+      `这次发布 ${data.intent.id}：${data.deployments.length} 次上线`,
       ...data.deployments.map(d => `第 ${d.n} 次：${d.label}${d.touchesOtherPages ? "（会改动其他页面）" : ""}`),
-      `七件套交付 ${data.deliverables.filter(d => d.deliver).length} 件，不交付 ${data.deliverables.filter(d => !d.deliver).length} 件`,
-      verdict === "approved" ? "授权后自动部署、核验、过发布门禁；之后请你在手机上确认" : "准备好的文件保留，等你再授权",
+      `交付 ${data.deliverables.filter(d => d.deliver).length} 件，不交付 ${data.deliverables.filter(d => !d.deliver).length} 件（共 ${data.deliverables.length} 件）`,
+      verdict === "approved" ? "授权后自动上线、核对、过发布前检查；之后请你在手机上确认" : "准备好的文件保留着，等你再授权",
     ],
   };
 }
@@ -39,10 +40,10 @@ async function main() {
   data = gate.data;
   const intent = data.intent, page = data.page;
   $("intent").replaceChildren(
-    h("dt", { text: "发布意图" }), h("dd", { class: "mono", text: intent.id }),
+    h("dt", { text: "这次发布" }), h("dd", { class: "mono", text: intent.id }),
     h("dt", { text: "页面" }), h("dd", { class: "mono", text: intent.pageId }),
-    h("dt", { text: "环境" }), h("dd", { text: `${intent.environment} · ${intent.origin}` }),
-    h("dt", { text: "性质" }), h("dd", { text: intent.kindLabel }),
+    h("dt", { text: "上线环境" }), h("dd", { text: `${ENV_NAMES[intent.environment] || intent.environment} · ${intent.origin}` }),
+    h("dt", { text: "类型" }), h("dd", { text: intent.kindLabel }),
     h("dt", { text: "准备完成" }), h("dd", { text: fmtWhen(intent.preparedAt) }));
   $("meta-facts").replaceChildren(
     h("dt", { text: "日期" }), h("dd", { text: page.date }),

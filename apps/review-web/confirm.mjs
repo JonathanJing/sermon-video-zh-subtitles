@@ -61,9 +61,9 @@ async function main() {
   const published = data.published;
   $("published").replaceChildren(
     h("dt", { text: "页面" }), h("dd", { class: "mono", text: data.pageId }),
-    h("dt", { text: "部署完成" }), h("dd", { text: fmtWhen(published.deployedAt) }),
-    h("dt", { text: "发布门禁" }), h("dd", { text: published.gate }),
-    h("dt", { text: "浏览器冒烟" }), h("dd", { text: published.smoke }),
+    h("dt", { text: "上线完成" }), h("dd", { text: fmtWhen(published.deployedAt) }),
+    h("dt", { text: "上线前自动检查" }), h("dd", { text: published.gate }),
+    h("dt", { text: "浏览器打开检查" }), h("dd", { text: published.smoke }),
     h("dt", { text: "现场验收" }), h("dd", { text: "没有做，不在这一页的范围内" }));
   const missing = data.notDelivered || [];          // what this publish intent left out: said here so nobody assumes it is live
   $("not-delivered-block").hidden = !missing.length;

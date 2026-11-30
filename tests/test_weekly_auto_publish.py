@@ -260,7 +260,7 @@ def test_an_authorization_makes_exactly_the_two_deployments_then_the_gate_then_t
     assert record["stages"]["gate.confirm"]["state"] == "done" and record["stages"]["wait.confirm"]["state"] == "waiting"
     confirm = driver.store.descriptor(NAME, "l4.device-confirm", REVIEWER)
     assert confirm["state"] == "open" and confirm["data"]["pageId"] == PAGE and len(confirm["data"]["locales"]) == 3
-    assert len(confirm["data"]["notDelivered"]) == 2 and "没有做浏览器冒烟" in confirm["data"]["published"]["smoke"]
+    assert len(confirm["data"]["notDelivered"]) == 2 and "没有真的用浏览器打开看过" in confirm["data"]["published"]["smoke"]
     assert driver.notifier().titles()[-2:] == ["[同行] 已生效 · 发布", "[同行] 已发布 · 请在手机上确认"]
     # the reviewer looks at the page on a device: only then is the production complete
     decide(driver, "l4.device-confirm", {"pageId": PAGE, "locales": {}}, key="q" * 20, checks=("thisDevice",))

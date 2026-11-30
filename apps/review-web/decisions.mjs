@@ -122,7 +122,7 @@ function collect(verdict) {
       verdict === "approved" ? "按以下决定开工，之后不再改" : "暂不开工，等你处理备注里的问题",
       `${label("form")} · ${label("locales")} · ${label("sync")} · ${label("publish")}`,
       `讲员 ${label("speakerId")} · 讲题「${state.titles[picked[0]] || "未填"}」`,
-      `窗口 ${fmtClock(start)}–${fmtClock(end)} · 七件套交付 ${state.deliverables.filter(d => d.deliver).length} 件`,
+      `范围 ${fmtClock(start)}–${fmtClock(end)} · 交付 ${state.deliverables.filter(d => d.deliver).length} / ${state.deliverables.length} 件`,
       read ? (read.understood.length ? `本期经文：${read.understood.join("；")}` : "本期经文：没有填，只认讲员说出出处的读经") : null,
       changed.length ? `与默认不同：${changed.map(key => ({ title: "标题", window: "窗口", deliverables: "交付范围", passages: "本期经文" })[key]
         || data.choices.find(c => c.key === key).label).join("、")}` : "全部按默认值",
@@ -148,7 +148,7 @@ async function main() {
     h("dt", { text: "文件" }), h("dd", {}, source.fileUrl ? h("a", { href: source.fileUrl, target: "_blank", rel: "noopener", text: source.fileName }) : source.fileName),
     h("dt", { text: "大小与时长" }), h("dd", { text: `${(source.sizeBytes / 1e9).toFixed(2)} GB · ${fmtDuration(source.durationSeconds)}` }),
     h("dt", { text: "上传时间" }), h("dd", { text: fmtWhen(source.uploadedAt) }),
-    h("dt", { text: "媒体哈希" }), h("dd", { class: "mono", title: source.sha256, text: short(source.sha256) }),
+    h("dt", { text: "文件指纹（媒体）" }), h("dd", { class: "mono", title: source.sha256, text: short(source.sha256) }),
     h("dt", { text: "来源署名" }), h("dd", { text: source.attribution }),
     h("dt", { text: "自动开工依据" }), h("dd", { text: source.authorization }));
   $("plan").replaceChildren(...data.plan.map(step => h("li", {}, h("span", { class: "mark", text: "·" }),

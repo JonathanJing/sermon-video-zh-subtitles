@@ -464,8 +464,8 @@ class PublishStages:
         intent, origin = _read(folder / "publish-intent.json"), _read(folder / "preflight.json")["origin"]
         last = intent["deployments"][str(max(int(n) for n in intent["deployments"]))]
         data = {"pageId": page["pageId"],
-                "published": {"deployedAt": last["at"], "gate": "机器核对：通过（目录、release、资产、英文对照" + ("、对齐" if self.aligns(record) else "") + "）",
-                              "smoke": "没有做浏览器冒烟；回读和门禁只核对文件"},
+                "published": {"deployedAt": last["at"], "gate": "机器核对：通过（目录、上线版本、文件、英文对照" + ("、时间对齐" if self.aligns(record) else "") + "）",
+                              "smoke": "没有真的用浏览器打开看过；这一项只核对了文件"},
                 "locales": [{"locale": locale, "url": f"{origin}/pages/{page['pageId']}/{locale}/index.html", "appUrl": None} for locale in page["locales"]],
                 "items": [{"key": "plays", "label": "音频能播放", "required": True}, {"key": "captions", "label": "字幕跟着音频走", "required": True},
                           {"key": "english", "label": "英文对照显示", "required": False}, {"key": "app", "label": "App 里能看到本页", "required": False}],

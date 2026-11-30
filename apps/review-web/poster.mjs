@@ -5,7 +5,7 @@ import { $, h, demo, loadGate, showFatal, setupDecision, createDraft, LOCALE_NAM
 let gate, data, decision, draft;
 const state = { choice: null, next: "redraw" };
 const NEXT = { redraw: "同一个概念重画", redesign: "换概念重新设计", skip: "本周不发海报" };
-const TIER = { title: "标题", scripture: "经文", teaching: "讲解", illustration: "例子" };
+const TIER = { title: "标题", scripture: "经文", passage: "经文段落", teaching: "讲解", illustration: "例子" };
 
 // A real page shows the composed PNG; the demo has no files, so it draws a labelled placeholder.
 function imageUrl(path, label) {
@@ -67,9 +67,9 @@ async function main() {
   $("concept").replaceChildren(
     h("dt", { text: "概念" }), h("dd", { text: concept.concept }),
     h("dt", { text: "画面主体" }), h("dd", { text: concept.primarySubject }),
-    h("dt", { text: "立足点" }), h("dd", { text: `${TIER[concept.anchorTier] || concept.anchorTier}里的「${concept.anchorTerm}」` }),
+    h("dt", { text: "依据" }), h("dd", { text: `${TIER[concept.anchorTier] || "原文"}里的「${concept.anchorTerm}」` }),
     h("dt", { text: "为什么选它" }), h("dd", { text: data.design.why }),
-    h("dt", { text: "机器打分" }), h("dd", { text: `${concept.total} 分（这是起草模型自己打的，不是审核结论）` }));
+    h("dt", { text: "起草模型的打分" }), h("dd", { text: `${concept.total} 分（模型自己打的分，不是审核结论）` }));
   $("evidence").replaceChildren(...concept.evidence.map(row => h("li", {},
     h("span", { class: "mark", text: "·" }), h("span", {}, row.quote, h("small", { text: `${TIER[row.tier] || row.tier} · ${row.textGroupId}` })))));
   $("other-concepts").replaceChildren(...data.design.others.map(item => h("li", {},

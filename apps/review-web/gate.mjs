@@ -10,9 +10,9 @@ export const LOCALE_NAMES = { "zh-Hans": "中文", ko: "韩语", es: "西班牙�
 
 export const STATE_TEXT = {
   pending: ["还没到这一步", "机器还在准备，暂时不用看。"],
-  open: ["等你审核", "下面是机器产物，还没有人工结论。"],
-  submitted: ["决定已提交", "决定已保存，等生产机核对哈希并生成收据。"],
-  applied: ["已应用", "本机已核对哈希并生成收据。"],
+  open: ["等你审核", "下面是机器做出来的东西，还没有人下结论。"],
+  submitted: ["决定已提交", "决定已保存，等生产机核对文件指纹并生成收据。"],
+  applied: ["已应用", "生产机已核对文件指纹，收据已生成。"],
   changes_requested: ["已退回修改", "你要求修改。改完会出新版本，再请你审。"],
   stale: ["这一版已过期", "页面展示的文件已经变了，这一版不能再提交。请回总览打开新版本。"],
   skipped: ["本期不需要", "本期不走这一步。"],
@@ -112,7 +112,7 @@ export function renderState(gate) {
   const [title, detail] = STATE_TEXT[gate.state] || [gate.state, ""];
   const rehearsal = Boolean(gate.labels && gate.labels.rehearsal);
   strip.dataset.state = gate.state;
-  const shown = rehearsal && gate.state === "applied" ? "本机已核对哈希并生成演练文件。" : detail;
+  const shown = rehearsal && gate.state === "applied" ? "生产机已核对文件指纹，生成了演练文件。" : detail;
   strip.replaceChildren(h("strong", { text: `${demo ? "演示 · " : ""}${rehearsal ? "演练 · " : ""}${title}` }),
     rehearsal ? `${shown} 这是演练：提交的决定不产生任何人工批准。` : shown);
 }
@@ -127,11 +127,11 @@ function renderShell(gate) {
   const bindings = $("bindings");
   if (bindings) {
     const viewer = gate.viewer || {};
-    const source = { tailscale: "Tailscale 身份", google: "Google 账号" }[viewer.source] || viewer.source || "本机";
+    const source = { tailscale: "本机 Tailscale 账号", google: "Google 账号" }[viewer.source] || viewer.source || "本机";
     const who = viewer.login ? `${viewer.name || viewer.login}（${source}）` : "未识别";
     bindings.replaceChildren(
-      h("dt", { text: "审核者" }), h("dd", { text: who }),
-      h("dt", { text: "任务" }), h("dd", { class: "mono", text: `${gate.gateId} · 第 ${gate.revision} 版` }),
+      h("dt", { text: "提交人" }), h("dd", { text: who }),
+      h("dt", { text: "这一步" }), h("dd", { class: "mono", text: `${gate.gateId} · 第 ${gate.revision} 版` }),
       ...Object.entries(gate.bindings || {}).flatMap(([name, value]) => [
         h("dt", { class: "mono", text: name }), h("dd", { class: "mono", title: String(value), text: short(value) })]));
   }
@@ -151,9 +151,9 @@ export function renderResult(gate, last, sent) {
   const steps = [
     ["true", `决定已提交：${verdictText} · ${last.reviewer || "审核者未识别"} · ${fmtWhen(last.submittedAt)}`],
     [failed ? "failed" : String(applied), failed
-      ? (outcome === "rejected_stale" ? "本机拒绝：文件已变化，这一版作废，没有产生批准" : `本机处理失败：${last.message || "见本机日志"}`)
-      : (applied ? `本机已核对哈希并生成${gate.labels && gate.labels.rehearsal ? "演练文件（不是收据，没有人工批准）" : "收据"}${last.receiptSha256 ? ` ${short(last.receiptSha256)}` : ""}`
-        : "等待本机核对哈希并生成收据")],
+      ? (outcome === "rejected_stale" ? "生产机拒绝：文件已变化，这一版作废，没有产生批准" : `生产机处理失败：${last.message || "见生产机日志"}`)
+      : (applied ? `生产机已核对文件指纹，生成了${gate.labels && gate.labels.rehearsal ? "演练文件（不是收据，没有人工批准）" : "收据"}${last.receiptSha256 ? ` ${short(last.receiptSha256)}` : ""}`
+        : "等生产机核对文件指纹、生成收据")],
     [String(Boolean(last.nextStage)), last.nextStage ? `下一步：${last.nextStage}` : "下一步尚未开始"],
   ];
   const list = h("ol", { class: "steps" }, steps.map(([done, text]) => h("li", { dataset: { done }, text })));

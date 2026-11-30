@@ -1,7 +1,7 @@
 // l1.english-review: approve the English sentence table (Layer 1) before translation starts.
 import { $, h, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, fmtClock, fmtDuration } from "./gate.mjs";
 
-const FLAGS = { reviewer: ["你上一版改的", "good"], edited: ["机器改过", "warn"], disagree: ["两遍不一致", "warn"], number: ["数字／经文", ""], long: ["超过 12 秒", ""], scripture: ["读经", "warn"] };
+const FLAGS = { reviewer: ["你上一版改的", "good"], edited: ["机器改过字", "warn"], disagree: ["两遍不一致", "warn"], number: ["含数字或经文", ""], long: ["超过 12 秒", ""], scripture: ["读经", "warn"] };
 const KINDS = { direct_quote: "直接读经", partial_quote: "片段引用" };
 const state = { replace: {}, merge: new Set(), drop: new Set(), heard: new Set(), scripture: {}, filter: "all", query: "", editing: null };
 let gate, rows, decision, draft, spans = [];
@@ -166,8 +166,8 @@ async function main() {
     h("dt", { text: "来源文件" }), h("dd", { text: summary.fileName || "—" }),
     h("dt", { text: "媒体时长" }), h("dd", { text: fmtDuration(summary.durationSeconds) }),
     h("dt", { text: "句表" }), h("dd", { text: `${rows.length} 句，覆盖 ${fmtClock(rows[0].start)}–${fmtClock(rows[rows.length - 1].end)}` }),
-    h("dt", { text: "转写" }), h("dd", { text: summary.transcription || "—" }),
-    h("dt", { text: "要重点看" }), h("dd", { text: `机器改过 ${count("edited")} 句 · 两遍不一致 ${count("disagree")} 句 · 数字／经文 ${count("number")} 句 · 超过 12 秒 ${count("long")} 句` }),
+    h("dt", { text: "转写（怎么来的）" }), h("dd", { text: summary.transcription || "—" }),
+    h("dt", { text: "要重点看（机器提示，不一定有问题）" }), h("dd", { text: `机器替你改过 ${count("edited")} 句 · 两次转写不一样 ${count("disagree")} 句 · 含数字或经文 ${count("number")} 句 · 单句超过 12 秒 ${count("long")} 句` }),
     ...(spans.length ? [h("dt", { text: "读经" }), h("dd", { text: spans.map(span => `${KINDS[span.kind] || span.kind} ${span.displayRef}`).join("；") })] : []));
   $("window-text").textContent = `按整段媒体 ${fmtClock(summary.window.start)}–${fmtClock(summary.window.end)} 登记；句表之外的开头结尾不翻译、不配音。`;
 

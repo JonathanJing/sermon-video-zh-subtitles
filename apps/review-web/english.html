@@ -25,6 +25,7 @@
   <section class="card" aria-labelledby="facts-title">
     <header><h2 id="facts-title">来源与句表</h2></header>
     <dl class="kv" id="facts"></dl>
+    <p class="small muted">名词说明：whisper-1、gpt-4o-transcribe 是 OpenAI 的转写模型（前者给每个词的时间点，后者再转一遍做对照）；MFA 是逐词强制对齐的旧做法，这一版没有用。</p>
     <p class="lead">英文表是三种语言共用的底稿。这里批准之后才开始翻译；之后再改英文，三种语言都要跟着改。</p>
   </section>
 
@@ -34,6 +35,7 @@
       <span class="small muted" id="shown"></span>
     </header>
     <p class="lead">点 ▶ 听这一句的原声，对照文字。先看有标记的句子，不必全部看完。发现问题可以直接改字、并入上一句或删除；提交时这些修改会一并应用，被批准的是改完之后的句表。</p>
+    <p class="small muted">标记的意思：机器改过＝机器替你改过字；两遍不一致＝两次转写的文字不一样；数字／经文＝句子里有数字或经文，容易听错；读经＝讲员在念经文。</p>
     <div class="chips" id="filters" role="group" aria-label="筛选">
       <button type="button" data-filter="all" aria-pressed="true">全部</button>
       <button type="button" data-filter="flagged" aria-pressed="false">有标记</button>
@@ -60,7 +62,7 @@
       <li data-affirm="transcriptCompleteness"><span class="mark">·</span><span>文字完整<small>没有漏掉的段落，也没有原声里没有的内容。</small></span></li>
       <li data-affirm="wordAlignment"><span class="mark">·</span><span>声音和文字对得上<small>点开的句子，播放的就是这一句。</small></span></li>
       <li data-affirm="sentenceAndPauseBoundaries"><span class="mark">·</span><span>断句合理<small>该合并或删除的已经在上面标出。</small></span></li>
-      <li data-affirm="window"><span class="mark">·</span><span>窗口正确<small id="window-text">整段媒体都是要翻译的内容。</small></span></li>
+      <li data-affirm="window"><span class="mark">·</span><span>范围正确<small id="window-text">整段媒体都是要翻译的内容，开头结尾没有该跳过的部分。</small></span></li>
     </ul>
     <label class="field"><span>备注（要求修改时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">

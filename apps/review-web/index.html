@@ -26,7 +26,7 @@
     <header><h2 id="gates-title">等你的步骤</h2><span class="small muted" id="waiting"></span></header>
     <div class="overall"><progress id="overall" max="1" value="0" aria-label="本期已完成的人工步骤"></progress><span class="count" id="overall-text"></span></div>
     <ol class="gate-list" id="gates"></ol>
-    <p class="small muted" id="no-open" hidden>现在没有等你的步骤。生产到了需要人的地方会停下来，并推送这一页的链接。</p>
+    <p class="small muted" id="no-open" hidden>现在没有等你的步骤。流程走到需要人判断的地方会停下来，并把这一页的链接推给审核人。</p>
   </section>
 
   <details class="card explain" id="all-steps-card">
@@ -36,17 +36,37 @@
 
   <section class="card" aria-labelledby="now-title">
     <header><h2 id="now-title">生产机现在在做什么</h2><span class="small muted" id="heartbeat"></span></header>
+    <p class="lead">「生产机」是家里那台自动跑流程的 Mac，时间和阶段由它自己报上来。</p>
     <dl class="kv" id="now"></dl>
   </section>
 
   <details class="card explain">
     <summary>在页面上提交意味着什么</summary>
     <ul class="status-list">
-      <li><span class="mark">·</span><span>页面上的提交就是正式结论<small>每个决定都绑定页面当时展示的文件哈希，并记下提交人的 Tailscale 身份。</small></span></li>
-      <li><span class="mark">·</span><span>文件变了，旧决定作废<small>生产机在应用决定前会重新核对哈希；对不上就拒绝，不会产生批准。</small></span></li>
-      <li><span class="mark">·</span><span>机器核对不是人工结论<small>页面上标「机器核对」的内容只是帮你看，批准只来自你。</small></span></li>
+      <li><span class="mark">·</span><span>页面上的提交就是正式结论<small>每次提交都会记下页面当时的文件指纹（哈希）和你的登录账号，事后查得到是谁、在哪一版上提交的。</small></span></li>
+      <li><span class="mark">·</span><span>文件一变，旧的结论就作废<small>生产机在应用前会重新核对文件指纹；对不上就拒绝，不会算成批准。</small></span></li>
+      <li><span class="mark">·</span><span>机器核对不等于人工批准<small>机器只核对文件是否一致、格式是否齐全；内容对不对由人判断，批准只来自审核人。</small></span></li>
     </ul>
-    <p class="lead">每一步的结论各自独立：批准英文表不等于批准音轨，授权发布不等于现场验收。</p>
+    <p class="lead">这一步给所有审核人看：同一版只接受一个结论（先提交的算数），但谁都可以打开、比较、讨论。</p>
+    <p class="lead">每一步的结论各自独立：批准英文表，不等于批准配音；授权发布，也不等于现场验收。</p>
+  </details>
+
+  <details class="card explain">
+    <summary>名词说明（第一次看可以翻一下）</summary>
+    <ul class="status-list">
+      <li><span class="mark">·</span><span>生产机<small>家里那台自动跑流程的 Mac：下载、转写、翻译、配音、发布都在它上面排队做。页面里有几处也写作「本机」，说的是同一台。</small></span></li>
+      <li><span class="mark">·</span><span>云端<small>这个审核站和它的数据库。生产机大约每 15 秒把进度同步上来一次。</small></span></li>
+      <li><span class="mark">·</span><span>文件指纹（哈希）<small>由文件内容算出来的一串字符。文件一变指纹就变，用来确认你审的和生产机用的是同一份。</small></span></li>
+      <li><span class="mark">·</span><span>收据<small>生产机核对完文件指纹后写下的记录：谁、在哪一版、基于哪些文件做了这个结论。</small></span></li>
+      <li><span class="mark">·</span><span>版本<small>同一份内容每被机器改一次，版本号加一。旧版本上的结论不能带到新版本。</small></span></li>
+      <li><span class="mark">·</span><span>转写<small>把说话变成文字。</small></span></li>
+      <li><span class="mark">·</span><span>whisper-1、gpt-4o-transcribe<small>OpenAI 的两个语音转写模型：一个给每个词的时间点，另一个再转一遍，两边对照着看。</small></span></li>
+      <li><span class="mark">·</span><span>WhisperX<small>词级对齐工具，给每个词标出准确的出现时间。</small></span></li>
+      <li><span class="mark">·</span><span>MFA<small>逐词强制对齐的旧做法（Montreal Forced Aligner）。这一版流程不用它。</small></span></li>
+      <li><span class="mark">·</span><span>部署<small>把改好的页面或程序发到线上，让大家能打开。</small></span></li>
+      <li><span class="mark">·</span><span>演练<small>用真实流程跑一遍，但不产生真实批准。演练的结论只作练习。</small></span></li>
+      <li><span class="mark">·</span><span>Tailscale<small>家里 Mac 的内网通道。不用 Google 登录时，从这条路打开本机版页面。</small></span></li>
+    </ul>
   </details>
 </main>
 <script type="module" src="index.mjs"></script>

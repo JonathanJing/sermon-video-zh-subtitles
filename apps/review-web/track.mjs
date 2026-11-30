@@ -3,7 +3,7 @@
 import { $, h, demo, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, mediaUrl, fmtClock, fmtDuration, short, LOCALE_NAMES } from "./gate.mjs";
 import { createCoverage, reviewMode } from "./coverage.mjs";
 
-const FLAGS = { fixed: ["按你的要求改了", "good"], rerendered: ["重新配音", "warn"], unclear: ["没看懂要求", "bad"], revised: ["复核改过", "warn"], condensed: ["精简过", "warn"], lag: ["落后", "warn"], speaker: ["讲员存疑", "warn"], speed: ["加速过", ""], note: ["有备注", ""] };
+const FLAGS = { fixed: ["按你的要求改了", "good"], rerendered: ["重新配音", "warn"], unclear: ["没看懂要求", "bad"], revised: ["复核改过", "warn"], condensed: ["译得比较短", "warn"], lag: ["配音落后画面", "warn"], speaker: ["讲员存疑", "warn"], speed: ["加速过", ""], note: ["有备注", ""] };
 const CHANGED = ["fixed", "rerendered", "unclear"];   // what the last request for changes did to a sentence
 const TAGS = { translation: "译文", reading: "读音", facts: "数字／人名／经文", audio: "音质", sync: "不同步", other: "其他" };
 const state = { marks: {}, clipHeard: new Set(), filter: "all", query: "", follow: true, declared: false, position: 0 };
@@ -134,7 +134,7 @@ function collect(verdict) {
       `听审方式：${modeText}；按 1 倍速听了 ${fmtClock(info.heardSecondsAt1x)} / ${fmtClock(info.trackSeconds)}`,
       `逐句：标了问题 ${issues.length} 句，其余 ${passed} 句${verdict === "approved" ? "按默认通过" : "不改"}；听过 ${info.heardSentences} / ${rows.length} 句`,
       issues.length ? `要改的句子：${issues.slice(0, 8).map(r => r.id).join("、")}${issues.length > 8 ? " 等" : ""}` : "没有标问题的句子",
-      verdict === "approved" ? "收据会绑定这一版音轨的哈希；之后重配就要重新听" : "改完只重配这些句子，再请你听",
+      verdict === "approved" ? "收据会绑定这一版音轨的文件指纹；之后重配就要重新听" : "改完只重配这些句子，再请你听",
     ],
   };
 }
@@ -160,7 +160,7 @@ async function main() {
     h("dt", { text: "同步" }), h("dd", { text: sync.mode === "synced"
       ? `跟视频同步；最大落后 ${sync.maxLagSeconds.toFixed(1)} 秒，超过 8 秒的 ${sync.over8s} 句` : "独立音轨，不跟视频同步" }),
     h("dt", { text: "配音" }), h("dd", { text: data.track.voice || "—" }),
-    h("dt", { text: "音轨哈希" }), h("dd", { class: "mono", title: data.track.trackWavSha256, text: short(data.track.trackWavSha256) }));
+    h("dt", { text: "音轨指纹" }), h("dd", { class: "mono", title: data.track.trackWavSha256, text: short(data.track.trackWavSha256) }));
   const previous = data.previous;
   if (previous) {
     const count = name => previous[name].length;

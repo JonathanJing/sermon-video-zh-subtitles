@@ -25,12 +25,12 @@
   <section class="card" aria-labelledby="source-title">
     <header><h2 id="source-title">来源</h2></header>
     <dl class="kv" id="source"></dl>
-    <p class="lead">新文件一到就按默认设置自动开工：下载、转写、拆句都已经在做。这一页确认的是之后不再改的决定；在你提交之前不会开始翻译。</p>
+    <p class="lead">新文件一到，下载、转写、拆句就已经按默认设置开始跑了。这一页确认的是之后不再改的设置；你提交之前不会开始翻译。</p>
   </section>
 
   <section class="card" aria-labelledby="choices-title">
     <header><h2 id="choices-title">开工决定</h2></header>
-    <p class="lead">每一项都已按默认值填好。开工后再改任何一项都算变更，会让下游返工。</p>
+    <p class="lead">每一项都按默认值填好了，你改过的会标「你改过」。开工之后再改，下游要返工。</p>
     <div class="rows" id="choices"></div>
   </section>
 
@@ -42,7 +42,7 @@
       <button type="button" data-format="title_only" aria-pressed="false">只显示讲题</button>
       <button type="button" data-format="series_dot_title" aria-pressed="false">系列名 · 讲题</button>
     </div>
-    <p class="small muted">标题表里有这一篇时直接采用表中三语标题；表里没有，或你在这里改了，就按例外登记并写明原因。</p>
+    <p class="small muted">标题表里有的篇目，直接用表里的三种语言标题；表里没有、或你在这里改了，就按例外记下原因。</p>
   </section>
 
   <section class="card" id="passages-card" aria-labelledby="passages-title" hidden>
@@ -54,8 +54,8 @@
   </section>
 
   <section class="card" aria-labelledby="window-title">
-    <header><h2 id="window-title">窗口</h2></header>
-    <p class="lead">正式播放版通常整段都是证道，默认取整个文件。开头或结尾有不该翻译的内容时，在这里改起止秒数。</p>
+    <header><h2 id="window-title">时间范围</h2></header>
+    <p class="lead">正式播放版通常整段都是证道，所以默认取整个文件。开头或结尾有不该翻译的内容（比如片头、广告），在这里改起止秒数。</p>
     <div class="grid-2">
       <label class="field"><span>起点（秒）</span><input type="number" id="window-start" min="0" step="0.1" inputmode="decimal"></label>
       <label class="field"><span>终点（秒）</span><input type="number" id="window-end" min="0" step="0.1" inputmode="decimal"></label>
@@ -65,8 +65,8 @@
   </section>
 
   <section class="card" aria-labelledby="deliverables-title">
-    <header><h2 id="deliverables-title">交付范围（七件套）</h2></header>
-    <p class="lead">周日证道默认是一次完整发布，七件都做。本轮不做的那一件要写原因。</p>
+    <header><h2 id="deliverables-title">这一期要交付的东西（共七件）</h2></header>
+    <p class="lead">周日证道默认一次完整发布，这七件都做；本轮不做的，写一句原因。</p>
     <div class="rows" id="deliverables"></div>
   </section>
 
@@ -81,7 +81,7 @@
     <ul class="affirms" id="affirms">
       <li data-affirm="speaker"><span>讲员确认<small>这一场的讲员就是上面选的这位，声音已授权配音，选中的语言都有能力。</small></span></li>
       <li data-affirm="workload"><span>我知道听审的工作量<small>正式发布要我听完每一种语言的整轨并审译文。</small></span></li>
-      <li data-affirm="frozen"><span>这些决定就此冻结<small>开工后改任何一项都算变更，不是返工。</small></span></li>
+      <li data-affirm="frozen"><span>这些设置就此定下<small>开工后再改算变更，下游要返工。</small></span></li>
     </ul>
     <label class="field"><span>备注（暂不开工时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">
