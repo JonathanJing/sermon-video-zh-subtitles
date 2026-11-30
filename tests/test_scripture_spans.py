@@ -95,6 +95,35 @@ def test_no_mention_and_no_declared_passage_means_no_span():
     assert declared["declaredPassages"][0]["book"] == "REV" and declared["spans"][0]["canonicalRef"] == "REV 21:9-11"
 
 
+def test_declared_passages_are_read_in_the_title_tables_spelling_and_across_chapters():
+    """The same table is read by the kickoff page (tests/review-web-passages.test.mjs)."""
+    table = json.loads((ROOT / "tests" / "fixtures" / "scripture-passages.json").read_text(encoding="utf-8"))
+    for row in table["understood"]:
+        entries = l1_scripture.parse_passage(row["text"])
+        assert [[e["book"], e["chapter"], e["verseStart"], e["verseEnd"]] for e in entries] == row["chapters"], row["text"]
+        assert all(e["declared"] == row["text"] for e in entries)
+    for text in table["unparsed"]:
+        with pytest.raises(l1_scripture.AlignmentError, match="passage_unparsed"):
+            l1_scripture.parse_passage(text)
+    for row in table["split"]:
+        assert l1_scripture.split_passages(row["text"]) == row["parts"], row["text"]
+    read = l1_scripture.read_passages(["启 19:11–21:8；传 3:11", "the passage about the city"])
+    assert read == {"understood": ["启 19:11–21:8", "传 3:11"], "unparsed": ["the passage about the city"],
+                    "chapters": ["启示录 19", "启示录 20", "启示录 21", "传道书 3"]}
+
+
+def test_a_passage_across_chapters_makes_every_chapter_a_candidate():
+    plain = [s for s in READING if "Revelation" not in s and "Ecclesiastes" not in s]
+    found = l1_scripture.detect(manifest(plain), passages=["启 19:11–21:8"])
+    jsonschema.validate(found, schema("sermon-scripture-alignment-v1"))
+    assert found["candidateChapters"] == ["REV 19", "REV 20", "REV 21", "REV 22"]
+    assert [(p["chapter"], p["verseStart"], p["verseEnd"]) for p in found["declaredPassages"]] == [(19, 11, None), (20, None, None), (21, 1, 8)]
+    assert {p["declared"] for p in found["declaredPassages"]} == {"启 19:11–21:8"}
+    assert found["spans"][0]["canonicalRef"] == "REV 21:9-11", "the reading is found although the speaker never names the chapter"
+    two = l1_scripture.detect(manifest(plain), passages=["启 19:11–21:8；传 3:11"])
+    assert [span["canonicalRef"] for span in two["spans"]] == ["REV 21:9-11", "ECC 3:11"]
+
+
 def test_the_english_text_and_times_are_untouched_and_a_rerun_writes_the_same_bytes(tmp_path):
     source = manifest()
     path = tmp_path / "anchor-manifest.json"

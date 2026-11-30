@@ -36,6 +36,7 @@ from pathlib import Path
 import re
 import sys
 from typing import Any
+import unicodedata
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -46,7 +47,7 @@ from scripts import english_scripture_coverage as coverage_lib  # noqa: E402
 from scripts.build_scripture_index import BOOKS  # noqa: E402
 
 SCHEMA = "sermon-scripture-alignment-v1"
-VERSION = "2026-11-29-v1"
+VERSION = "2026-11-29-v2"                                 # v2: declared passages may span chapters and use the title table's spelling
 
 # A reading unit: at least this share of its distinct content words, and at least this many of
 # them, are found in a window of up to WINDOW_VERSES consecutive verses.
@@ -76,7 +77,12 @@ def _book_names() -> str:
 
 
 MENTION = re.compile(rf"\b(?P<book>(?:{_ORDINAL}\s+)?(?:{_book_names()}))[\s,]+(?:chapter\s+)?(?P<chapter>{_NUM})\b", re.I)
-PASSAGE = re.compile(r"^\s*(?P<book>.+?)\s+(?P<chapter>\d+)(?::(?P<start>\d+)(?:\s*-\s*(?P<end>\d+))?)?\s*$")
+# A declared passage, after normalize_passage: book, chapter, optional verse, optional "to" part.
+# apps/review-web/passages.mjs reads the same grammar on the kickoff page; tests/fixtures/scripture-passages.json
+# holds the examples both are tested against.
+PASSAGE = re.compile(r"^(?P<book>.+?)\s*(?P<chapter>[0-9]+)(?::(?P<start>[0-9]+))?(?:-(?P<to>[0-9]+)(?::(?P<toverse>[0-9]+))?)?$")
+PASSAGE_SEPARATORS = re.compile(r"[;\n、]+")
+MAX_DECLARED_CHAPTERS = 30                                # one passage spanning more chapters than this is a typo
 
 
 class AlignmentError(ValueError):
@@ -117,15 +123,80 @@ def mentioned_chapters(units: list[dict]) -> list[dict]:
     return found
 
 
-def parse_passage(text: str) -> dict:
-    """A declared passage: 'Revelation 21:9-21', 'REV 22' (chapter only) or 'ECC 3:11'."""
-    match = PASSAGE.match(text)
+def normalize_passage(text: str) -> str:
+    """One spelling for the punctuation people type: full-width forms, the dashes, 章/篇/节, 至/到."""
+    text = unicodedata.normalize("NFKC", text).strip()
+    text = re.sub(r"第\s*(?=[0-9])", "", text)
+    # Only next to a number: 诗篇 is a book name, and a book name may hold a hyphen.
+    text = re.sub(r"(?<=[0-9])\s*[章篇]\s*(?=[0-9])", ":", text)   # 21 章 9 节 -> 21:9
+    text = re.sub(r"(?<=[0-9])\s*[章篇节節]", "", text)
+    text = re.sub(r"(?<=[0-9])\s*[\-\u2010-\u2015\u2212~至到]\s*(?=[0-9])", "-", text)
+    return re.sub(r"\s*:\s*", ":", text).strip()
+
+
+def split_passages(text: str) -> list[str]:
+    """The passages in one line of text: 'Rev 21:9-21; Ecc 3:11' is two."""
+    return [part.strip() for part in PASSAGE_SEPARATORS.split(unicodedata.normalize("NFKC", text)) if part.strip()]
+
+
+def parse_passage(text: str) -> list[dict]:
+    """A declared passage as one entry per chapter it touches.
+
+    'Revelation 21:9-21', 'REV 22' (a whole chapter), 'ECC 3:11', and the forms the title table uses:
+    '启 21:9–21', '启 4–5' (chapters), '启 19:11–21:8' and '启 6–8:1' (across chapters). verseStart and
+    verseEnd are null for a whole chapter; verseEnd alone is null when the passage runs on to the end
+    of that chapter. Only the chapters are used for detection (they become candidate chapters); the
+    verses are kept as what was declared."""
+    match = PASSAGE.match(normalize_passage(text))
     book = _book(match["book"]) if match else None
     if not match or not book:
         raise AlignmentError("passage_unparsed")
-    start = int(match["start"]) if match["start"] else None
-    return {"book": book, "chapter": int(match["chapter"]), "verseStart": start,
-            "verseEnd": int(match["end"]) if match["end"] else start, "declared": text.strip()}
+    chapter, start = int(match["chapter"]), int(match["start"]) if match["start"] else None
+    to, to_verse = (int(match[name]) if match[name] else None for name in ("to", "toverse"))
+    declared = text.strip()
+    entry = lambda number, first, last: {"book": book, "chapter": number, "verseStart": first, "verseEnd": last, "declared": declared}
+    if to is None:                                          # 21 or 21:9
+        ranges = [(chapter, start, start)]
+    elif start is not None and to_verse is None:           # 21:9-21: the second number is a verse
+        ranges = [(chapter, start, to)]
+    elif to == chapter:                                     # 21:9-21:21, and the odd 21-21 and 21-21:8
+        ranges = [(chapter, start if start is not None else (1 if to_verse else None), to_verse)]
+    elif to > chapter:                                      # 4-5, 6-8:1, 19:11-21:8: the second number is a chapter
+        ranges = [(chapter, start, None), *((number, None, None) for number in range(chapter + 1, to)),
+                  (to, 1 if to_verse else None, to_verse)]
+    else:
+        raise AlignmentError("passage_unparsed")
+    if chapter < 1 or len(ranges) > MAX_DECLARED_CHAPTERS or any(
+            value is not None and value < 1 for _number, first, last in ranges for value in (first, last)) or any(
+            first is not None and last is not None and last < first for _number, first, last in ranges):
+        raise AlignmentError("passage_unparsed")
+    return [entry(*item) for item in ranges]
+
+
+def read_passages(texts: list[str]) -> dict:
+    """What a list of declared passages means, without refusing: the ones understood, the ones not,
+    and the chapters they name (in the Chinese book names the review pages use)."""
+    understood, unparsed, chapters = [], [], []
+    for text in texts:
+        for part in split_passages(text):
+            try:
+                entries = parse_passage(part)
+            except AlignmentError:
+                unparsed.append(part)
+                continue
+            understood.append(part)
+            for entry in entries:
+                label = f"{BOOKS[entry['book']][1]} {entry['chapter']}"
+                if label not in chapters:
+                    chapters.append(label)
+    return {"understood": understood, "unparsed": unparsed, "chapters": chapters}
+
+
+def book_table() -> dict:
+    """The book names parse_passage knows, for the kickoff page to check a typed passage the same way:
+    alias key (cuv_scripture._book_key of the name) -> book code, and book code -> Chinese name."""
+    return {"aliases": {**cuv_scripture.BOOK_ALIASES, "revelations": "REV"},
+            "names": {code: chinese for code, (_english, chinese) in BOOKS.items()}}
 
 
 class Chapter:
@@ -308,7 +379,7 @@ def recut(rows: list[dict]) -> dict:
 def detect(manifest: dict, *, passages: list[str] = (), edition: coverage_lib.CoverageEdition | None = None) -> dict:
     edition = edition or coverage_lib.CoverageEdition.from_path()
     units = manifest["sourceUnits"]
-    declared = [parse_passage(text) for text in passages]
+    declared = [entry for text in passages for part in split_passages(text) for entry in parse_passage(part)]
     mentions = mentioned_chapters(units)
     keys: list[tuple[str, int]] = []
     for item in [*declared, *mentions]:
@@ -404,7 +475,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--manifest", type=Path, required=True, help="anchor-manifest.json of the English table")
     parser.add_argument("--passage", action="append", default=[],
-                        help="a declared reading, e.g. 'Revelation 21:9-21' or 'REV 22'; may repeat")
+                        help="a declared reading, e.g. 'Revelation 21:9-21', 'REV 22' or '启 19:11–21:8'; may repeat")
     parser.add_argument("--out", type=Path, required=True, help="scripture.json to write")
     args = parser.parse_args(argv)
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))

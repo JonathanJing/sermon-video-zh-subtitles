@@ -178,6 +178,7 @@ video { border-radius: 10px; background: #000; max-height: 46vh; }
 .actions .buttons button { min-height: 50px; font-size: 16px; }
 .actions .hint { font-size: 13px; color: var(--muted); text-align: center; min-height: 18px; }
 .actions .hint[data-blocked="true"] { color: var(--warning); }
+#passages-read[data-blocked="true"] { color: var(--warning); }
 .actions[data-closed="true"] .buttons { display: none; }
 .actions .player { display: grid; gap: 4px; max-width: 960px; width: 100%; margin: 0 auto; }
 .actions .player audio { height: 40px; }
