@@ -11,9 +11,13 @@ writes speech.jsonl from them, so subtitles, body text and dubbing all read the 
 
 Rules (each refusal is a code on the span, never a silent rewrite):
 
-- only a span the English review confirmed as a direct_quote is replaced (`skipped_unconfirmed`,
-  `skipped_partial`); a reviewer who changed the verse range must re-run l1_scripture.py with that
-  range first (`skipped_reference_changed`);
+- only a span the English review confirmed is replaced (`skipped_unconfirmed`); a reviewer who
+  changed the verse range must re-run l1_scripture.py with that range first
+  (`skipped_reference_changed`);
+- a sentence is replaced only when every verse it holds lies wholly inside it. A verse that was
+  not read in full is never padded with unread text: its complete-verse sentences are replaced
+  and the sentences that only hold a fragment stay as the speaker said (2026-11-30 decision). A
+  span with no such sentence is `skipped_partial` and keeps the speaker's words entirely;
 - only a locale with a pinned, verified edition is replaced. zh-Hans uses CUV
   (data/scripture/cmn-cu89s.json, public domain). ko and es use the editions the repository
   already registers in scripts/scripture_editions.py (NKRV-1998, RVR60-1960): hash-pinned files
@@ -23,9 +27,8 @@ Rules (each refusal is a code on the span, never a silent rewrite):
   relabelled. Otherwise its spans are `skipped_edition_not_verified`; a usable edition whose file
   is absent or changed is `skipped_edition_unavailable`. Any other locale is
   `skipped_no_edition`;
-- each verse must sit in exactly one sentence and each sentence in the span must hold whole verses
-  (`skipped_verse_across_units`); a verse split by the transcription is re-cut in the English table
-  first, never patched here;
+- a whole verse split by the transcription across sentences is re-cut in the English table
+  (`skipped_verse_across_units` here until that re-cut has run), never patched here;
 - the text written is the pinned edition's verse text, checked equal character for character
   (`skipped_edition_missing_verse` when the edition merges or lacks a verse).
 
@@ -52,7 +55,7 @@ from scripts import scripture_editions  # noqa: E402
 SCHEMA = "sermon-scripture-locale-application-v1"
 ALIGNMENT_SCHEMA = "sermon-scripture-alignment-v1"
 REVIEW_SCHEMA = "sermon-scripture-span-review-v1"
-VERSION = "2026-11-29-v1"
+VERSION = "2026-11-30-v1"
 # The edition each locale uses. CUV is in Git and verified against its source archive. The ko and
 # es editions are the ones scripts/scripture_editions.py registers: the same registry, status and
 # hash check the Layer 2 adjudication gate uses, so the two scripture paths cannot disagree.
@@ -161,19 +164,30 @@ def check_review(review: dict | None, alignment: dict) -> dict[str, dict]:
     return decisions
 
 
-def unit_verses(span: dict) -> tuple[dict[str, list[int]], str | None]:
-    """Which whole verses each sentence of the span holds, or the reason it cannot be replaced as is."""
-    held: dict[str, list[int]] = {}
+def unit_plan(span: dict) -> dict[str, dict]:
+    """Per sentence: the whole verses it can carry, or the reason it stays as spoken.
+
+    A verse not read in full is never padded out. It blocks only the sentences that hold a
+    fragment of it; a sentence that holds another verse whole is still replaced (2026-11-30
+    decision: replace the sentences that correspond, and keep the speaker's words for the rest)."""
+    plan: dict[str, dict] = {}
     for verse in span["verses"]:
-        if len(verse["sourceUnitIds"]) != 1 or verse["startsInsideUnit"] or verse["endsInsideUnit"]:
-            return {}, "skipped_verse_across_units"
-        held.setdefault(verse["sourceUnitIds"][0], []).append(verse["verse"])
-    for numbers in held.values():
-        if numbers != list(range(numbers[0], numbers[-1] + 1)):
-            return {}, "skipped_verse_across_units"
-    if set(held) != set(span["sourceUnitIds"]):
-        return {}, "skipped_verse_across_units"
-    return held, None
+        units = verse["sourceUnitIds"]
+        whole = (bool(verse.get("wholeVerse")) and len(units) == 1
+                 and not verse["startsInsideUnit"] and not verse["endsInsideUnit"])
+        for unit_id in units:
+            entry = plan.setdefault(unit_id, {"verses": [], "reason": None})
+            if whole:
+                entry["verses"].append(verse["verse"])
+            else:
+                entry["reason"] = entry["reason"] or ("skipped_verse_across_units"
+                                                      if len(units) > 1 or verse["startsInsideUnit"] or verse["endsInsideUnit"]
+                                                      else "skipped_partial")
+    for entry in plan.values():
+        numbers = entry["verses"]
+        if entry["reason"] is None and numbers != list(range(numbers[0], numbers[-1] + 1)):
+            entry["reason"] = "skipped_verse_across_units"
+    return plan
 
 
 def apply(alignment: dict, *, locale: str, sentences: list[dict], translations: list[dict],
@@ -207,39 +221,45 @@ def apply(alignment: dict, *, locale: str, sentences: list[dict], translations: 
             record["status"] = "skipped_edition_unavailable"
         elif decision.get("decision") != "confirmed":
             record["status"] = "skipped_unconfirmed"
-        elif kind != "direct_quote":
+        elif kind not in ("direct_quote", "partial_quote"):      # only the two kinds the marker produces
             record["status"] = "skipped_partial"
         elif decision.get("reference") not in (None, span["reference"]):
             record["status"] = "skipped_reference_changed"
         else:
-            held, reason = unit_verses(span)
-            units = []
+            plan = unit_plan(span)
+            units, kept = [], []
             for unit_id in span["sourceUnitIds"]:
-                if reason:
-                    break
                 sentence_id = by_unit.get(unit_id)
+                entry = plan.get(unit_id) or {}
                 if sentence_id is None or sentence_id not in targets:
-                    reason = "skipped_unit_not_in_run"
-                    break
-                numbers = held[unit_id]
+                    kept.append({"sourceUnitId": unit_id, "reason": "skipped_unit_not_in_run"})
+                    continue
+                numbers = entry.get("verses") or []
+                if entry.get("reason") or not numbers:
+                    kept.append({"sourceUnitId": unit_id, "reason": entry.get("reason") or "skipped_partial"})
+                    continue
                 ref = cuv_scripture.Reference(span["reference"]["book"], span["reference"]["chapter"], numbers[0], numbers[-1])
                 try:
                     looked = library.lookup(ref)
                     text = looked.get("fullText", looked["text"])
                     found = library.verify_text(ref, text)      # exact, character for character
                 except cuv_scripture.CuvError:
-                    reason = "skipped_edition_missing_verse"
-                    break
+                    kept.append({"sourceUnitId": unit_id, "reason": "skipped_edition_missing_verse"})
+                    continue
                 before = targets[sentence_id]["target"]
                 units.append({"sourceUnitId": unit_id, "sentenceId": sentence_id, "verseStart": numbers[0],
                               "verseEnd": numbers[-1], "canonicalRef": found["canonicalRef"], "text": text,
                               "textSha256": text_sha(text), "spokenText": BRACKETED.sub(r"\1", text),
                               "targetBefore": before, "targetBeforeSha256": text_sha(before)})
-            if reason:
-                record["status"] = reason
-            else:
+            record["kept"] = kept
+            if units:
                 record["status"], record["units"] = "applied", units
                 replaced.extend(units)
+            else:
+                reasons = [item["reason"] for item in kept]
+                blocked = next((r for r in reasons if r in ("skipped_edition_missing_verse", "skipped_unit_not_in_run")), None)
+                record["status"] = blocked or ("skipped_partial" if span.get("kind") != "direct_quote"
+                                               else "skipped_verse_across_units")
         out_spans.append(record)
     applied = [span for span in out_spans if span["status"] == "applied"]
     status = ("skipped_no_edition" if edition is None else "skipped_edition_not_verified" if not verified
@@ -258,7 +278,8 @@ def apply(alignment: dict, *, locale: str, sentences: list[dict], translations: 
         "humanApproval": False,
         "status": status,
         "spans": out_spans,
-        "summary": {"spans": len(out_spans), "applied": len(applied), "sentencesReplaced": len(replaced)},
+        "summary": {"spans": len(out_spans), "applied": len(applied), "sentencesReplaced": len(replaced),
+                    "sentencesKept": sum(len(span.get("kept") or []) for span in out_spans)},
     }
 
 

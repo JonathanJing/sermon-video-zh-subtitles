@@ -30,7 +30,8 @@ function spanPanel(span) {
         ? t(`确认后，英文表会按经节重新切分（英文文字不变），并需要再批准一次；译文会逐节换成既有译本：${VERSIONS}。`,
           `Once confirmed, the transcript is re-split verse by verse (the English words stay the same) and needs approving once more. The translations then use published Bible versions verse by verse: ${VERSIONS}.`)
         : t(`确认后，译文会逐节换成既有译本：${VERSIONS}。`, `Once confirmed, the translations use published Bible versions verse by verse: ${VERSIONS}.`) })
-      : h("p", { class: "secondary", text: t("片段引用会按讲员的原话翻译，不替换成经文译本。", "A partial quote is translated as the speaker said it, not replaced with a Bible version.") }),
+      : h("p", { class: "secondary", text: t("没念完整的节只替换对得上整节的句子；没有完整句子的部分保留讲员原话，不会补成整节。",
+        "A verse that was not read in full replaces only the sentences that match a whole verse; a part with no complete sentence keeps the speaker's words and is not filled in with the whole verse.") }),
     span.carried ? h("p", { class: "secondary", text: t(`上一版的结论：${answerName(span.carried)}`, `Decision on the previous version: ${answerName(span.carried)}`) }) : null,
     h("div", { class: "row-tools" }, button("confirmed", answerName("confirmed")), button("as_spoken", answerName("as_spoken"))));
 }

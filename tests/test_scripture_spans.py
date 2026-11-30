@@ -204,8 +204,30 @@ def test_confirmed_whole_verses_become_cuv_text_one_verse_per_sentence():
     for unit in units:
         assert unit["text"] == library.lookup(unit["canonicalRef"])["fullText"]
     assert "[" not in units[1]["spokenText"] and "[圣]" in units[1]["text"]
-    # Confirmed, but a fragment: translated as spoken.
+    # Confirmed, but a fragment: translated as spoken, and recorded as kept.
     assert result["spans"][1]["status"] == "skipped_partial" and result["spans"][1]["units"] == []
+    assert result["spans"][1]["kept"], "a fragment sentence is recorded as kept as spoken"
+
+
+def test_a_verse_read_only_in_part_replaces_its_whole_verse_sentences_and_keeps_the_fragment():
+    """2026-11-30: a verse not read in full is not padded out. The sentences that hold whole
+    verses are replaced; the sentence that holds only part of a verse stays as the speaker said."""
+    sentences = merged(READING, 3, 4)               # 21:9 in one sentence, 21:10 in the next, 21:11 after it
+    alignment = l1_scripture.detect(manifest(sentences))
+    reading = alignment["spans"][0]
+    half = next(verse for verse in reading["verses"] if verse["verse"] == 10)
+    half["wholeVerse"] = False                              # the speaker stopped in the middle of verse 10
+    reading["kind"] = "partial_quote"
+    review = receipt(alignment, {"s01": "confirmed", "s02": "as_spoken"})
+    rows, translations = run_files(sentences)
+    result = l2_scripture.apply(alignment, locale="zh-Hans", sentences=rows, translations=translations, review=review)
+    jsonschema.validate(result, schema("sermon-scripture-locale-application-v1"))
+    span = result["spans"][0]
+    assert span["status"] == "applied"
+    assert [(unit["canonicalRef"], unit["sentenceId"]) for unit in span["units"]] == [
+        ("REV 21:9", "s0003"), ("REV 21:11", "s0005")]
+    assert span["kept"] == [{"sourceUnitId": "u0004", "reason": "skipped_partial"}]
+    assert result["summary"]["sentencesReplaced"] == 2 and result["summary"]["sentencesKept"] == 1
 
 
 def test_review_json_carries_the_verses_for_build_speech():
@@ -313,7 +335,11 @@ def test_refusals_unconfirmed_split_verse_changed_range_and_stale_receipt():
     assert [s["status"] for s in unreviewed["spans"]] == ["skipped_unconfirmed", "skipped_unconfirmed"]
     split = l2_scripture.apply(alignment, locale="zh-Hans", sentences=rows, translations=translations,
                                review=receipt(alignment, {"s01": "confirmed"}))
-    assert split["spans"][0]["status"] == "skipped_verse_across_units" and split["status"] == "skipped"
+    # The verse split by the transcription has no complete sentence, so it stays as spoken; the two
+    # whole verses after it are still replaced (2026-11-30).
+    assert split["spans"][0]["status"] == "applied" and split["status"] == "applied"
+    assert [unit["canonicalRef"] for unit in split["spans"][0]["units"]] == ["REV 21:10", "REV 21:11"]
+    assert [item["reason"] for item in split["spans"][0]["kept"]] == ["skipped_verse_across_units"] * 2
     moved = receipt(alignment, {"s01": "confirmed"})
     moved["spans"][0]["reference"] = {"book": "REV", "chapter": 21, "verseStart": 10, "verseEnd": 11}
     assert l2_scripture.apply(alignment, locale="zh-Hans", sentences=rows, translations=translations,
