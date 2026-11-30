@@ -1,6 +1,6 @@
 # 生产进度与审核页托管到 Firebase
 
-状态：**云端已部署（2026-11-29，https://ai-for-god-sermon-review.web.app），Google 登录还没接通，手机上也没走过一遍。** 部署步骤见 [infra/firebase/review](../../infra/firebase/review/README.zh.md)。本页只讲设计：为什么这样分、权威在哪、决定怎样回到生产机。审核页本身、决定格式和通知见[人工审核页与通知](review-gates-and-notifications.zh.md)。
+状态：**云端已部署并跑通 Google 登录（2026-11-30，https://ai-for-god-sermon-review.web.app），桌面浏览器验过登录和播放；手机和第二个账号还没走过。** 部署步骤见 [infra/firebase/review](../../infra/firebase/review/README.zh.md)。本页只讲设计：为什么这样分、权威在哪、决定怎样回到生产机。审核页本身、决定格式和通知见[人工审核页与通知](review-gates-and-notifications.zh.md)。
 
 ## 要解决的问题
 
@@ -67,11 +67,18 @@ weekly_auto.py 核对哈希 → 收据 → 下一步
 - 托管页与集成分支的 `apps/review-web/` 逐字节一致（`index.html`、`english.html`、`gate.mjs` 比对相同）；严格 CSP、`noindex`、`no-cache` 响应头生效。
 - 同步器推过一次：`20261128-sermon`、`rehearsal-20261125-full`、`rehearsal-20261125-paid` 三期总览、15 个审核任务、约 1.37 GB 媒体对象，Firestore 里 `reviewProductions` 和 `reviewGates` 都有数据。
 
+接通 Google 登录（2026-11-30）：
+
+- OAuth Web 客户端 `sermon review pages` 建在 `ai-for-god-caption-dev` 里：External + 测试状态，测试用户 `achillesjing@gmail.com`、`jonathanjing777@gmail.com`，已授权重定向 URI `https://ai-for-god-sermon-review.web.app/auth/callback`。客户端密钥只存 Secret Manager 的 `REVIEW_OAUTH_CLIENT_SECRET`，`services/review/server-config.json` 的 `oauthClientId` 是正式值，函数已重新部署。
+- 桌面 Chrome 实测整条链路：未登录打开站点 → `/auth/login` → Google 选账号 → 同意 → 回到 `/auth/callback` → 总览页显示本期、两句已完成、云端同步时间。会话是 14 天的 `__session`。
+- 音频实测：审核页点 ▶，`/files/...` 由函数签发短时地址，`<audio>` 的 `readyState` 到 4、1.2 秒的切片播完无错误。
+- 常驻同步器已装：LaunchAgent `org.sermonvideo.weekly-auto.cloud-sync`，每 15 秒；`local.json` 的 `cloudReviewBaseUrl` 已指向托管站点，周产通知链接从此走云端。日志在 `~/Library/Application Support/org.sermonvideo.weekly-auto/cloud-sync.log`。
+
 还没有验证的：
 
-- **Google 登录**。项目里还没有 OAuth Web 客户端，现在用的是占位 client ID 和 secret：登录会 302 到 Google 然后停在报错页。建好客户端、换掉 `services/review/server-config.json` 的 `oauthClientId`、重设 `REVIEW_OAUTH_CLIENT_SECRET` 并重新部署函数后，才谈得上登录、白名单和会话。
-- 常驻同步器（LaunchAgent）还没装。装了之后通知链接会改成托管站点，所以在登录可用以前不装。
-- 手机上播放签名地址的音频并拖动；从托管页提交一次决定、在生产机上核对哈希并生效。
+- 不在白名单里的账号被拒（手里没有第二个 Google 账号；函数单测覆盖了拒绝路径，但没有实测页面上那句「这个 Google 账号不能查看审核页」）。
+- 手机上打开、播放和拖动（只在桌面 Chrome 验过，托管的是同一份页面）。
+- 从托管页提交一次决定、在生产机上核对哈希并生效（现在同步器在跑，但没有提交过新的决定）。
 
 ## 不采用的方案
 
