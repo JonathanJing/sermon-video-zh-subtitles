@@ -160,6 +160,37 @@
           ]
         }
       }
+    },
+    "viewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "only on the hosted site: the account this page is signed in as",
+      "required": [
+        "login",
+        "source"
+      ],
+      "properties": {
+        "login": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "enum": [
+            "tailscale",
+            "google",
+            "local",
+            "demo"
+          ]
+        }
+      }
     }
   }
 }

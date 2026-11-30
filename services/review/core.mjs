@@ -157,13 +157,13 @@ export function createService({ store, config, secrets, verifyGoogleCode, now = 
   }
 
   async function index(request) {
-    requireViewer(request);
+    const viewer = requireViewer(request);
     const production = request.query.production || await store.latestProduction();
     if (!production) fail(404, 'no_production', '还没有生产');
     if (!PRODUCTION.test(production)) fail(404, 'unknown_production', '没有这个生产');
     const doc = await store.getProduction(production);
     if (!doc) fail(404, 'unknown_production', '没有这个生产');
-    return { status: 200, json: { ...JSON.parse(doc.indexJson), sync: { host: 'firebase', lastSyncAt: doc.syncedAt || null } } };
+    return { status: 200, json: { ...JSON.parse(doc.indexJson), sync: { host: 'firebase', lastSyncAt: doc.syncedAt || null }, viewer } };
   }
 
   async function loadMirror(production, gateId) {

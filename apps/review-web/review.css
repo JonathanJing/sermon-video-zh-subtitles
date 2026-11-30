@@ -46,6 +46,7 @@ a { color: var(--accent); }
 .top .back { text-decoration: none; white-space: nowrap; font-size: 14px; }
 .top-title { flex: 1; min-width: 0; }
 .top-title .sub { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-title .who { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* State strip: says plainly what the reader is looking at */
 .label-strip { margin: 0; padding: 9px 16px; font-size: 14px; border-bottom: 1px solid var(--line); background: var(--surface-soft); }

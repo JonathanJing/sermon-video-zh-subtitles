@@ -93,6 +93,7 @@ test('every data route needs a reviewer session', async () => {
   const index = await t.call({ path: '/api/gates', cookie: t.session() });
   assert.equal(index.json.production, PRODUCTION);
   assert.deepEqual(index.json.sync, { host: 'firebase', lastSyncAt: '2026-11-29T03:00:00Z' });
+  assert.deepEqual(index.json.viewer, { login: 'me@example.com', name: 'Me', source: 'google' }, 'the overview says who is signed in');
 });
 
 test('Google sign-in: state, nonce, verified email, allowlist', async () => {

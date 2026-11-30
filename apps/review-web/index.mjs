@@ -1,5 +1,6 @@
 // The hub: every step of this week's production that needs a person, and its state.
 import { $, h, demo, loadIndex, showFatal, pageHref, fmtWhen, STATE_TEXT, LOCALE_NAMES } from "./gate.mjs";
+import { greeting } from "./who.mjs";
 
 const PAGES = { decisions: "decisions.html", english: "english.html", speakers: "speakers.html", track: "track.html",
   publish: "publish.html", confirm: "confirm.html", poster: "poster.html" };
@@ -13,6 +14,10 @@ function ago(iso) {
 function render(index) {
   const episode = index.episode || {};
   $("episode").textContent = [episode.sunday, episode.title, episode.speaker].filter(Boolean).join(" · ");
+  const who = $("who");
+  const greetingText = greeting(index.viewer);
+  who.textContent = greetingText;
+  who.hidden = !greetingText;
   const open = index.gates.filter(gate => gate.state === "open");
   const strip = $("label-strip");
   strip.dataset.state = open.length ? "open" : "";
