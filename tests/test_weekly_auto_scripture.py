@@ -25,17 +25,25 @@ READING = [
 ]
 
 
+# The same reading without the sentence that names the chapter: only a declared passage can find it.
+UNANNOUNCED = [line for line in READING if "Revelation chapter 21" not in line]
+# A line of Ecclesiastes 3:11 that the speaker does not attribute, in a week whose title-table reading is Revelation.
+PROVERB = ["Good morning, church.", "Our cities are noisy and broken, and we long for something better.",
+           "He has made everything beautiful in its time.", "So hold on to that this week."]
+TITLE_TABLE_READING = "启 19:11–21:8"                      # docs/series-sermon-titles.zh.md, the week of 2026-11-22
+
+
 class ReadingRun(Run):
     """The transcription pass returns the reading above instead of the default sentences."""
 
-    def __init__(self):
+    def __init__(self, sentences=READING):
         super().__init__()
-        self.duration = 90.0
+        self.duration, self.sentences = 90.0, sentences
 
     def __call__(self, command, **kwargs):
         if any("run_with_openai_environment.py" in part for part in command):
             self.calls.append("transcribe")
-            write_transcript(Path(command[command.index("--out") + 1]), READING)
+            write_transcript(Path(command[command.index("--out") + 1]), self.sentences)
             return __import__("subprocess").CompletedProcess(command, 0, stdout="", stderr="")
         return super().__call__(command, **kwargs)
 
@@ -110,6 +118,86 @@ def test_a_week_without_scripture_readings_changes_nothing(driver, tmp_path):
     start(driver)
     gate = english(driver)
     assert gate["data"]["scripture"]["spans"] == [] and not any("scripture" in row["flags"] for row in gate["data"]["rows"])
+
+
+def kickoff_record(tmp_path):
+    return json.loads((tmp_path / "artifacts" / "weekly-auto" / NAME / "kickoff.json").read_text())
+
+
+def test_the_title_tables_reading_reaches_the_marks_and_the_kickoff_page(driver, tmp_path):
+    driver.run_command = ReadingRun(UNANNOUNCED)
+    start(driver)
+    gate = driver.store.descriptor(NAME, "l0.decisions", REVIEWER)
+    offered = gate["data"]["passages"]
+    assert (offered["basis"], offered["value"], offered["unparsed"]) == ("title_table", [TITLE_TABLE_READING], [])
+    assert offered["chapters"] == ["启示录 19", "启示录 20", "启示录 21"] and offered["detect"] is True
+    assert offered["books"]["aliases"]["启"] == "REV" and offered["books"]["names"]["REV"] == "启示录"
+    assert set(gate["episode"]) <= {"sunday", "title", "speaker"}, "the page header's schema takes nothing else"
+    assert driver.store.production(NAME)["scripture"] == {"passages": [TITLE_TABLE_READING], "source": "title_table"}
+    marks = json.loads((layer1(tmp_path) / "candidate" / "scripture.json").read_text())
+    assert {entry["declared"] for entry in marks["declaredPassages"]} == {TITLE_TABLE_READING} and marks["mentions"] == []
+    assert marks["candidateChapters"] == ["REV 19", "REV 20", "REV 21", "REV 22"]
+    span = english(driver)["data"]["scripture"]["spans"][0]
+    assert span["canonicalRef"] == "REV 21:9-11", "found although the speaker never names the chapter"
+    # a kickoff page from before the field sends no passages: the title table's reading stays, and nothing is marked again
+    submit(driver, NAME, "l0.decisions", kickoff_payload(driver, NAME), key="a" * 20)
+    driver.advance(NAME)
+    assert kickoff_record(tmp_path)["passages"] == {"declared": [TITLE_TABLE_READING], "unparsed": [], "source": "title_table", "detection": "unchanged"}
+    assert english(driver)["revision"] == 1
+
+
+def test_a_reading_declared_on_the_kickoff_page_marks_the_table_again_and_the_english_review_is_asked_again(driver, tmp_path):
+    driver.run_command = ReadingRun(PROVERB)
+    start(driver)
+    assert english(driver)["data"]["scripture"]["spans"] == [], "Ecclesiastes is not a candidate: the speaker did not name it"
+    declared = [TITLE_TABLE_READING, "传 3:11", "the passage about the city"]
+    kickoff = submit(driver, NAME, "l0.decisions", kickoff_payload(driver, NAME, passages=declared, changedFromDefaults=["passages"]), key="a" * 20)
+    early = submit(driver, NAME, "l1.english-review", {"edits": {}}, key="b" * 20)      # made on the marks from before the kickoff
+    record = driver.advance(NAME)
+    applied = driver.store.outcome(NAME, "l0.decisions", kickoff["decisionId"])
+    assert applied["outcome"] == "applied" and "重做读经标记" in applied["nextStage"] and "the passage about the city" in applied["nextStage"]
+    assert kickoff_record(tmp_path)["passages"] == {"declared": [TITLE_TABLE_READING, "传 3:11"], "unparsed": ["the passage about the city"],
+                                                    "source": "kickoff_page", "detection": "rerun"}
+    assert record["scripture"] == {"passages": [TITLE_TABLE_READING, "传 3:11"], "source": "kickoff_page"}
+    assert driver.store.outcome(NAME, "l1.english-review", early["decisionId"])["outcome"] == "rejected_stale"
+    assert not (layer1(tmp_path) / "english-source.json").exists(), "an approval of the earlier marks approves nothing"
+    again = english(driver)
+    assert (again["revision"], again["state"]) == (2, "open") and record["stages"]["wait.review"]["state"] == "waiting"
+    span = again["data"]["scripture"]["spans"][0]
+    assert (span["canonicalRef"], span["kind"], span["status"]) == ("ECC 3:11", "partial_quote", "pending")
+    submit(driver, NAME, "l1.english-review", {"edits": {}, "scripture": {"spans": {"s01": "as_spoken"}}}, key="c" * 20)
+    assert driver.advance(NAME)["state"] == "layer1_ready"
+    receipt = json.loads((layer1(tmp_path) / "scripture-review.json").read_text())
+    marks = json.loads((layer1(tmp_path) / "scripture.json").read_text())
+    assert receipt["scriptureJsonSha256"] == weekly_auto.json_sha(marks) and [p["book"] for p in marks["declaredPassages"]] == ["REV", "REV", "REV", "ECC"]
+
+
+def test_a_reading_declared_after_the_english_table_was_approved_leaves_the_approved_marks(driver, tmp_path):
+    driver.run_command = ReadingRun(PROVERB)
+    start(driver)
+    submit(driver, NAME, "l1.english-review", {"edits": {}}, key="b" * 20)
+    driver.advance(NAME)
+    approved = (layer1(tmp_path) / "scripture.json").read_bytes()
+    assert (layer1(tmp_path) / "english-source.json").is_file()
+    kickoff = submit(driver, NAME, "l0.decisions", kickoff_payload(driver, NAME, passages=["传 3:11"]), key="a" * 20)
+    record = driver.advance(NAME)
+    assert record["state"] == "layer1_ready" and english(driver)["revision"] == 1
+    assert (layer1(tmp_path) / "scripture.json").read_bytes() == approved
+    assert kickoff_record(tmp_path)["passages"] == {"declared": ["传 3:11"], "unparsed": [], "source": "kickoff_page",
+                                                    "detection": "not_applied_english_already_approved", "detectionUsed": [TITLE_TABLE_READING]}
+    assert record["scripture"] == {"passages": [TITLE_TABLE_READING], "source": "title_table"}, "the record keeps what the marks were made with"
+    assert "没有按新填的经文段重做" in driver.store.outcome(NAME, "l0.decisions", kickoff["decisionId"])["nextStage"]
+
+
+def test_with_the_marks_turned_off_a_declared_reading_is_only_recorded(driver, tmp_path):
+    driver.config["scripture"] = {"detect": False}
+    start(driver)
+    assert driver.store.descriptor(NAME, "l0.decisions", REVIEWER)["data"]["passages"]["detect"] is False
+    assert "scripture" not in english(driver)["data"]
+    submit(driver, NAME, "l0.decisions", kickoff_payload(driver, NAME, passages=["传 3:11"]), key="a" * 20)
+    submit(driver, NAME, "l1.english-review", {"edits": {}}, key="b" * 20)
+    assert driver.advance(NAME)["state"] == "layer1_ready"
+    assert kickoff_record(tmp_path)["passages"] == {"declared": ["传 3:11"], "unparsed": [], "source": "kickoff_page", "detection": "disabled"}
 
 
 def test_confirmed_verses_reach_the_chinese_speech_rows_as_cuv_and_other_languages_keep_their_translation(tmp_path, monkeypatch):

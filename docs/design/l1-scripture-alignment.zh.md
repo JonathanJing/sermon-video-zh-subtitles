@@ -77,7 +77,7 @@
 
 - **英文文字不改**；`unitIds` 只做标记与节绑定，句子内容来自转写。
 - `kind` 沿用现有裁定制：整节 `direct_quote`；只念片段 `partial_quote`（按原话翻译）；明显转述 `paraphrase`；只提出处 `reference_only`。
-- **识别**：候选章来自讲道里明说的「书卷 + 章」（如 "Revelation chapter 21"、"Ecclesiastes 3:11"）和开工时声明的经文（`--passage`），明说的章同时带上下一章（读经常跨章）。一个单元的实词有 ≥60%（且至少 3 个）落在某章连续 3 节以内，就算读经单元；连续的读经单元组成一个 span。讲员念的不是 WEB（例：讲员 "Come, I will show you the bride"，WEB "Come here. I will show you the wife, the Lamb's bride"），所以不用逐词相等，沿用 `english_scripture_coverage` 的实词覆盖度：每节实词覆盖 ≥0.4、长度比 0.7–1.5、否定词一致才算整节。
+- **识别**：候选章来自讲道里明说的「书卷 + 章」（如 "Revelation chapter 21"、"Ecclesiastes 3:11"）和开工时声明的经文（`--passage`，见 §3.5），明说的章同时带上下一章（读经常跨章）。一个单元的实词有 ≥60%（且至少 3 个）落在某章连续 3 节以内，就算读经单元；连续的读经单元组成一个 span。讲员念的不是 WEB（例：讲员 "Come, I will show you the bride"，WEB "Come here. I will show you the wife, the Lamb's bride"），所以不用逐词相等，沿用 `english_scripture_coverage` 的实词覆盖度：每节实词覆盖 ≥0.4、长度比 0.7–1.5、否定词一致才算整节。
 - **对齐**：span 内每个词用单调对齐（节号只增不减）标到一节；相邻两节的分界只看各自独有的词（两节共有的词，如 21:10 末尾和 21:11 开头的 God，不会把分界拉进句子中间），优先落在单元起点，其次落在标点之后。节的起止时间取该节首个词/末个词的词级时间。
 - **机器结论**：`decision.by = machine`、`humanApproval = false`；没有问题时 `status = proposed`，有原因时 `status = pending` 并写 `reasons`（`verse_not_read_whole`、`verse_skipped_inside_span`、`verse_across_units`、`verse_boundary_inside_unit`、`negation_mismatch`）。`confirmed` 只出现在英文审核的收据里，不写回 `scripture.json`。**不阻塞整轮**：没有确认的 span 按原话翻译。
 
@@ -95,6 +95,14 @@
 - 英文表页每段读经一块：书卷章节、每节对应哪些句子、要看的原因，以及「确认是读经」「按原话处理」两个按钮。`pending` 的段没有结论时不能批准。
 - 批准时，只要有已确认、且需要重切的直接读经（或审核人同时并句/删句，单元会重新编号），驱动就把重切和审核人的修改一起应用、重跑 `l1.scripture`，并按经文出处（不是段号）带上一轮的结论（`layer1/scripture-carry.json`），再开一版英文表请人批准。这一次不开始翻译。
 - 不需要重切时，驱动写 `layer1/scripture.json` 和收据 `layer1/scripture-review.json`（`sermon-scripture-span-review-v1`，绑定 `scripture.json` 哈希；没选的段记为 `as_spoken`），然后照常生成英文来源包。英文审核的 bindings 也包含 `scriptureJsonSha256`，标记变了就按过期处理。
+
+### 3.5 本期经文段从哪里来
+
+- **默认取标题表。** 周六流程打开开工确认时，从[标题表](../series-sermon-titles.zh.md)这一周的「经文」一栏读出本期经文段（例如 `启 19:11–21:8`），记在生产记录的 `scripture.passages`，`l1.scripture` 直接用它，不等人确认。它只让这几章成为候选章，讲员没有说出处也能认出读经；认出的仍是机器证据，要在英文表页确认。
+- **开工确认页可以改。** 页面有「本期经文」一栏，预填标题表的写法，可改、可加（多段用分号隔开）、可清空。页面按与本机相同的写法规则当场说明认出了哪几章；有认不出的段就不能提交。
+- **写法。** `Revelation 21:9-21`、`REV 22`（整章）、`启 21:9–21`、`启 4–5`（几章）、`启 19:11–21:8` 和 `启 6–8:1`（跨章）、`启示录 21 章 9 至 21 节`。跨章的段在 `declaredPassages` 里每章一条：整章的两个节号都是 `null`，只有 `verseEnd` 是 `null` 表示读到本章末。一段超过 30 章按写错处理。本机解析在 `l1_scripture.py parse_passage`，页面在 `apps/review-web/passages.mjs`，两边用同一张例表测试（`tests/fixtures/scripture-passages.json`）。
+- **改了以后。** 开工决定里的经文段和读经标记用的不一样时，驱动马上按新的经文段重做读经标记；`scripture.json` 变了，英文表的绑定哈希也跟着变，所以在旧标记上提交的英文表决定按过期处理，再出一版请人批准。英文表已经批准时不重做：标记已经是批准内容的一部分，开工记录写明 `not_applied_english_already_approved` 和标记实际用的经文段。读经识别关掉时只记录。
+- **认不出的段不让开工失败。** 页面会先拦住；万一本机仍认不出，开工照常生效，开工记录的 `passages.unparsed` 和「下一步」写明哪一段没有用。
 
 ### 3.3 `sermon-scripture-locale-application-v1`（Layer 2 产物，按语言）
 
@@ -191,7 +199,7 @@ L3：配音/合轨/对齐/整轨听审（替换后的批次重配）
 | 审核收据 `sermon-scripture-span-review-v1` | 周六流程在批准时写 | `tools/ops/weekly_auto.py`（`scripture_recut`），`schemas/sermon-scripture-span-review-v1.schema.json` |
 | 中文 CUV 逐节替换，`sermon-scripture-locale-application-v1` | 已实现，周六流程 `l2.scripture`；ko/es 用已登记的 NKRV-1998 / RVR60-1960（2026-11-29 授权启用，`config/scripture-edition-use.json`） | `experiments/sentence-first-agent/l2_scripture.py` |
 | 改写、精简、落后回环、返修不碰已替换的句子 | 已实现 | `opus_tasks.py`、`lag_loop.py` |
-| 开工时声明经文段（`--passage`） | 驱动读 `record.episode.passages`，开工页面还没有这一项 | `tools/ops/weekly_auto.py` |
+| 开工时声明经文段（`--passage`） | 已实现（§3.5）：默认取标题表，开工确认页可改，改了重做读经标记 | `tools/ops/weekly_auto.py`（`kickoff_passages`），`apps/review-web/decisions.mjs`、`passages.mjs` |
 | 真实周次验收（A1–A5）、手机上的英文表页面 | 未做 | — |
 
-测试：`tests/test_scripture_spans.py`（跨译本识别、节边界与共有词、片段与评论不误判、重跑字节一致、重切只重组词、拒绝码、ko/es 无授权不替换而授权后从哈希校验过的文件取经文且不改登记状态、`review.json` 写入），`tests/test_weekly_auto_scripture.py`（标记 → 确认 → 重切再批准 → 收据 → 中文轨用 CUV，韩/西不变；待定段不能批准；按原话；没有读经的周次不变）。关掉识别：`config/weekly-sermon-auto.json` 加 `"scripture": {"detect": false}`。
+测试：`tests/test_scripture_spans.py`（跨译本识别、节边界与共有词、片段与评论不误判、重跑字节一致、重切只重组词、拒绝码、ko/es 无授权不替换而授权后从哈希校验过的文件取经文且不改登记状态、`review.json` 写入），`tests/test_weekly_auto_scripture.py`（标记 → 确认 → 重切再批准 → 收据 → 中文轨用 CUV，韩/西不变；待定段不能批准；按原话；没有读经的周次不变；标题表的经文段让没说出处的读经也被认出；开工页改经文段后重做标记、旧标记上的英文表决定过期；英文表已批准时不重做；识别关掉时只记录），`tests/review-web-passages.test.mjs`（页面与本机对同一张例表读法一致）。关掉识别：`config/weekly-sermon-auto.json` 加 `"scripture": {"detect": false}`。
