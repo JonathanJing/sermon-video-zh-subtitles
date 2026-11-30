@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+import jsonschema
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,11 +24,12 @@ ORIGIN = "https://example.invalid"
 
 
 class PublishRun(TrackRun):
-    """Adds the publish tools. `fail` names steps that exit 1 (a `publish` that fails leaves an attempt that is not deployed)."""
+    """Adds the publish tools. `fail` names steps that exit 1 (a `publish` that fails leaves an attempt that is not deployed).
+    `chinese=False` leaves the second snapshot without the page's Chinese text, as for a page published without Chinese."""
 
-    def __init__(self, fail=(), **options):
+    def __init__(self, fail=(), chinese=True, **options):
         super().__init__(**options)
-        self.fail, self.order, self.env, self.commands = set(fail), [], {}, {}
+        self.fail, self.order, self.env, self.commands, self.chinese = set(fail), [], {}, {}, chinese
 
     def __call__(self, command, **kwargs):
         script = Path(command[1]).name if len(command) > 1 else ""
@@ -61,6 +63,11 @@ class PublishRun(TrackRun):
                 (out / "public").mkdir(parents=True)
                 (out / "public" / "multilingual-v5.json").write_text(json.dumps({"pages": [], "snapshot": out.name}))
                 (out / "seal-report.json").write_text(json.dumps({"snapshot": out.name, "sealed": action}))
+            if action == "stage2" and self.chinese:              # what the reading PDF is laid out from
+                (out / "public" / "content" / config["pageId"]).mkdir(parents=True)
+                (out / "public" / "content" / config["pageId"] / "zh-Hans.json").write_text(json.dumps({"pageId": config["pageId"]}))
+                (out / "public" / "english-reference").mkdir()
+                (out / "public" / "english-reference" / f"{config['pageId']}.json").write_text(json.dumps({"pageId": config["pageId"]}))
             if action == "verify":
                 arg("--out").write_text(json.dumps({"status": "pass"}))
             if action == "publish":
@@ -70,6 +77,13 @@ class PublishRun(TrackRun):
                 files = sorted(str(p.relative_to(arg("--overlay"))) for p in arg("--overlay").rglob("*") if p.is_file())
                 return done(out=line({"staged": str(arg("--out")), "changed": ["/" + name for name in files], "posters": 3}))
             return done(out=line({"ok": True, "action": action}))
+        if script == "run.py" and command[2] == "workflows.dual_pdf.content_json_pdf":
+            self.order.append("reading-pdf")
+            self.commands["reading-pdf"] = [str(part) for part in command]
+            if "reading-pdf" in self.fail:
+                return done(1, line({"qaStatus": "fail"}), "content_json_pdf: a page overflows its frame")
+            arg("--out").write_bytes(b"%PDF-1.7 reading")
+            return done(out=line({"qaStatus": "pass", "pageCount": 32, "contentSha256": "c1" * 32, "englishReferenceSha256": "e1" * 32}))
         if script == "run.py" and str(command[2]).startswith("delivery.posters."):
             module = str(command[2]).split(".")[-1]
             self.order.append(f"poster:{module}")
@@ -245,9 +259,22 @@ def test_an_authorization_makes_exactly_the_two_deployments_then_the_gate_then_t
     record = driver.advance(NAME)
     run = driver.run_command
     after = run.order[run.order.index("publish-check") + 1:]
-    assert after == ["publish", "verify", "stage2", "sidecar", "bind-catalogs", "reseal", "publish-check", "publish", "readback", "gate"], \
-        "the seal is made again after the catalogs were bound, and before the second deployment"
+    assert after == ["publish", "verify", "stage2", "sidecar", "bind-catalogs", "reseal", "publish-check",
+                     "reading-pdf", "reseal", "publish-check", "publish", "readback", "gate"], \
+        "the seal is made again after the catalogs were bound and again after the reading PDF, each time before the second deployment"
     assert "--with-english" in run.commands["stage2"] and "--require-english-reference" in run.commands["publish-check"]
+    # the reading PDF and its manifest ride in the second snapshot: no deployment of their own
+    snapshot = tmp_path / "artifacts" / "sentence-first-agent" / f"{NAME}-publish" / "stage2"
+    pdf = snapshot / "public" / "pdf" / PAGE / "zh-hans-en-reading.pdf"
+    listed = json.loads((snapshot / "public" / "downloads" / f"{PAGE}.json").read_text())
+    jsonschema.validate(listed, json.loads((ROOT / "schemas" / "sermon-page-downloads-v1.schema.json").read_text(encoding="utf-8")))
+    assert listed["readingPdf"]["url"] == f"/pdf/{PAGE}/zh-hans-en-reading.pdf" and listed["readingPdf"]["sha256"] == weekly_auto.sha256_file(pdf)
+    built = run.commands["reading-pdf"]
+    assert built[built.index("--content") + 1].endswith(f"stage2/public/content/{PAGE}/zh-Hans.json"), "laid out from the text that is published"
+    staged = json.loads((snapshot.parent / "stage2.json").read_text())
+    assert staged["readingPdf"] == {"status": "published", "url": listed["readingPdf"]["url"], "sha256": listed["readingPdf"]["sha256"],
+                                    "bytes": pdf.stat().st_size}
+    assert staged["sealSha256"] == weekly_auto.sha256_file(snapshot / "seal-report.json"), "the seal on record is the one made after the PDF"
     assert "--require-alignment" in run.gate and run.gate[run.gate.index("--origin") + 1] == ORIGIN and "--require-guide" not in run.gate
     assert run.sidecar.count("--index") == 3 and "--write" in run.sidecar
     assert run.env["readback"] == {}, "a production readback keeps its report and reading-PDF export"
@@ -341,7 +368,27 @@ def test_an_independent_track_or_an_unticked_alignment_publishes_without_alignme
     authorize(driver)
     driver.advance(NAME)
     order = driver.run_command.order
-    assert "sidecar" not in order and "reseal" not in order and "--require-alignment" not in driver.run_command.gate
+    assert "sidecar" not in order and "--require-alignment" not in driver.run_command.gate
+    assert order.count("reseal") == 1 and order[order.index("reseal") - 1] == "reading-pdf", "the only new seal is the one after the reading PDF"
+
+
+@pytest.mark.parametrize("options, reason", [({"fail": ("reading-pdf",)}, "没有通过 QA"), ({"chinese": False}, "没有本页的中文正文或英文对照")])
+def test_a_reading_pdf_that_cannot_be_made_does_not_hold_the_page(make, tmp_path, options, reason):
+    """The PDF is its own deliverable (AGENTS.md invariant 4): the page goes out with the snapshot as it was sealed."""
+    driver = make(**options)
+    to_authorization(driver)
+    authorize(driver)
+    record = driver.advance(NAME)
+    order = driver.run_command.order
+    assert publish_calls(driver) == ["publish", "publish"] and order[-2:] == ["readback", "gate"]
+    assert order.count("reseal") == 1 and order.count("publish-check") == 2, "nothing was added, so nothing is sealed or checked again"
+    assert record["stages"]["l4.reading_pdf"]["state"] == "done" and record["stages"]["wait.confirm"]["state"] == "waiting"
+    pub = tmp_path / "artifacts" / "sentence-first-agent" / f"{NAME}-publish"
+    assert not (pub / "stage2" / "public" / "pdf").exists() and not (pub / "stage2" / "public" / "downloads").exists()
+    staged = json.loads((pub / "stage2.json").read_text())
+    assert staged["readingPdf"]["status"] == "not_published" and reason in staged["readingPdf"]["reason"]
+    missing = driver.store.descriptor(NAME, "l4.device-confirm", REVIEWER)["data"]["notDelivered"]
+    assert len(missing) == 3 and missing[-1].startswith("中英对照阅读版 PDF：") and reason in missing[-1]
 
 
 def test_the_dev_site_gets_no_report_or_reading_pdf_export(make, tmp_path):

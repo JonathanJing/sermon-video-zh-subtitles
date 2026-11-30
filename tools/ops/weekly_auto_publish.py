@@ -442,14 +442,27 @@ class PublishStages:
 
     def stage_l4_reading_pdf(self, record: dict) -> str:
         """The bilingual reading PDF and the page's download manifest, added to the second snapshot
-        before it is deployed: the same authorized deployment carries them."""
+        before it is deployed: the same authorized deployment carries them.
+
+        The PDF is its own deliverable and never holds the page. When there is nothing to build it from
+        (a page without Chinese), or the builder fails or its QA does not pass, the snapshot stays as
+        stage2 sealed it, stage2.json records why, and the confirmation page says the PDF is not there.
+        Once the PDF is in the snapshot the reseal and the publish check are about the snapshot itself,
+        so a failure there stops the deployment like any other."""
         folder, page = self.publish_dir(record), self.page(record)
         public, pid = folder / "stage2" / "public", page["pageId"]
         content, english = public / "content" / pid / "zh-Hans.json", public / "english-reference" / f"{pid}.json"
+
+        def without(reason: str) -> str:
+            _write(folder / "stage2.json", {**_read(folder / "stage2.json", {}), "readingPdf": {"status": "not_published", "reason": reason}})
+            self.log(record["production"], "reading_pdf.not_published", reason=reason)
+            return "done"
+
         if not (content.is_file() and english.is_file()):
-            raise self.Error("process", "第二份快照里没有本页的中文正文或英文对照", stageName="中英对照 PDF")
+            return without("第二份快照里没有本页的中文正文或英文对照")
         out = folder / "reading-pdf" / f"{pid}-zh-hans-en.pdf"
         out.parent.mkdir(parents=True, exist_ok=True)
+        out.unlink(missing_ok=True)                            # a PDF left by an earlier attempt is not this run's
         self.worker(record, "中英对照 PDF", "按已发布的正文和英文对照排版")
         done = self.run_command([self.python, str(ROOT / "tools" / "ops" / "run.py"),
                                  "workflows.dual_pdf.content_json_pdf", "--content", str(content),
@@ -464,7 +477,7 @@ class PublishStages:
                     continue
         if done.returncode != 0 or report.get("qaStatus") != "pass" or not out.is_file():
             tail = ((done.stderr or done.stdout or "").strip().splitlines() or ["没有输出"])[-1]
-            raise self.Error("process", f"阅读版 PDF 没有通过 QA：{tail}", stageName="中英对照 PDF")
+            return without(f"阅读版 PDF 没有通过 QA：{tail}"[:300])
         url = f"/pdf/{pid}/zh-hans-en-reading.pdf"
         target = public / url.lstrip("/")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -480,7 +493,7 @@ class PublishStages:
         stage2 = _read(folder / "stage2.json", {})
         _write(folder / "stage2.json", {**stage2, "publishCheck": check,
                                         "sealSha256": _sha(folder / "stage2" / "seal-report.json"),
-                                        "readingPdf": {"url": url, "sha256": manifest["readingPdf"]["sha256"],
+                                        "readingPdf": {"status": "published", "url": url, "sha256": manifest["readingPdf"]["sha256"],
                                                        "bytes": manifest["readingPdf"]["bytes"]}})
         return "done"
 
@@ -520,13 +533,15 @@ class PublishStages:
         folder, page = self.publish_dir(record), self.page(record)
         intent, origin = _read(folder / "publish-intent.json"), _read(folder / "preflight.json")["origin"]
         last = intent["deployments"][str(max(int(n) for n in intent["deployments"]))]
+        pdf = _read(folder / "stage2.json", {}).get("readingPdf") or {}
         data = {"pageId": page["pageId"],
                 "published": {"deployedAt": last["at"], "gate": "机器核对：通过（目录、release、资产、英文对照" + ("、对齐" if self.aligns(record) else "") + "）",
                               "smoke": "没有做浏览器冒烟；回读和门禁只核对文件"},
                 "locales": [{"locale": locale, "url": f"{origin}/pages/{page['pageId']}/{locale}/index.html", "appUrl": None} for locale in page["locales"]],
                 "items": [{"key": "plays", "label": "音频能播放", "required": True}, {"key": "captions", "label": "字幕跟着音频走", "required": True},
                           {"key": "english", "label": "英文对照显示", "required": False}, {"key": "app", "label": "App 里能看到本页", "required": False}],
-                "notDelivered": [f"{row['n']}. {row['label']}：{row['reason']}" for row in intent["deliverables"] if not row["deliver"]]}
+                "notDelivered": [f"{row['n']}. {row['label']}：{row['reason']}" for row in intent["deliverables"] if not row["deliver"]]
+                                + ([f"中英对照阅读版 PDF：{pdf.get('reason')}"] if pdf.get("status") == "not_published" else [])}
         gate = self.store.open_gate(record["production"], gate_id="l4.device-confirm", kind="confirm", title="发布后确认",
                                     bindings={"publishIntentId": intent["id"], "publishGateJsonSha256": _sha(folder / "publish-gate.json")}, data=data,
                                     summary=f"{page['pageId']} 已上线，请在手机上确认")
