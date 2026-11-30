@@ -178,6 +178,13 @@
     "rehearsal": {
       "type": "boolean"
     },
+    "state": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The production's own state (running, published, ...); the hub uses it to tell a finished run from a stalled one."
+    },
     "sync": {
       "type": "object",
       "additionalProperties": false,

@@ -152,11 +152,12 @@ function render(index) {
   strip.replaceChildren(h("strong", { text: label }),
     (open.length ? list(open.map(stepName)) : t("制作还在进行，或者这一期已经全部完成。", "Production is still running, or this week is finished."))
       + (index.rehearsal ? t(" 这是演练，提交的决定不算任何人工批准。", " This is a rehearsal: decisions submitted here do not count as human approval.") : ""),
-    first ? h("a", { class: "strip-go", href: pageHref(PAGES[first.kind], first.gateId, index.production),
-      text: t("去审核 ›", "Open review ›") }) : null);
+    ...(first ? [h("a", { class: "strip-go", href: pageHref(PAGES[first.kind], first.gateId, index.production),
+      text: t("去审核 ›", "Open review ›") })] : []));
 
   const worker = index.worker || {};
-  const stale = !demo && worker.lastSeenAt && Date.now() - new Date(worker.lastSeenAt).getTime() > 120000;
+  const finished = ["published", "rehearsal_complete"].includes(index.state);
+  const stale = !demo && !finished && worker.lastSeenAt && Date.now() - new Date(worker.lastSeenAt).getTime() > 120000;
   const seen = demo ? fmtWhen(worker.lastSeenAt) : ago(worker.lastSeenAt);
   $("heartbeat").textContent = worker.lastSeenAt ? t(`最近更新：${seen}`, `Last update: ${seen}`) : t("还没有收到进度", "No update received yet");
   $("now").replaceChildren(

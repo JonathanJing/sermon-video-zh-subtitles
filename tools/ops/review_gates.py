@@ -348,6 +348,7 @@ class Store:
                    or next((name for name, state in reversed(list(stages.items()))
                             if state.get("state") == "done" and name != "handoff"), None))
         return {"schemaVersion": "sermon-review-index-v1", "production": production, "rehearsal": bool(record.get("rehearsal")),
+                "state": record.get("state"),
                 "episode": record.get("episode") or {},
                 "worker": record.get("worker") or {}, "gates": gates,
                 "stages": {name: {"state": state.get("state"), "startedAt": state.get("startedAt"), "at": state.get("at")}
