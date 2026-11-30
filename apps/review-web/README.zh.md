@@ -38,4 +38,6 @@ python3 -m http.server 8797 --bind 127.0.0.1 -d apps/review-web
 
 ## 改页面时
 
-遵守 [Web 前端现代化策略](../../docs/web-frontend-modernization-policy.zh.md)：不写内联样式、内联脚本和内联事件；不引用外部域名的资源；深色优先。`tests/test_review_web_pages.py` 会检查这些，并用 schema 校验演示数据；`tests/review-web.test.mjs` 测听审覆盖率的计算，`tests/review-web-passages.test.mjs` 测经文段的读法与生产机一致，`tests/review-web-who.test.mjs` 测页头那句问候的写法。
+遵守 [Web 前端现代化策略](../../docs/web-frontend-modernization-policy.zh.md)：不写内联样式、内联脚本和内联事件；不引用外部域名的资源；深色优先。
+
+文案写给「第一次看的审核人」，不是写给维护者：术语第一次出现时用括号说一句普通话（哈希＝文件指纹、部署＝上线、冒烟＝用浏览器打开看一眼），别用只有本仓库的人懂的缩写；同一个东西在全站用同一个说法（生产机、收据、决定、上线）。审阅者是多人，身份写「提交人」并注明是 Google 账号还是本机 Tailscale，不要默认只有一个管理员。`tests/test_review_web_pages.py` 会检查这些，并用 schema 校验演示数据；`tests/review-web.test.mjs` 测听审覆盖率的计算，`tests/review-web-passages.test.mjs` 测经文段的读法与生产机一致，`tests/review-web-who.test.mjs` 测页头那句问候的写法。
