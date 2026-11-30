@@ -275,6 +275,10 @@ jobs:
         if: matrix.shard_index == 1
         run: node --test services/feedback/test/*.test.mjs services/feedback/usage-report.test.mjs
 
+      - name: Check review API contracts
+        if: matrix.shard_index == 1
+        run: node --test services/review/test/*.test.mjs
+
       - name: Check root Node contract tests
         if: matrix.shard_index == 1
         run: node --test tests/*.mjs

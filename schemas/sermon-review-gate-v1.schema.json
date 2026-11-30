@@ -147,6 +147,7 @@
         "source": {
           "enum": [
             "tailscale",
+            "google",
             "local",
             "demo"
           ]
