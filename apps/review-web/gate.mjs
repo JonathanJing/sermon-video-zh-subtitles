@@ -11,7 +11,7 @@ export const LOCALE_NAMES = { "zh-Hans": "中文", ko: "韩语", es: "西班牙�
 export const STATE_TEXT = {
   pending: ["还没到这一步", "机器还在准备，暂时不用看。"],
   open: ["等你审核", "下面是机器产物，还没有人工结论。"],
-  submitted: ["决定已提交", "已写入本机收件箱，等本机核对哈希并生成收据。"],
+  submitted: ["决定已提交", "决定已保存，等生产机核对哈希并生成收据。"],
   applied: ["已应用", "本机已核对哈希并生成收据。"],
   changes_requested: ["已退回修改", "你要求修改。改完会出新版本，再请你审。"],
   stale: ["这一版已过期", "页面展示的文件已经变了，这一版不能再提交。请回总览打开新版本。"],
@@ -68,8 +68,15 @@ export function pageHref(page, gateId, production = params.get("production")) {
   return text ? `${page}?${text}` : page;
 }
 
+// On the hosted site (Firebase) the API answers 401 until the reviewer signs in with Google;
+// the Mac's own service never does, so this only ever fires there.
+export function signIn() {
+  location.assign(`auth/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+}
+
 async function getJson(url) {
   const response = await fetch(url, { cache: "no-store" });
+  if (response.status === 401 && !demo) { signIn(); throw new Error("请先用 Google 账号登录，正在跳转……"); }
   if (!response.ok) throw new Error(`读取失败（HTTP ${response.status}）：${url}`);
   return response.json();
 }
@@ -120,7 +127,8 @@ function renderShell(gate) {
   const bindings = $("bindings");
   if (bindings) {
     const viewer = gate.viewer || {};
-    const who = viewer.login ? `${viewer.name || viewer.login}（${viewer.source === "tailscale" ? "Tailscale 身份" : viewer.source || "本机"}）` : "未识别";
+    const source = { tailscale: "Tailscale 身份", google: "Google 账号" }[viewer.source] || viewer.source || "本机";
+    const who = viewer.login ? `${viewer.name || viewer.login}（${source}）` : "未识别";
     bindings.replaceChildren(
       h("dt", { text: "审核者" }), h("dd", { text: who }),
       h("dt", { text: "任务" }), h("dd", { class: "mono", text: `${gate.gateId} · 第 ${gate.revision} 版` }),
@@ -184,6 +192,7 @@ export async function submitDecision(gate, body, idempotencyKey) {
   const response = await fetch("api/decisions", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(decision) });
   const reply = await response.json().catch(() => ({}));
+  if (response.status === 401) { signIn(); throw new Error("登录已过期，正在跳转到 Google 登录；草稿已保存在这台设备上"); }
   if (!response.ok) throw new Error(reply.message || `提交失败（HTTP ${response.status}）`);
   return { ...reply, decision };
 }

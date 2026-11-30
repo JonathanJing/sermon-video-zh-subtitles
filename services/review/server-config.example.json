@@ -1,0 +1,9 @@
+{
+  "projectId": "ai-for-god-caption-dev",
+  "databaseId": "sermon-review",
+  "bucket": "ai-for-god-sermon-review-private",
+  "serviceAccount": "sermon-review-runtime@ai-for-god-caption-dev.iam.gserviceaccount.com",
+  "origin": "https://ai-for-god-sermon-review.web.app",
+  "oauthClientId": "REPLACE_ME.apps.googleusercontent.com",
+  "reviewers": ["reviewer@example.com"]
+}

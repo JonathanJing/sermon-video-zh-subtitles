@@ -1,0 +1,173 @@
+"""tools/ops/review_cloud_sync.py: mirror review steps to the hosted site, and bring its decisions back."""
+import datetime as dt
+import json
+from pathlib import Path
+import sys
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "ops"))
+import review_cloud_sync as sync_module  # noqa: E402
+import review_gates  # noqa: E402
+
+PRODUCTION = "20261128-sermon"
+GATE = "l1.english-review"
+BINDINGS = {"anchorManifestJsonSha256": "ab" * 32, "sourceMediaSha256": "cd" * 32}
+ROWS = {"summary": {"fileName": "x.mp4"},
+        "rows": [{"id": "u0001", "english": "Hello.", "audio": "slices/u0001.wav"},
+                 {"id": "u0002", "english": "Again.", "audio": "slices/u0002.wav|slices/u0001.wav"},
+                 {"id": "u0003", "english": "Gone.", "audio": "slices/missing.wav", "note": "../outside.wav"}]}
+REVIEWER = {"login": "me@example.com", "name": "Me", "source": "google"}
+
+
+class FakeCloud:
+    def __init__(self):
+        self.productions, self.gates, self.objects, self.decisions = {}, {}, {}, {}
+        self.puts = 0
+
+    def put_production(self, production, fields):
+        self.productions[production] = fields
+
+    def put_gate(self, key, fields):
+        self.puts += 1
+        self.gates[key] = fields
+
+    def put_object(self, name, source, content_type):
+        data = source if isinstance(source, (bytes, bytearray)) else Path(source).read_bytes()
+        assert self.objects.get(name, (data,))[0] == data, "objects are never overwritten with other bytes"
+        self.objects[name] = (bytes(data), content_type)
+
+    def queued_decisions(self):
+        return [(cid, json.loads(json.dumps(rec))) for cid, rec in sorted(self.decisions.items()) if rec["state"] == "queued"]
+
+    def mark_decision(self, cloud_id, state, *, at, local_decision_id=None, refusal=None):
+        self.decisions[cloud_id].update(state=state, handledAt=at, localDecisionId=local_decision_id, refusal=refusal)
+
+
+def decision(**changes):
+    value = {"schemaVersion": "sermon-review-decision-v1", "gateId": GATE, "kind": "english", "production": PRODUCTION,
+             "locale": None, "revision": 1, "bindings": dict(BINDINGS), "verdict": "approved",
+             "checks": {"sourceIdentity": True}, "payload": {"edits": {}}, "note": "",
+             "idempotencyKey": "0123456789abcdef0123", "client": {"submittedAt": "2026-11-29T04:00:00Z", "userAgent": "test"}}
+    value.update(changes)
+    return value
+
+
+@pytest.fixture
+def setup(tmp_path):
+    store = review_gates.Store(tmp_path)
+    store.write_production({"production": PRODUCTION, "episode": {"sunday": "2026-11-29"},
+                            "worker": {"lastSeenAt": "2026-11-29T03:00:00+00:00", "state": "等待", "stage": "等你审核", "detail": "英文表"}})
+    assets = tmp_path / "assets"
+    (assets / "slices").mkdir(parents=True)
+    (assets / "slices" / "u0001.wav").write_bytes(b"one")
+    (assets / "slices" / "u0002.wav").write_bytes(b"two")
+    (tmp_path / "outside.wav").write_bytes(b"outside")
+    store.open_gate(PRODUCTION, gate_id=GATE, kind="english", title="英文表批准", bindings=dict(BINDINGS), data=ROWS,
+                    assets_root=assets, summary="3 句")
+    cloud, started = FakeCloud(), []
+    clock = {"now": dt.datetime(2026, 11, 29, 4, 0, tzinfo=dt.timezone.utc)}
+    sync = sync_module.Sync(store, cloud, allow_logins={"Me@Example.com"}, on_decision=started.append, now=lambda: clock["now"])
+    return store, cloud, sync, started
+
+
+def test_referenced_media_only_relative_media_paths():
+    assert sync_module.referenced_media({"a": "x/y.wav|z.mp3", "b": [{"c": "img.PNG"}], "d": "/abs.wav", "e": "https://h/x.mp3",
+                                         "f": "notes.txt", "g": 3}) == ["img.PNG", "x/y.wav", "z.mp3"]
+
+
+def test_push_mirrors_progress_gate_and_listed_media(setup):
+    store, cloud, sync, _ = setup
+    report = sync.once([PRODUCTION])
+    assert report["pushed"][0]["gatesPushed"] == [GATE]
+    index = json.loads(cloud.productions[PRODUCTION]["indexJson"])
+    assert index == store.index(PRODUCTION) and index["worker"]["stage"] == "等你审核"
+    mirror = cloud.gates[f"{PRODUCTION}~{GATE}"]
+    gate = json.loads(mirror["gateJson"])
+    assert gate["state"] == "open" and gate["bindings"] == BINDINGS and gate["labels"]["humanApproval"] is False
+    assert "viewer" not in gate and "data" not in gate and "assetsBase" not in gate
+    assert sorted(mirror["assets"]) == ["slices/u0001.wav", "slices/u0002.wav"]      # missing and outside files are not uploaded
+    one = mirror["assets"]["slices/u0001.wav"]
+    assert one["contentType"] == "audio/wav" and cloud.objects[one["object"]][0] == b"one"
+    assert json.loads(cloud.objects[f"objects/{mirror['dataSha256']}.json"][0]) == ROWS
+    assert not any(data == b"outside" for data, _ in cloud.objects.values())
+    assert mirror["expiresAt"] > dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+
+
+def test_push_skips_unchanged_and_sends_new_revision(setup):
+    store, cloud, sync, _ = setup
+    sync.once([PRODUCTION])
+    sync.once([PRODUCTION])
+    assert cloud.puts == 1
+    store.open_gate(PRODUCTION, gate_id=GATE, kind="english", title="英文表批准", bindings={**BINDINGS, "sourceMediaSha256": "ef" * 32},
+                    data=ROWS, assets_root=store.work_root / "assets")
+    sync2 = sync_module.Sync(store, cloud, now=sync.now)                               # state survives a restart
+    sync2.once([PRODUCTION])
+    assert cloud.puts == 2 and json.loads(cloud.gates[f"{PRODUCTION}~{GATE}"]["gateJson"])["revision"] == 2
+
+
+def test_pull_records_cloud_decision_through_local_store(setup):
+    store, cloud, sync, started = setup
+    sync.once([PRODUCTION])
+    cloud.decisions["c-1"] = {"state": "queued", "reviewer": REVIEWER, "decision": decision()}
+    report = sync.once([PRODUCTION])
+    assert report["pulled"] == [PRODUCTION] and started == [PRODUCTION]
+    assert cloud.decisions["c-1"]["state"] == "recorded"
+    [pending] = store.pending(PRODUCTION)
+    assert pending["decisionId"] == cloud.decisions["c-1"]["localDecisionId"]
+    assert pending["reviewer"] == {"login": "me@example.com", "name": "Me", "source": "google"}
+    assert store.gate(PRODUCTION, GATE)["state"] == "submitted"
+    assert json.loads(cloud.gates[f"{PRODUCTION}~{GATE}"]["gateJson"])["state"] == "submitted"      # pushed in the same pass
+    cloud.decisions["c-1"]["state"] = "queued"                                                       # a mark that was lost
+    sync.once([PRODUCTION])
+    assert cloud.decisions["c-1"]["state"] == "recorded" and len(store.pending(PRODUCTION)) == 1    # same idempotency key, one decision
+
+
+@pytest.mark.parametrize("reviewer,body,code", [
+    ({**REVIEWER, "login": "other@example.com"}, decision(), "not_a_reviewer"),
+    ({**REVIEWER, "source": "tailscale"}, decision(), "not_a_reviewer"),
+    (REVIEWER, decision(revision=2), "stale"),
+    (REVIEWER, decision(bindings={**BINDINGS, "sourceMediaSha256": "00" * 32}), "stale"),
+    (REVIEWER, decision(checks={"sourceIdentity": False}), "invalid_decision"),
+    (REVIEWER, "not a dict", "invalid_decision"),
+])
+def test_pull_refuses_what_the_local_store_refuses(setup, reviewer, body, code):
+    store, cloud, sync, started = setup
+    cloud.decisions["c-1"] = {"state": "queued", "reviewer": reviewer, "decision": body}
+    sync.once([PRODUCTION])
+    assert cloud.decisions["c-1"]["state"] == "refused" and cloud.decisions["c-1"]["refusal"]["code"] == code
+    assert store.pending(PRODUCTION) == [] and started == []
+    assert store.gate(PRODUCTION, GATE)["state"] == "open"
+
+
+def test_second_decision_for_same_revision_is_refused(setup):
+    store, cloud, sync, _ = setup
+    store.record_decision(decision(idempotencyKey="local-0000000000000001"), {"login": "me@example.com", "name": "Me", "source": "tailscale"})
+    cloud.decisions["c-1"] = {"state": "queued", "reviewer": REVIEWER, "decision": decision()}
+    sync.once([PRODUCTION])
+    assert cloud.decisions["c-1"]["refusal"]["code"] == "not_open" and len(store.pending(PRODUCTION)) == 1
+
+
+def test_firestore_value_encoding_round_trip():
+    value = {"a": "x", "b": 3, "c": True, "d": None, "e": {"f": [1, "g"]}, "h": 1.5}
+    encoded = sync_module.FirebaseCloud.encode(value)
+    assert sync_module.FirebaseCloud.decode(encoded) == value
+    stamp = sync_module.FirebaseCloud.encode(dt.datetime(2026, 11, 29, tzinfo=dt.timezone.utc))
+    assert stamp == {"timestampValue": "2026-11-29T00:00:00Z"}
+
+
+def test_agent_plist_runs_watch(tmp_path):
+    args = type("A", (), {"work_root": tmp_path, "config": tmp_path / "c.json"})()
+    plist = sync_module.agent_plist(args, "/usr/bin/python3")
+    assert plist["KeepAlive"] is True and plist["ProgramArguments"][-3:] == ["watch", "--interval", "15"]
+
+
+def test_notices_link_to_the_hosted_site_once_the_sync_is_installed():
+    from types import SimpleNamespace
+    import weekly_auto
+
+    both = SimpleNamespace(local={"cloudReviewBaseUrl": "https://review.example.web.app/", "reviewBaseUrl": "https://mac.ts.net:8444"}, config={})
+    assert weekly_auto.Driver.review_base(both) == "https://review.example.web.app"
+    tailnet = SimpleNamespace(local={"reviewBaseUrl": "https://mac.ts.net:8444"}, config={})
+    assert weekly_auto.Driver.review_base(tailnet) == "https://mac.ts.net:8444"

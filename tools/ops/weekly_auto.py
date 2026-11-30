@@ -229,6 +229,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return done.stdout
 
     def review_base(self) -> str | None:
+        if self.local.get("cloudReviewBaseUrl"):            # the hosted pages (review_cloud_sync.py agent install)
+            return str(self.local["cloudReviewBaseUrl"]).rstrip("/")
         if self.local.get("reviewBaseUrl"):
             return str(self.local["reviewBaseUrl"]).rstrip("/")
         name = tailnet_name()

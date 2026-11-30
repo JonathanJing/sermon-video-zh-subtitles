@@ -142,6 +142,24 @@
     },
     "rehearsal": {
       "type": "boolean"
+    },
+    "sync": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "only on the hosted site: when the Mac last mirrored this production",
+      "properties": {
+        "host": {
+          "enum": [
+            "firebase"
+          ]
+        },
+        "lastSyncAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
     }
   }
 }
