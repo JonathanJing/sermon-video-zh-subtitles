@@ -34,6 +34,8 @@ python3 -m http.server 8797 --bind 127.0.0.1 -d apps/review-web
 
 页面提交的是决定，不是收据：生产机核对决定里的哈希与当前文件一致后才生成收据。媒体接口需要支持 Range 请求，否则 iPhone 上音频可能无法播放或拖动。
 
+托管在 Firebase 上的那一份由 `services/review/` 的同一个函数回答这三个接口：总览多带 `sync`（最后同步时间）和 `viewer`（登录账号，页头据此显示「欢迎你，…」）；生产机本机服务不发 `viewer`，那一行就不显示。
+
 ## 改页面时
 
-遵守 [Web 前端现代化策略](../../docs/web-frontend-modernization-policy.zh.md)：不写内联样式、内联脚本和内联事件；不引用外部域名的资源；深色优先。`tests/test_review_web_pages.py` 会检查这些，并用 schema 校验演示数据；`tests/review-web.test.mjs` 测听审覆盖率的计算，`tests/review-web-passages.test.mjs` 测经文段的读法与生产机一致。
+遵守 [Web 前端现代化策略](../../docs/web-frontend-modernization-policy.zh.md)：不写内联样式、内联脚本和内联事件；不引用外部域名的资源；深色优先。`tests/test_review_web_pages.py` 会检查这些，并用 schema 校验演示数据；`tests/review-web.test.mjs` 测听审覆盖率的计算，`tests/review-web-passages.test.mjs` 测经文段的读法与生产机一致，`tests/review-web-who.test.mjs` 测页头那句问候的写法。
