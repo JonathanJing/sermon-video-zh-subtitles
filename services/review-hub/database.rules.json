@@ -1,0 +1,100 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "view": {
+      "$production": {
+        ".read": "auth != null && auth.token.reviewer == true",
+        ".write": "auth != null && auth.token.reviewPublisher == true",
+        ".validate": "newData.hasChildren(['schemaVersion', 'production', 'pushedAtMs', 'sequence', 'episode', 'progress', 'gates'])",
+        "schemaVersion": {
+          ".validate": "newData.isString() && newData.val() == 'review-hub-view-v1'"
+        },
+        "production": {
+          ".validate": "newData.isString() && newData.val() == $production && newData.val().length <= 64"
+        },
+        "rehearsal": {
+          ".validate": "newData.isBoolean()"
+        },
+        "pushedAtMs": {
+          ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000"
+        },
+        "sequence": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && (!data.exists() || newData.val() >= data.val()) && newData.val() <= 100000000"
+        },
+        "episode": {
+          ".validate": "newData.hasChildren(['sunday', 'title', 'speaker'])",
+          "sunday": {
+            ".validate": "newData.isString() && newData.val().length <= 32"
+          },
+          "title": {
+            ".validate": "newData.isString() && newData.val().length <= 200"
+          },
+          "speaker": {
+            ".validate": "newData.isString() && newData.val().length <= 120"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "worker": {
+          ".validate": "newData.hasChildren(['state', 'stage', 'detail', 'lastSeenAt'])",
+          "state": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "stage": {
+            ".validate": "newData.isString() && newData.val().length <= 120"
+          },
+          "detail": {
+            ".validate": "newData.isString() && newData.val().length <= 400"
+          },
+          "lastSeenAt": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "progress": {
+          ".validate": "newData.hasChildren(['current', 'layers', 'locales'])",
+          "current": {
+            ".validate": "newData.hasChildren(['layer', 'stage', 'startedAt'])",
+            "layer": {
+              ".validate": "newData.isString() && newData.val().length <= 8"
+            },
+            "stage": {
+              ".validate": "newData.isString() && newData.val().length <= 120"
+            },
+            "startedAt": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "layers": {
+            ".validate": "newData.hasChildren()"
+          },
+          "locales": {},
+          "$other": {
+            ".validate": false
+          }
+        },
+        "gates": {},
+        "receipts": {},
+        "counts": {
+          ".validate": "newData.hasChildren(['pendingIntents'])",
+          "pendingIntents": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

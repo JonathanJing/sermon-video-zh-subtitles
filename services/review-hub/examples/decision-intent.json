@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "review-decision-intent-v1",
+  "intentId": "01JQ8Z6K4S8Y2W3V5X7Z9A1B2C",
+  "production": "20261128-sermon",
+  "gateId": "l1.english-review",
+  "gateKind": "english",
+  "revision": 1,
+  "bindings": {
+    "anchorManifestJsonSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "sourceMediaSha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "verdict": "approved",
+  "checks": { "sourceIdentity": true, "window": true },
+  "payload": { "edits": { "u0042": "耶稣必更新万有" } },
+  "note": "",
+  "idempotencyKey": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+  "submitter": { "uid": "uid-reviewer-01", "display": "Jonathan", "emailVerified": true },
+  "client": { "submittedAt": "2026-11-29T04:01:11Z", "userAgent": "review-web/1" }
+}
