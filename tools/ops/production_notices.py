@@ -60,7 +60,7 @@ GATES = {
               "opened": ("可审 · {localeName}音轨", "{trackMinutes} 分钟，{flagged} 句有标记，最大落后 {maxLag} 秒。下一种语言还在配，不用等。"),
               "waiting": "这条音轨没有结论就不能发布"},
     "publish": {"stage": "l4.publish.authorization", "page": "publish.html", "name": "发布", "remind": 60,
-                "opened": ("待授权 · 发布", "{pageId}：{deployments} 次部署，发布前的机器核对全部通过。授权之前不会部署。"),
+                "opened": ("待授权 · 发布", "{pageId}：要上线 {deployments} 次，发布前的机器核对全部通过。授权之前不会上线。"),
                 "waiting": "没有授权就不会部署"},
     "confirm": {"stage": "l4.device-confirm", "page": "confirm.html", "name": "发布后确认", "remind": 120,
                 "opened": ("已发布 · 请在手机上确认", "{pageId} 已上线并通过发布门禁。请把三种语言各打开看一遍。"),

@@ -136,9 +136,9 @@ ENVIRONMENT = {"production_page": "production", "dev_review": "dev"}
 # What the kickoff page lists (weekly_auto.DELIVERABLES, by number) and where each one stands in this driver.
 NOT_AUTOMATED = {6: "研读手册条目还没有接到自动流程，发布后按 runbook 10.7 手工补",
                  7: "统计目录还没有接到自动流程，发布后按 runbook 10.7 手工补（补之前本页的赞踩和收听统计不可用）"}
-EVIDENCE = {1: "资产目录 + 逐文件 HTTP 核对 SHA", 2: "资产目录里的 release 模板，第二次部署时定稿", 3: "第二份快照 + 回读线上目录",
-            4: "随第二次部署上线 + 回读", 5: "/alignment/<pageId>.json + 门禁 --require-alignment",
-            6: "candidate 快照 + 门禁 --require-guide", 7: "函数更新时间 + 三语 /api/session 200"}
+EVIDENCE = {1: "文件清单 + 逐个文件在线上核对", 2: "文件清单里的上线模板，第二次上线时定稿", 3: "第二份快照 + 回读线上目录",
+            4: "随第二次上线发布 + 回读", 5: "时间对齐文件 + 上线前检查（要求对齐）",
+            6: "候选快照 + 上线前检查（要求导读）", 7: "函数更新时间 + 三种语言的接口都返回正常"}
 
 
 def _sha(path: Path) -> str:
@@ -308,15 +308,15 @@ class PublishStages:
     def planned_deployments(self, record: dict) -> list[dict]:
         page = self.page(record)
         pid, count = page["pageId"], len(page["locales"])
-        second = [f"{count} 种语言的 release", "multilingual-v5/v4/v3 目录", f"/english-reference/{pid}.json"]
+        second = [f"{count} 种语言的上线版本", "多语言页目录（v5/v4/v3）", f"/english-reference/{pid}.json"]
         if self.aligns(record):
             second += [f"/alignment/{pid}.json", f"{count} 个声音指纹索引"]
         return [
             {"n": 1, "label": "页面与各语言资产", "changes": [f"/pages/{pid}/…", f"/content/{pid}/…", f"/captions/{pid}/…", f"{count} 种语言的 MP3"],
              "touchesOtherPages": False, "otherPagesNote": None, "verify": "逐文件 HTTP 核对 SHA，MP3 支持按范围请求"},
-            {"n": 2, "label": "release、目录、英文对照" + ("、现场对齐" if self.aligns(record) else ""), "changes": second, "touchesOtherPages": True,
+            {"n": 2, "label": "上线版本、目录、英文对照" + ("、现场对齐" if self.aligns(record) else ""), "changes": second, "touchesOtherPages": True,
              "otherPagesNote": "目录是所有页面共用的：这次把本页加进目录，默认打开的页面按规则取日期最新的一篇证道。其他页面自己的条目不变，生成快照时由机器逐页核对。",
-             "verify": "回读线上目录、release 和英文对照，再过发布完整性门禁"}]
+             "verify": "回读线上目录、上线版本和英文对照，再做一次完整性检查"}]
 
     def stage_gate_publish(self, record: dict) -> str:
         folder, page = self.publish_dir(record), self.page(record)
@@ -335,21 +335,22 @@ class PublishStages:
                                   "url": f"{preflight['origin']}/pages/{page['pageId']}/{locale}/index.html"} for locale in page["locales"]]},
             "preconditions": [
                 {"key": "english", "label": "英文来源包已人工批准", "ok": True, "detail": "机器核对：发布预检读了英文包和它的批准收据"},
-                {"key": "reviews", "label": "各语言听审收据为通过，音轨哈希与当前文件一致", "ok": True,
+                {"key": "reviews", "label": "各语言听审收据为通过，音轨指纹与当前文件一致", "ok": True,
                  "detail": "机器核对：" + "、".join(f"{names.get(locale, locale)}{mode.get(reviews[locale]['reviewMode'], reviews[locale]['reviewMode'])}" for locale in page["locales"])},
                 {"key": "preflight", "label": "发布预检通过", "ok": True, "detail": "机器核对：标题、开工决定、各语言的预检记录"
                  + (f"；提示 {len(preflight['warnings'])} 条" if preflight.get("warnings") else "")},
-                {"key": "publishCheck", "label": "第一次部署前的哈希核对通过", "ok": True, "detail": "机器核对：快照里的资产与 release 模板一致，目录里还没有本页"},
-                {"key": "devGate", "label": "候选快照先在 dev 过门禁", "ok": None, "detail": "没有做：上线后在目标站点过发布完整性门禁，不过就停下并通知"},
+                {"key": "publishCheck", "label": "第一次上线前的文件核对通过", "ok": True, "detail": "机器核对：快照里的文件和上线模板一致，目录里还没有这一页"},
+                {"key": "devGate", "label": "候选先在开发站过一遍检查", "ok": None, "detail": "没有做：上线后在目标站点做一次完整性检查，不过就停下并通知你"},
                 {"key": "concurrency", "label": "同一页面没有其他代理在改", "ok": None, "detail": "没有机器核对；线上现状在取快照之后如果变了，部署会被拒绝"}],
             "deliverables": intent["deliverables"],
             "deployments": self.planned_deployments(record),
-            "afterPublish": ["回读线上文件，再过发布完整性门禁；不过就停下并通知你", "推送「发布后确认」请你在手机上看",
+            "afterPublish": ["回读线上文件，再做一次完整性检查；不过就停下并通知你", "推送「发布后确认」请你在手机上看",
                              "导出运行报告（公开仍是单独一步）"]
                             + [f"{row['n']}. {row['label']}：{row['reason']}" for row in intent["deliverables"] if row["n"] in NOT_AUTOMATED]}
+        env_label = {"production": "正式环境", "dev": "开发环境"}.get(page["environment"], page["environment"])
         gate = self.store.open_gate(record["production"], gate_id="l4.publish.authorization", kind="publish", title="发布授权",
                                     bindings=self.publish_bindings(record), data=data,
-                                    summary=f"{page['pageId']} · {page['environment']} · {len(data['deployments'])} 次部署")
+                                    summary=f"{page['pageId']} · {env_label} · 上线 {len(data['deployments'])} 次")
         self.notice(record, "gate.opened", kind="publish", gate_id="l4.publish.authorization", revision=gate["revision"],
                     pageId=page["pageId"], deployments=len(data["deployments"]))
         return "done"
