@@ -51,7 +51,8 @@ function renderProgress(index) {
   const progress = index.progress || {};
   const current = progress.current || {};
   const layers = Array.isArray(progress.layers) ? progress.layers : [];
-  const locales = Array.isArray(progress.locales) ? progress.locales : [];
+  const locales = (Array.isArray(progress.locales) ? progress.locales : [])
+    .filter(one => (one.sentences || 0) > 0 || (one.translated || 0) > 0 || (one.ttsDone || 0) > 0);
   const minutes = minutesSince(current.startedAt);
   const published = index.state === "published";
   const ended = ENDED_STATES.includes(index.state);
