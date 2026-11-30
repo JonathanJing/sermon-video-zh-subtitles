@@ -1,6 +1,6 @@
 # 周六自动开工：从 Drive 新文件到页面发布
 
-状态：**已在生产机 mbp16 上安装；2026-11-25 做过四次演练（到英文表、付费转写、40 句片段做到三条音轨听审、整篇 470 句做到三条音轨听审并走了一次听审退回后的改句重配）；2026-11-26 用上周已发布的那一页在 Dev 站点演练了发布这一段；2026-11-27 起 Layer 1 默认加入 WhisperX 时间轴（英文表审核前完成），真实周六运行还没有发生过，也还没有人在手机上做过整轨听审**。本页说明装了什么、它自己会做什么、在哪里停下来等人、出问题时怎么处理。路线是[逐句优先](sentence-first-agent-production.zh.md)；每个审核步骤和每条通知的设计见[人工审核页与通知](design/review-gates-and-notifications.zh.md)。
+状态：**已在生产机 mbp16 上安装；2026-11-25 做过四次演练（到英文表、付费转写、40 句片段做到三条音轨听审、整篇 470 句做到三条音轨听审并走了一次听审退回后的改句重配）；2026-11-26 用上周已发布的那一页在 Dev 站点演练了发布这一段；2026-11-27 起 Layer 1 默认加入 WhisperX 时间轴（英文表审核前完成），生产 worktree 已更新到 `d8460c90` 并重启两个 LaunchAgent，真实周六运行还没有发生过，也还没有人在手机上做过整轨听审**。本页说明装了什么、它自己会做什么、在哪里停下来等人、出问题时怎么处理。路线是[逐句优先](sentence-first-agent-production.zh.md)；每个审核步骤和每条通知的设计见[人工审核页与通知](design/review-gates-and-notifications.zh.md)。
 
 长期授权和决定（2026-11-25 用户给出）记录在 [`config/weekly-sermon-auto.json`](../config/weekly-sermon-auto.json)：来源文件夹自动开工；付费转写每周 50 美元上限；页面上的提交算正式结论；英文表批准不要求逐句审完；配音跟不上视频时先由 Opus 口语化、不够再由 Opus 精简。
 
@@ -72,7 +72,7 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 "whisperxPython": "/Users/<user>/.../artifacts/whisperx-timeline-ab/runtime/bin/python"
 ```
 
-新一期到英文表时，先确认 `raw-whisperx.json` 和 review 页时间都是 WhisperX；`setup.json` 的 `timelineSource` 应是 `default_sibling` 或 `explicit`，不是 `parent_explicit`。
+新一期到英文表时，先确认 `raw-whisperx.json` 和 review 页时间都是 WhisperX；`setup.json` 的 `timelineSource` 应是 `explicit_english_package`（weekly-auto 把批准包作为 `--english-package` 传入），不是 `parent_explicit`。旧 production 的 `l1.anchor` 已经批准时，驱动会跳过 `l1.whisperx`，不会替换旧句表（2026-11-27 修复）。
 
 ## 它守的规则
 
@@ -104,8 +104,8 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 
 - 只支持整段媒体作为窗口、整期形态、单讲员。开工确认里改了窗口或选了片段，驱动会报「决定没能应用」并停下，由人在生产机上处理。
 - 整轨听审里只写了备注、没有标出句子的「要求修改」要有人处理：决定会被记下并通知，之后按 runbook 第 9 步改句、重配、重新打开这一步。
-- 七件套里自动做前五件（页面与资产、release、目录、英文对照、现场对齐）。
-- 阅读版 PDF 是「中英对照」一份，用已发布的中文正文与英文对照排版，不重新翻译；它和下载清单随第二次部署上线，页面在「下载」区显示 PDF 和本周海报（海报链接来自公告清单）。PDF 不卡页面：页面没有中文正文，或 PDF 没做出来、没过 QA 时，第二次部署照常进行，快照保持原样，`stage2.json` 记下原因，发布后确认页写明这一期没有 PDF。PDF 进了快照之后的重新封存和部署前核对失败，才会像其他步骤一样停下。证道解读 PDF（companion）需要单独的解读稿，不在自动流程里。**研读手册条目和统计目录没有接上**：发布授权页和发布后确认页都会写明这两件本轮不交付，发布后按 runbook 10.7 手工补；统计目录补之前，本页的赞踩和收听统计接口返回 400。学习内容（大纲与默想）也不在这条流程里。
+- 七件套里自动做前五件（页面与资产、release、目录、英文对照、现场对齐）。**研读手册条目和统计目录没有接上**：发布授权页和发布后确认页都会写明这两件本轮不交付，发布后按 runbook 10.7 手工补；统计目录补之前，本页的赞踩和收听统计接口返回 400。学习内容（大纲与默想）也不在这条流程里。
+- 阅读版 PDF 是「中英对照」一份，用已发布的中文正文与英文对照排版，不重新翻译；它和下载清单随第二次部署上线，页面在「下载」区显示 PDF 和本周海报（海报链接来自公告清单）。PDF 不卡页面：页面没有中文正文，或 PDF 没做出来、没过 QA 时，第二次部署照常进行，快照保持原样，`stage2.json` 记下原因，发布后确认页写明这一期没有 PDF。PDF 进了快照之后的重新封存和部署前核对失败，才会像其他步骤一样停下。证道解读 PDF（companion）需要单独的解读稿，不在自动流程里。
 - 现场对齐只在「跟视频同步」的音轨上做；独立音轨的页面不带对齐。
 - 页面的系列名和经文取自[标题表](series-sermon-titles.zh.md)，页面编号是「系列键的第一个词-英文讲题-主日日期」。标题表里找不到这一篇英文讲题，或者经文的书卷认不出来，流程停在「页面配置」并通知；系列的韩语、西语名称取自同一系列已发布页面的配置，新系列的第一篇要先有人登记。
 - 发布前要取一份线上现状：每次发布在生产机上多占约 12 GB（线上现状和两份快照各约 4 GB），可以在发布后确认之后删除。
