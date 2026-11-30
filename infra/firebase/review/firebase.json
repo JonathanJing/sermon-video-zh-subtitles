@@ -1,7 +1,10 @@
 {
   "hosting": {
     "target": "sermonReview",
-    "public": "../../../apps/review-web",
+    "public": "public",
+    "predeploy": [
+      "rsync -a --delete --exclude node_modules ../../../apps/review-web/ public/"
+    ],
     "cleanUrls": false,
     "ignore": [
       "**/.*",
