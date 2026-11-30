@@ -364,6 +364,7 @@ function renderDownloads() {
     ["companionPdf", t("app.download.companion"), ".pdf"],
     ["fullVideoMp3", t("app.download.mp3"), ".mp3"],
     ["fullVideoSrt", t("app.download.srt"), ".srt"],
+    ["poster", t("app.download.poster"), ".png"],
   ]) {
     const url = downloadUrl(week?.downloads?.[key], extension);
     if (!url) continue;
@@ -373,6 +374,38 @@ function renderDownloads() {
     list.append(link);
   }
   $("week-downloads").hidden = !list.children.length;
+}
+// A page may offer a reading PDF and the week's poster. Both are fetched from small same-origin
+// files rather than baked into the page: the PDF manifest is written by the publish pipeline, the
+// poster link by the poster upload, so neither needs a second template deployment.
+const downloadsCache = new Map();
+let announcementsPromise = null;
+function announcementsFeed() {
+  if (!announcementsPromise) {
+    announcementsPromise = fetch("/weekly-announcements-v1.json", { cache: "no-store" })
+      .then(response => (response.ok ? response.json() : null)).catch(() => null);
+  }
+  return announcementsPromise;
+}
+async function hydrateDownloads(target) {
+  if (!target?.id) return;
+  let manifest = downloadsCache.get(target.id);
+  if (manifest === undefined) {
+    manifest = null;
+    try {
+      const response = await fetch(`/downloads/${encodeURIComponent(target.id)}.json`, { cache: "no-store" });
+      if (response.ok) manifest = await response.json();
+    } catch { /* a page without downloads simply has none */ }
+    downloadsCache.set(target.id, manifest);
+  }
+  const feed = await announcementsFeed();
+  const rows = (feed?.announcements || []).filter(item => item?.pageID === target.id && item?.poster?.url);
+  const poster = (rows.find(item => item.locale === target.targetLocale) || rows[0])?.poster?.url || null;
+  const readingPdf = manifest?.readingPdf?.url || null;
+  if (week?.id !== target.id) return;
+  if (!readingPdf && !poster) return;
+  week.downloads = { ...(week.downloads || {}), ...(readingPdf ? { readingPdf } : {}), ...(poster ? { poster } : {}) };
+  renderDownloads();
 }
 function update() {
   const duration = track ? currentDuration() : 0;
@@ -793,6 +826,7 @@ function selectWeek(id) {
   renderOutline();
   renderProduction();
   renderDownloads();
+  hydrateDownloads(week);
   // A page from the transcript-only pipeline publishes no study text; an empty
   // outline dialog would misrepresent it, so the entry stays disabled.
   const hasStudy = Boolean(week.summary?.trim()) || Boolean(week.outline?.length) || Boolean(week.meditation?.length);

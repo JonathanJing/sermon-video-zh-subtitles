@@ -39,6 +39,23 @@
     <dl class="kv" id="now"></dl>
   </section>
 
+  <section class="card" aria-labelledby="layer-title">
+    <header><h2 id="layer-title" data-en="Which layer we are in">做到哪一层了</h2><span class="small muted" id="layer-elapsed"></span></header>
+    <p class="lead" id="layer-current" data-en="Reading…">正在读取…</p>
+    <ol class="layers" id="layers"></ol>
+    <p class="lead" id="eta"></p>
+    <div class="rows" id="locale-progress"></div>
+  </section>
+
+  <section class="card" aria-labelledby="history-title">
+    <header><h2 id="history-title" data-en="Review rounds and how long each step took">审核轮次与每一步的时间</h2><span class="small muted" id="history-note"></span></header>
+    <div class="rows" id="reviews"></div>
+    <details class="history" id="history">
+      <summary data-en="Start and end of every step (including reruns)">每一步的起止时间（含重跑）</summary>
+      <ol class="steps" id="timeline"></ol>
+    </details>
+  </section>
+
   <details class="card explain">
     <summary data-en="What submitting a decision here means">在这里提交决定意味着什么</summary>
     <ul class="status-list">

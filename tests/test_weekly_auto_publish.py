@@ -62,6 +62,11 @@ class PublishRun(TrackRun):
                 (out / "public").mkdir(parents=True)
                 (out / "public" / "multilingual-v5.json").write_text(json.dumps({"pages": [], "snapshot": out.name}))
                 (out / "seal-report.json").write_text(json.dumps({"snapshot": out.name, "sealed": action}))
+                if action == "stage2":                       # what the reading PDF is built from
+                    for relative in (f"public/content/{PAGE}/zh-Hans.json", f"public/english-reference/{PAGE}.json"):
+                        path = out / relative
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text("{}")
             if action == "verify":
                 arg("--out").write_text(json.dumps({"status": "pass"}))
             if action == "publish":
@@ -71,6 +76,16 @@ class PublishRun(TrackRun):
                 files = sorted(str(p.relative_to(arg("--overlay"))) for p in arg("--overlay").rglob("*") if p.is_file())
                 return done(out=line({"staged": str(arg("--out")), "changed": ["/" + name for name in files], "posters": 3}))
             return done(out=line({"ok": True, "action": action}))
+        if script == "run.py" and str(command[2]) == "workflows.dual_pdf.content_json_pdf":
+            self.order.append("reading-pdf")
+            self.commands.setdefault("reading-pdf", []).append([str(part) for part in command])
+            out = arg("--out")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(b"%PDF-1.4 reading copy")
+            qa = out.with_suffix(".qa.json")
+            qa.write_text(json.dumps({"status": "pass", "pageCount": 3, "contentSha256": "ee" * 32,
+                                      "englishReferenceSha256": "ff" * 32}))
+            return done(out=line({"status": "ok", "qaStatus": "pass", "out": str(out), "qa": str(qa)}))
         if script == "run.py" and str(command[2]).startswith("delivery.posters."):
             module = str(command[2]).split(".")[-1]
             self.order.append(f"poster:{module}")
@@ -247,8 +262,9 @@ def test_an_authorization_makes_exactly_the_two_deployments_then_the_gate_then_t
     record = driver.advance(NAME)
     run = driver.run_command
     after = run.order[run.order.index("publish-check") + 1:]
-    assert after == ["publish", "verify", "stage2", "sidecar", "bind-catalogs", "reseal", "publish-check", "publish", "readback", "gate"], \
-        "the seal is made again after the catalogs were bound, and before the second deployment"
+    assert after == ["publish", "verify", "stage2", "sidecar", "bind-catalogs", "reseal", "publish-check",
+                     "reading-pdf", "reseal", "publish-check", "publish", "readback", "gate"], \
+        "the seal is made again after the catalogs and the reading PDF were bound, and before the second deployment"
     assert "--with-english" in run.commands["stage2"] and "--require-english-reference" in run.commands["publish-check"]
     assert "--require-alignment" in run.gate and run.gate[run.gate.index("--origin") + 1] == ORIGIN and "--require-guide" not in run.gate
     assert run.sidecar.count("--index") == 3 and "--write" in run.sidecar
@@ -346,7 +362,8 @@ def test_an_independent_track_or_an_unticked_alignment_publishes_without_alignme
     authorize(driver)
     driver.advance(NAME)
     order = driver.run_command.order
-    assert "sidecar" not in order and "reseal" not in order and "--require-alignment" not in driver.run_command.gate
+    assert "sidecar" not in order and "--require-alignment" not in driver.run_command.gate
+    assert order.count("reseal") == 1, "only the reading PDF reseals the snapshot when alignment is not delivered"
 
 
 def test_the_dev_site_gets_no_report_or_reading_pdf_export(make, tmp_path):

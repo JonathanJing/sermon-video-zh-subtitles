@@ -36,6 +36,45 @@ KINDS = ("decisions", "english", "speakers", "track", "publish", "confirm", "pos
 ORDER = ("l0.decisions", "l1.english-review", "l1.speakers", "l3.review.", "l4.publish.authorization", "l4.device-confirm", "l4.poster")
 VERDICTS = ("approved", "changes_requested")
 MAX_NOTE = 4000
+# Which layer of the four-layer contract a stage belongs to, and when that layer is finished.
+# Display only: the driver alone decides what to run next; the hub just has to say where it is.
+LAYER_ORDER = ("l0", "l1", "l2", "l3", "l4")
+LAYER_STAGES = {"l0": ("source.accept", "source.download", "source.derive", "gate.decisions"),
+                "l1": ("l1.prompt", "l1.transcribe", "l1.whisperx", "l1.anchor", "l1.rows", "gate.english", "wait.review"),
+                "l2": ("l2.start", "l2.brief", "l2.translate", "l2.audit", "l2.speech"),
+                "l3": ("wait.tracks", "l3.verdict"), "l4": ("handoff",)}
+LOCALE_RUN_SUFFIX = {"zh-Hans": "zh", "ko": "ko", "es": "es"}
+
+
+def layer_of(stage: str | None) -> str | None:
+    """The layer a stage belongs to; None when nothing has run yet."""
+    if not stage:
+        return None
+    if stage.startswith("source.") or stage == "gate.decisions":
+        return "l0"
+    if stage.startswith("l1.") or stage in ("gate.english", "wait.review"):
+        return "l1"
+    if stage.startswith("l2."):
+        return "l2"
+    if stage.startswith("l3.") or stage.startswith("gate.track.") or stage == "wait.tracks":
+        return "l3"
+    return "l4"
+
+
+def _seconds(start: str | None, end: str | None) -> int | None:
+    if not start or not end:
+        return None
+    try:
+        return max(0, round((dt.datetime.fromisoformat(end) - dt.datetime.fromisoformat(start)).total_seconds()))
+    except ValueError:
+        return None
+
+
+def _line_count(path: Path) -> int:
+    if not path.is_file():
+        return 0
+    with path.open("rb") as handle:
+        return sum(1 for line in handle if line.strip())
 
 
 LOCALE_NAMES_EN = {"zh-Hans": "Chinese", "ko": "Korean", "es": "Spanish", "en": "English"}
@@ -303,9 +342,168 @@ class Store:
                           "state": gate["state"], "summary": gate.get("summary"), "openedAt": gate.get("openedAt"),
                           "decidedAt": gate.get("decidedAt"),
                           **{key: gate[key] for key in ("titleEn", "summaryEn") if gate.get(key)}})
+        stages = record.get("stages") or {}
+        current = (next((name for name, state in stages.items() if state.get("state") == "running"), None)
+                   or next((name for name, state in stages.items() if state.get("state") == "waiting"), None)
+                   or next((name for name, state in reversed(list(stages.items()))
+                            if state.get("state") == "done" and name != "handoff"), None))
         return {"schemaVersion": "sermon-review-index-v1", "production": production, "rehearsal": bool(record.get("rehearsal")),
                 "episode": record.get("episode") or {},
-                "worker": record.get("worker") or {}, "gates": gates}
+                "worker": record.get("worker") or {}, "gates": gates,
+                "stages": {name: {"state": state.get("state"), "startedAt": state.get("startedAt"), "at": state.get("at")}
+                           for name, state in stages.items()},
+                "progress": {"current": {"layer": layer_of(current), "stage": current,
+                                         "startedAt": (stages.get(current) or {}).get("startedAt") or (stages.get(current) or {}).get("at")},
+                             "layers": [{"id": layer, "state": "done" if self._layer_done(layer, stages)
+                                         else ("running" if layer_of(current) == layer else "pending")}
+                                        for layer in LAYER_ORDER],
+                             "locales": self._locale_progress(record)},
+                "timeline": self._timeline(production),
+                "reviews": self._reviews(production),
+                "eta": self._eta(record, stages)}
+
+    # ---- what already happened, and how long the rest will take (display only)
+    def _journal(self, production: str) -> list:
+        path = self.production_dir(production) / "journal.ndjson"
+        if not path.is_file():
+            return []
+        events = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                continue
+        return events
+
+    def _timeline(self, production: str) -> list:
+        """Every attempt at every stage, in journal order. A stage that ran twice (a sync repair
+        re-renders a language) appears twice, which is how a re-review becomes visible."""
+        attempts, opened = [], {}
+        for event in self._journal(production):
+            stage, kind, at = event.get("stage"), event.get("event"), event.get("at")
+            if not stage or not at:
+                continue
+            if kind == "started":
+                attempt = {"stage": stage, "startedAt": at, "finishedAt": None, "state": "running"}
+                opened.setdefault(stage, []).append(attempt)
+                attempts.append(attempt)
+            elif kind in ("finished", "failed", "waiting"):
+                stack = opened.setdefault(stage, [])
+                attempt = stack[-1] if stack and stack[-1].get("finishedAt") is None else None
+                if attempt is None:
+                    attempt = {"stage": stage, "startedAt": at, "finishedAt": None, "state": "running"}
+                    stack.append(attempt)
+                    attempts.append(attempt)
+                attempt["finishedAt"] = at
+                attempt["state"] = {"finished": "done", "failed": "failed", "waiting": "waiting"}[kind]
+        counters = {}
+        for attempt in attempts:
+            counters[attempt["stage"]] = counters.get(attempt["stage"], 0) + 1
+            attempt["attempt"] = counters[attempt["stage"]]
+            attempt["seconds"] = _seconds(attempt["startedAt"], attempt["finishedAt"])
+        return attempts
+
+    def _reviews(self, production: str) -> list:
+        """The rounds one gate went through: opened, decided, reopened after a change request."""
+        record = self.production(production)
+        opened = {}
+        for key, info in (record.get("notices") or {}).items():
+            parts = key.split(":")
+            if len(parts) == 4 and parts[0] == "gate.opened" and parts[1] == production:
+                try:
+                    opened.setdefault(parts[2], {})[int(parts[3])] = info.get("at")
+                except ValueError:
+                    continue
+        rounds = []
+        for gate in self.gates(production):
+            by_revision = {}
+            for item in self._decisions(production, gate["gateId"]):
+                decision = item.get("decision") or {}
+                reviewer = item.get("reviewer") or {}
+                by_revision.setdefault(decision.get("revision") or 1, []).append({
+                    "verdict": decision.get("verdict"), "at": item.get("receivedAt"),
+                    "reviewer": reviewer.get("name") or reviewer.get("login"),
+                    "issueCount": len((decision.get("payload") or {}).get("issueIds") or []),
+                    "note": decision.get("note") or ""})
+            revisions = sorted(set(by_revision) | set(opened.get(gate["gateId"], {})) | {gate.get("revision") or 1})
+            rounds.append({"gateId": gate["gateId"], "title": gate["title"], "locale": gate.get("locale"),
+                           "current": {"revision": gate.get("revision"), "state": gate.get("state")},
+                           "rounds": [{"revision": revision, "openedAt": opened.get(gate["gateId"], {}).get(revision),
+                                       "decisions": by_revision.get(revision, [])} for revision in revisions]})
+        return rounds
+
+    def _eta(self, record: dict, stages: dict) -> dict:
+        """A measured estimate for the running stage and the next review. Empty when there is no sample:
+        no number is better than an invented one, and human review time is never included."""
+        running = next(((name, value) for name, value in stages.items() if value.get("state") == "running"), None)
+        if running is None:
+            return {}
+        stage, value = running
+        elapsed = _seconds(value.get("startedAt"), now_iso()) or 0
+        samples = {}
+        for attempt in self._timeline(record["production"]):
+            if attempt.get("state") == "done" and attempt.get("seconds") and attempt["stage"] != stage:
+                samples.setdefault(attempt["stage"].rsplit(".", 1)[0], []).append(attempt["seconds"])
+        median = lambda values: sorted(values)[len(values) // 2] if values else None
+        eta = {"stage": None, "nextGate": None}
+        remaining = None
+        if stage.startswith("l3.tts."):
+            locale = stage.split(".", 2)[2]
+            run = self.work_root / "artifacts" / "sentence-first-agent" / f"{record['production']}-{LOCALE_RUN_SUFFIX.get(locale, locale)}"
+            total, done = _line_count(run / "speech.jsonl"), len(list((run / "tts").glob("*.wav"))) if (run / "tts").is_dir() else 0
+            if total and done and elapsed:
+                per = elapsed / done
+                remaining = max(0, round((total - done) * per))
+                eta["stage"] = {"seconds": remaining, "basis": f"本次 {done}/{total} 句实测，约 {per:.1f} 秒/句"}
+                parts, unknown = [remaining], []
+                for prefix in ("l3.repair.", "l3.finish.", "l3.sync."):
+                    name = prefix + locale
+                    if (stages.get(name) or {}).get("state") == "done":
+                        continue
+                    sample = median(samples.get(prefix.rstrip("."), []))
+                    if sample is None:
+                        unknown.append(prefix.rstrip("."))
+                    else:
+                        parts.append(sample)
+                if unknown:
+                    eta["nextGate"] = {"unknown": ", ".join(unknown)}
+                else:
+                    at = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=sum(parts))
+                    eta["nextGate"] = {"gateId": f"l3.review.{locale}", "at": at.isoformat(timespec="seconds"),
+                                       "basis": "本步剩余 + 本次实测的合轨/对齐时长，不含人工听审"}
+        else:
+            sample = median(samples.get(stage.rsplit(".", 1)[0], []))
+            if sample is not None:
+                remaining = max(0, round(sample - elapsed))
+                eta["stage"] = {"seconds": remaining, "basis": f"同类步骤本次实测约 {round(sample)} 秒"}
+        return eta
+
+    def _layer_done(self, layer: str, stages: dict) -> bool:
+        """All the stages that layer has in this run are done. A layer that has not started is not done."""
+        if layer == "l4":
+            return (stages.get("handoff") or {}).get("state") == "done"
+        if layer == "l3":
+            per_locale = [name for name in stages if name.startswith(("l3.", "gate.track."))]
+            return bool(per_locale) and all((stages.get(name) or {}).get("state") == "done" for name in per_locale) and all(
+                (stages.get(name) or {}).get("state") == "done" for name in LAYER_STAGES["l3"])
+        return all((stages.get(name) or {}).get("state") == "done" for name in LAYER_STAGES[layer])
+
+    def _locale_progress(self, record: dict) -> list:
+        """Per-language counts from the run folders: translated sentences, audit, speech rows and WAVs."""
+        folder, runs = self.production_dir(record["production"]), self.work_root / "artifacts" / "sentence-first-agent"
+        kickoff_path = folder / "kickoff.json"
+        kickoff = read_json(kickoff_path) if kickoff_path.is_file() else {}
+        locales = (kickoff.get("decisions") or {}).get("locales") or []
+        rows = []
+        for locale in locales:
+            run = runs / f"{record['production']}-{LOCALE_RUN_SUFFIX.get(locale, locale)}"
+            rows.append({"locale": locale, "sentences": _line_count(run / "sentences.jsonl"),
+                         "translated": _line_count(run / "translations.jsonl"),
+                         "audited": (run / "audit" / f"audit-{locale}.applied.json").is_file(),
+                         "speechReady": (run / "speech-ready.json").is_file(),
+                         "speechRows": _line_count(run / "speech.jsonl"),
+                         "ttsDone": len(list((run / "tts").glob("*.wav"))) if (run / "tts").is_dir() else 0})
+        return rows
 
     def asset(self, production: str, gate_id: str, relative: str) -> Path:
         """A media file under the gate's declared directory, and nothing outside it."""
