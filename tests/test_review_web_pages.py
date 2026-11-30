@@ -9,6 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "apps" / "review-web"
 sys.path.insert(0, str(ROOT / "tools" / "ops"))
+sys.path.insert(0, str(ROOT / "tests"))
 import production_notices as notices  # noqa: E402
 
 GATE_KINDS = ["decisions", "english", "speakers", "track", "publish", "confirm", "poster"]
@@ -221,3 +222,35 @@ def test_wording_does_not_assume_one_reviewer():
         assert phrase not in text, phrase
     assert "还没有人审核过" in text and "has not been reviewed by a person yet" in text, "machine output is still named as such"
     assert "不算任何人工批准" in text, "a rehearsal is still labelled"
+
+
+def test_text_for_reviewers_carries_its_english_from_the_driver_to_the_page():
+    """review_gates.T is plain Chinese everywhere except where a page reads it: there `<key>En` sits beside it."""
+    import review_gates
+    from weekly_auto_helpers import missing_english
+
+    T, text = review_gates.T, review_gates.T("下载", "Downloading")
+    assert text == "下载" and isinstance(text, str) and json.dumps({"stage": text}, ensure_ascii=False) == '{"stage": "下载"}'
+    assert f"{text}中" == "下载中" and not isinstance(f"{text}", T), "a composed sentence is written as a new pair, never half translated"
+    seen = review_gates.with_english({"stage": text, "detail": "report.mp4", "rows": [{"label": T("形态", "Format"), "n": 1}],
+                                      "changes": ["/pages/x/…", T("三语 MP3", "MP3s in three languages")], "none": None})
+    assert seen == {"stage": "下载", "stageEn": "Downloading", "detail": "report.mp4", "rows": [{"label": "形态", "labelEn": "Format", "n": 1}],
+                    "changes": ["/pages/x/…", "三语 MP3"], "changesEn": ["/pages/x/…", "MP3s in three languages"], "none": None}
+    assert all(type(value) in (str, list, type(None)) or isinstance(value, str) for value in seen.values())
+    # the page reads the twin in English mode and the field itself otherwise
+    assert 'from[`${key}En`]' in (WEB / "i18n.mjs").read_text(encoding="utf-8")
+    # the demo data shows what the driver sends, so it carries the same twins; a typed reason and the demo attribution are content
+    for kind in ["index", *GATE_KINDS]:
+        demo = json.loads((WEB / "demo" / f"{kind}.json").read_text(encoding="utf-8"))
+        for choice in (demo.get("data") or {}).get("choices") or []:
+            if choice["key"] == "speakerId":                 # the options are people's names
+                choice["options"] = []
+        assert missing_english(demo, allowed={"data.deliverables[].reason"}) == [], kind
+    jsonschema = pytest.importorskip("jsonschema")
+    for name, twins in (("gate", ["titleEn"]), ("index", [])):
+        properties = schema(name)["properties"]
+        assert all(twin in properties for twin in twins)
+    assert {"stateEn", "stageEn", "detailEn"} <= set(schema("index")["properties"]["worker"]["properties"])
+    assert {"titleEn", "summaryEn"} <= set(schema("index")["properties"]["gates"]["items"]["properties"])
+    assert {"messageEn", "nextStageEn"} <= set(schema("gate")["properties"]["lastDecision"]["properties"])
+    del jsonschema

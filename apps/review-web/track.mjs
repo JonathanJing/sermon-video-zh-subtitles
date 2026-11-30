@@ -1,6 +1,6 @@
 // l3.review.<locale>: listen to one language's merged track and review its translation.
 // The page measures what was actually played; the receipt's review mode comes from that.
-import { $, h, t, list, count, demo, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, mediaUrl, fmtClock, fmtDuration, short, LOCALE_NAMES } from "./gate.mjs";
+import { $, h, t, list, count, sent, demo, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, mediaUrl, fmtClock, fmtDuration, short, LOCALE_NAMES } from "./gate.mjs";
 import { createCoverage, reviewMode } from "./coverage.mjs";
 
 // The request a sentence was fixed for may have come from another reviewer, so the flags do not say "your request".
@@ -184,7 +184,7 @@ async function main() {
       ? t(`跟视频同步；最大落后 ${sync.maxLagSeconds.toFixed(1)} 秒，超过 8 秒的 ${sync.over8s} 句`,
         `Synced to the video; largest lag ${sync.maxLagSeconds.toFixed(1)} s, ${count(sync.over8s, "sentence")} over 8 s`)
       : t("独立音轨，不跟视频同步", "Stand-alone audio, not synced to the video") }),
-    h("dt", { text: t("配音", "Voice") }), h("dd", { text: data.track.voice || "—" }),
+    h("dt", { text: t("配音", "Voice") }), h("dd", { text: sent(data.track, "voice") || "—" }),
     h("dt", { text: t("音轨指纹", "Track checksum") }), h("dd", { class: "mono", title: data.track.trackWavSha256, text: short(data.track.trackWavSha256) }));
   const previous = data.previous;
   if (previous) {

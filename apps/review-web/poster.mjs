@@ -1,6 +1,6 @@
 // l4.poster: pick one of the composed posters, or send them all back. Approving is the instruction
 // to upload the chosen one; nothing is uploaded before that, and nothing is ever sent anywhere else.
-import { $, h, t, count, demo, loadGate, showFatal, setupDecision, createDraft, LOCALE_NAMES } from "./gate.mjs";
+import { $, h, t, count, sent, demo, loadGate, showFatal, setupDecision, createDraft, LOCALE_NAMES } from "./gate.mjs";
 
 let gate, data, decision, draft;
 const state = { choice: null, next: "redraw" };
@@ -18,8 +18,8 @@ function imageUrl(path, label) {
 function candidateElement(candidate) {
   const chosen = state.choice === candidate.id;
   return h("article", { class: `row${chosen ? " current" : ""}`, dataset: { id: candidate.id } },
-    h("div", { class: "row-head" }, h("strong", { text: candidate.label }),
-      candidate.lint ? h("span", { class: `flag ${candidate.lint.ok ? "" : "warn"}`, text: candidate.lint.text }) : null,
+    h("div", { class: "row-head" }, h("strong", { text: sent(candidate, "label") }),
+      candidate.lint ? h("span", { class: `flag ${candidate.lint.ok ? "" : "warn"}`, text: sent(candidate.lint, "text") }) : null,
       h("span", { class: `flag ${candidate.qrOk ? "good" : "bad"}`, text: candidate.qrOk ? t("二维码已解码核对", "QR codes decoded and checked") : t("二维码没有核对通过", "QR codes failed the check") })),
     h("div", { class: "posters" }, candidate.locales.map(item => h("figure", {},
       h("a", { href: imageUrl(item.poster, item.locale), target: "_blank", rel: "noopener" },
@@ -48,7 +48,7 @@ function collect(verdict) {
       ? { pageId: data.pageId, round: data.round, choice: candidate ? candidate.id : null, artSha256: candidate ? candidate.artSha256 : null }
       : { pageId: data.pageId, round: data.round, next: state.next },
     summary: verdict === "approved"
-      ? [t(`批准并上传：${candidate ? candidate.label : ""}`, `Approve and upload: ${candidate ? candidate.label : ""}`),
+      ? [t(`批准并上传：${candidate ? candidate.label : ""}`, `Approve and upload: ${candidate ? sent(candidate, "label") : ""}`),
         t(`上传 ${data.upload.files.length} 个文件到 ${data.origin}`, `Upload ${count(data.upload.files.length, "file")} to ${data.origin}`),
         t("海报会出现在 App 的公告里", "The poster will appear in the app's announcements"), t("不会发到聊天或邮件", "Nothing is sent to chat or email")]
       : [t(`这 ${data.candidates.length} 张都不用`, `None of these ${data.candidates.length} will be used`), t(`接下来：${NEXT[state.next]}`, `Next: ${NEXT[state.next]}`),
@@ -81,8 +81,8 @@ async function main() {
   $("other-concepts").replaceChildren(...data.design.others.map(item => h("li", {},
     h("span", { class: "mark", text: "·" }), h("span", {}, item.concept, h("small", { text: t(`${item.total} 分${item.rejected ? ` · 没有选用的原因：${item.rejected}` : ""}`, `${item.total}${item.rejected ? ` · not chosen because: ${item.rejected}` : ""}`) })))));
   $("round").textContent = t(`第 ${data.round} 轮`, `Round ${data.round}`);
-  $("upload-note").textContent = data.upload.note;
-  $("upload-files").replaceChildren(...data.upload.files.map(path => h("li", {}, h("span", { class: "mark", text: "·" }), h("span", { class: "small mono", text: path }))));
+  $("upload-note").textContent = sent(data.upload, "note");
+  $("upload-files").replaceChildren(...sent(data.upload, "files").map(path => h("li", {}, h("span", { class: "mark", text: "·" }), h("span", { class: "small mono", text: path }))));
   const save = () => draft.save({ ...state, decision: decision ? decision.state() : null });
   decision = setupDecision(gate, { collect, onChange: () => decision && save() });
   if (saved) decision.restore(saved.decision);

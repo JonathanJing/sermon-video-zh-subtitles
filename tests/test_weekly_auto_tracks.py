@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "ops"))
 import weekly_auto  # noqa: E402
 from test_weekly_auto import BASE, REVIEWER, Notifier, Opener, Run, kickoff_payload, start, submit  # noqa: E402
+from weekly_auto_helpers import missing_english  # noqa: E402
 
 NAME = "20261121-sermon"
 
@@ -148,6 +149,7 @@ def approve_layer1(driver, name=NAME):
 
 def approve_track(driver, locale, name=NAME, verdict="approved", mode="whole_track", key=None, **payload):
     gate = driver.store.descriptor(name, f"l3.review.{locale}", REVIEWER)
+    assert missing_english(gate) == [] and gate["titleEn"] == "Audio track review", "every track page can be read in English"
     decision = {"schemaVersion": "sermon-review-decision-v1", "gateId": gate["gateId"], "kind": "track", "production": name, "locale": locale,
                 "revision": gate["revision"], "bindings": gate["bindings"], "verdict": verdict,
                 "checks": {"translation": verdict == "approved", "voice": verdict == "approved", "sync": verdict == "approved"},

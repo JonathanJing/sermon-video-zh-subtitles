@@ -1,5 +1,5 @@
 // l0.decisions: the frozen kickoff decisions (runbook §0), prefilled from the weekly defaults.
-import { $, h, t, list, quoted, keyed, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, fmtClock, fmtDuration, short, fmtWhen, LOCALE_NAMES } from "./gate.mjs";
+import { $, h, t, list, quoted, sent, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, fmtClock, fmtDuration, short, fmtWhen, LOCALE_NAMES } from "./gate.mjs";
 import { readPassages } from "./passages.mjs";
 
 let gate, data, decision, draft;
@@ -10,22 +10,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const locales = () => state.values.locales || [];
 const speakerOption = () => data.choices.find(c => c.key === "speakerId").options.find(o => o.value === state.values.speakerId);
 
-// English for what the production machine sends in Chinese, by its stable key. Names of people, the
-// basis it gives for a default and the schedule stay as sent.
-const CHOICE_EN = { form: "Format", locales: "Languages", sync: "Sync", publish: "Publishing", speakerId: "Speaker" };
-const OPTION_EN = { full: "Full sermon", clip: "10-minute clip", "zh-Hans": "Chinese", ko: "Korean", es: "Spanish",
-  synced: "Synced to the video", independent: "Stand-alone audio", production_page: "Public page", dev_review: "Dev review only", none: "No page" };
-const HELP_EN = {
-  clip: "Clips can't be processed automatically yet; choosing this pauses for manual work.",
-  synced: "Each sentence is placed at the time of its English original. When it does not fit, silences are trimmed first, then the sentence is sped up to at most 1.15×, and only as a last resort are a few words cut.",
-  independent: "Natural pace with nothing condensed; the dub runs longer than the original and does not follow the picture.",
-  production_page: "Published as human_reviewed: someone has to listen to every full track and review its translation.",
-};
-const DELIVERABLE_EN = { 1: "Page + assets in three languages (page/content/audio/captions)", 2: "Release package", 3: "Catalog (multilingual-v5/v4/v3)",
-  4: "English reference /english-reference/<pageId>.json", 5: "Live alignment (sidecar + per-language fingerprint index)", 6: "Study guide entry", 7: "Statistics catalog" };
-const choiceName = choice => keyed(CHOICE_EN, choice.key, choice.label);
-const optionName = option => keyed(OPTION_EN, option.value, option.label);
-const optionHelp = option => (option.help ? keyed(HELP_EN, option.value, option.help) : null);
+const choiceName = choice => sent(choice, "label");
+const optionName = option => sent(option, "label");
+const optionHelp = option => sent(option, "help") || null;
 
 function renderChoices() {
   $("choices").replaceChildren(...data.choices.map(choice => {
@@ -50,7 +37,7 @@ function renderChoices() {
         h("span", { class: `flag ${changed ? "good" : ""}`, text: changed ? t("你改过", "Changed") : t("默认", "Default") })),
       h("div", { class: "seg", role: "group", "aria-label": choiceName(choice) }, buttons),
       picked.map(o => h("p", { class: "secondary", text: optionHelp(o) })),
-      choice.evidence ? h("p", { class: "secondary", text: t(`依据：${choice.evidence}`, `Basis: ${choice.evidence}`) }) : null);
+      choice.evidence ? h("p", { class: "secondary", text: t(`依据：${choice.evidence}`, `Basis: ${sent(choice, "evidence")}`) }) : null);
   }));
 }
 
@@ -104,7 +91,7 @@ function renderWindow() {
 
 function renderDeliverables() {
   $("deliverables").replaceChildren(...state.deliverables.map(item => h("article", { class: `row${item.deliver ? "" : " flagged"}` },
-    h("div", { class: "row-head" }, h("strong", { text: `${item.n}. ${keyed(DELIVERABLE_EN, item.n, item.label)}` })),
+    h("div", { class: "row-head" }, h("strong", { text: `${item.n}. ${sent(data.deliverables.find(d => d.n === item.n) || item, "label")}` })),   // the label is the gate's, not the draft's
     h("div", { class: "seg" },
       h("button", { type: "button", class: "small", "aria-pressed": String(item.deliver), disabled: gate.state !== "open", dataset: { n: item.n, deliver: "1" }, text: t("本轮交付", "Deliver") }),
       h("button", { type: "button", class: "small", "aria-pressed": String(!item.deliver), disabled: gate.state !== "open", dataset: { n: item.n, deliver: "0" }, text: t("本轮不交付", "Skip this round") })),
@@ -180,9 +167,9 @@ async function main() {
     h("dt", { text: t("上传时间", "Uploaded") }), h("dd", { text: fmtWhen(source.uploadedAt) }),
     h("dt", { text: t("文件指纹", "File checksum") }), h("dd", { class: "mono", title: source.sha256, text: short(source.sha256) }),
     h("dt", { text: t("来源署名", "Source attribution") }), h("dd", { text: source.attribution }),
-    h("dt", { text: t("自动开工的依据", "Basis for the automatic start") }), h("dd", { text: source.authorization }));
+    h("dt", { text: t("自动开工的依据", "Basis for the automatic start") }), h("dd", { text: sent(source, "authorization") }));
   $("plan").replaceChildren(...data.plan.map(step => h("li", {}, h("span", { class: "mark", text: "·" }),
-    h("span", {}, t(`${step.label}：${step.when}`, `${step.label}: ${step.when}`), h("small", { text: step.effort })))));
+    h("span", {}, t(`${step.label}：${step.when}`, `${sent(step, "label")}: ${sent(step, "when")}`), h("small", { text: sent(step, "effort") })))));
   $("window-tools").replaceChildren(playButton(data.window.head, t("▶ 开头 15 秒", "▶ First 15 s")), playButton(data.window.tail, t("▶ 结尾 15 秒", "▶ Last 15 s")));
 
   decision = setupDecision(gate, { collect, onChange: () => decision && save() });

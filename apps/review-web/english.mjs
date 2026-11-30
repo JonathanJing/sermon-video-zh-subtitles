@@ -1,5 +1,5 @@
 // l1.english-review: approve the English sentence table (Layer 1) before translation starts.
-import { $, h, t, list, count, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, fmtClock, fmtDuration } from "./gate.mjs";
+import { $, h, t, list, count, sent, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, fmtClock, fmtDuration } from "./gate.mjs";
 
 // "reviewer" marks a sentence a person edited on the previous version: possibly another reviewer, so it is not called "yours".
 const FLAGS = { reviewer: [t("上一版人工改过", "Edited in the last review"), "good"], edited: [t("机器改过", "Machine-edited"), "warn"],
@@ -24,7 +24,7 @@ function spanPanel(span) {
   return h("div", { class: "scripture-span", dataset: { span: span.spanId } },
     h("p", { class: "scripture-title" }, h("span", { class: "flag warn", text: KINDS[span.kind] || span.kind }), ` ${span.displayRef}`),
     h("p", { class: "secondary", text: verses.join(t("；", "; ")) }),
-    span.reasons.length ? h("p", { class: "secondary", text: t(`请留意：${list(span.reasons)}`, `Please check: ${list(span.reasons)}`) }) : null,
+    span.reasons.length ? h("p", { class: "secondary", text: t(`请留意：${list(span.reasons)}`, `Please check: ${list(sent(span, "reasons"))}`) }) : null,
     span.kind === "direct_quote"
       ? h("p", { class: "secondary", text: span.recutNeeded
         ? t(`确认后，英文表会按经节重新切分（英文文字不变），并需要再批准一次；译文会逐节换成既有译本：${VERSIONS}。`,
@@ -186,7 +186,7 @@ async function main() {
     h("dt", { text: t("时长", "Length") }), h("dd", { text: fmtDuration(summary.durationSeconds) }),
     h("dt", { text: t("句子", "Sentences") }), h("dd", { text: t(`共 ${rows.length} 句，覆盖 ${fmtClock(rows[0].start)}–${fmtClock(rows[rows.length - 1].end)}`,
       `${count(rows.length, "sentence")}, covering ${fmtClock(rows[0].start)}–${fmtClock(rows[rows.length - 1].end)}`) }),
-    h("dt", { text: t("转写", "Transcription") }), h("dd", { text: summary.transcription || "—" }),
+    h("dt", { text: t("转写", "Transcription") }), h("dd", { text: sent(summary, "transcription") || "—" }),
     h("dt", { text: t("建议重点看", "Worth a close look") }), h("dd", { text: t(
       `机器改过 ${flaggedAs("edited")} 句 · 两遍不一致 ${flaggedAs("disagree")} 句 · 数字／经文 ${flaggedAs("number")} 句 · 超过 12 秒 ${flaggedAs("long")} 句`,
       `${flaggedAs("edited")} machine-edited · ${flaggedAs("disagree")} where passes disagree · ${flaggedAs("number")} with numbers or Scripture · ${flaggedAs("long")} over 12 s`) }),

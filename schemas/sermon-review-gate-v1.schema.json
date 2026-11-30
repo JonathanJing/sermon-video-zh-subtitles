@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://local.invalid/schemas/sermon-review-gate-v1.schema.json",
   "title": "One human review step as a review page loads it",
-  "description": "What apps/review-web shows for one step that waits for a person. bindings are the hashes a decision on this revision is bound to; data is specific to the page kind.",
+  "description": "What apps/review-web shows for one step that waits for a person. bindings are the hashes a decision on this revision is bound to; data is specific to the page kind. A text field may have an English twin named <field>En (optional; older records have none); inside data the same naming is used.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -56,6 +56,13 @@
     },
     "title": {
       "type": "string"
+    },
+    "titleEn": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
     },
     "state": {
       "enum": [
@@ -215,6 +222,20 @@
             "string",
             "null"
           ]
+        },
+        "messageEn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
+        },
+        "nextStageEn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
         }
       }
     }

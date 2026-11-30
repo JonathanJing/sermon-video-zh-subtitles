@@ -1,5 +1,5 @@
 // The hub: every step of this week's production that needs a person, and its state.
-import { $, h, t, list, count, demo, loadIndex, showFatal, pageHref, fmtWhen, gateTitle, STATE_TEXT, LOCALE_NAMES } from "./gate.mjs";
+import { $, h, t, list, count, sent, demo, loadIndex, showFatal, pageHref, fmtWhen, STATE_TEXT, LOCALE_NAMES } from "./gate.mjs";
 
 const PAGES = { decisions: "decisions.html", english: "english.html", speakers: "speakers.html", track: "track.html",
   publish: "publish.html", confirm: "confirm.html", poster: "poster.html" };
@@ -29,10 +29,10 @@ function render(index) {
   $("heartbeat").textContent = worker.lastSeenAt ? t(`最近更新：${seen}`, `Last update: ${seen}`) : t("还没有收到进度", "No update received yet");
   $("now").replaceChildren(
     h("dt", { text: t("制作编号", "Production") }), h("dd", { class: "mono", text: index.production }),
-    h("dt", { text: t("当前阶段", "Current stage") }), h("dd", { text: worker.stage || "—" }),
-    h("dt", { text: t("进度", "Progress") }), h("dd", { text: worker.detail || "—" }),
+    h("dt", { text: t("当前阶段", "Current stage") }), h("dd", { text: sent(worker, "stage") || "—" }),
+    h("dt", { text: t("进度", "Progress") }), h("dd", { text: sent(worker, "detail") || "—" }),
     h("dt", { text: t("状态", "Status") }), h("dd", { text: stale
-      ? t("超过 2 分钟没有收到进度，制作系统可能离线或卡住了", "No update for over 2 minutes; the production system may be offline or stuck") : (worker.state || "—") }),
+      ? t("超过 2 分钟没有收到进度，制作系统可能离线或卡住了", "No update for over 2 minutes; the production system may be offline or stuck") : (sent(worker, "state") || "—") }),
     ...(index.sync ? [h("dt", { text: t("云端同步", "Cloud sync") }), h("dd", { text: index.sync.lastSyncAt
       ? `${ago(index.sync.lastSyncAt)}${Date.now() - new Date(index.sync.lastSyncAt).getTime() > 180000
         ? t("（制作系统已超过 3 分钟没有同步；现在提交的决定会先保存，等它恢复后再处理）", " (the production system has not synced for over 3 minutes; a decision submitted now is saved and handled once it is back)") : ""}`
@@ -49,7 +49,7 @@ function render(index) {
   $("all-gates").replaceChildren(...index.gates.map(gate => gateItem(index, gate, false)));
 }
 
-const stepName = gate => (gate.locale ? `${gateTitle(gate)} · ${LOCALE_NAMES[gate.locale] || gate.locale}` : gateTitle(gate));
+const stepName = gate => (gate.locale ? `${sent(gate, "title")} · ${LOCALE_NAMES[gate.locale] || gate.locale}` : sent(gate, "title"));
 
 function gateItem(index, gate, big) {
   const [stateText] = STATE_TEXT[gate.state] || [gate.state];
@@ -58,7 +58,7 @@ function gateItem(index, gate, big) {
   const body = [
     h("span", { class: "gate-title", text: title }),
     h("span", { class: "gate-state", text: stateText }),
-    h("span", { class: "gate-summary", text: [gate.summary, gate.openedAt && gate.state === "open" ? t(`${fmtWhen(gate.openedAt)} 起等待审核`, `waiting since ${fmtWhen(gate.openedAt)}`) : null,
+    h("span", { class: "gate-summary", text: [sent(gate, "summary"), gate.openedAt && gate.state === "open" ? t(`${fmtWhen(gate.openedAt)} 起等待审核`, `waiting since ${fmtWhen(gate.openedAt)}`) : null,
       gate.decidedAt ? t(`${fmtWhen(gate.decidedAt)} 提交`, `submitted ${fmtWhen(gate.decidedAt)}`) : null].filter(Boolean).join(" · ") }),
     big ? h("span", { class: "gate-go", text: t("去审核 ›", "Review ›") }) : null,
   ];

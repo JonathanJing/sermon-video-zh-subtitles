@@ -45,6 +45,12 @@ def slice_wav(source: wave.Wave_read, start: float, end: float, target: Path) ->
 REASONS = {"verse_not_read_whole": "没有念完整节", "verse_skipped_inside_span": "中间跳过了某节",
            "verse_across_units": "一节跨了几句", "verse_boundary_inside_unit": "节的分界在句子中间",
            "negation_mismatch": "否定词与经文不一致"}
+# The review page has an English mode: each text it shows carries an English twin named <field>En.
+REASONS_EN = {"verse_not_read_whole": "a verse was not read in full", "verse_skipped_inside_span": "a verse in the middle was skipped",
+              "verse_across_units": "one verse runs across several sentences", "verse_boundary_inside_unit": "a verse boundary falls inside a sentence",
+              "negation_mismatch": "a negation differs from the Scripture text"}
+TRANSCRIPTION = "whisper-1 给词级时间，gpt-4o-transcribe 做第二遍文字核对；不是 MFA 对齐"
+TRANSCRIPTION_EN = "whisper-1 gives the word timings and gpt-4o-transcribe checks the text in a second pass; this is not MFA alignment"
 
 
 def scripture_view(scripture: dict, manifest_sha: str, carried: dict | None = None) -> dict:
@@ -59,6 +65,7 @@ def scripture_view(scripture: dict, manifest_sha: str, carried: dict | None = No
         spans.append({"spanId": span["spanId"], "canonicalRef": span["canonicalRef"], "displayRef": span["displayRef"],
                       "kind": span["kind"], "status": span["decision"]["status"],
                       "reasons": [REASONS.get(code, code) for code in span["decision"]["reasons"]],
+                      "reasonsEn": [REASONS_EN.get(code, code) for code in span["decision"]["reasons"]],
                       "recutNeeded": span["recut"]["needed"], "sourceUnitIds": span["sourceUnitIds"],
                       "verses": [{"verse": v["verse"], "sourceUnitIds": v["sourceUnitIds"], "wholeVerse": v["wholeVerse"]}
                                  for v in span["verses"]],
@@ -114,7 +121,7 @@ def main(argv=None) -> int:
     parser.add_argument("--scripture", type=Path, help="scripture.json from l1_scripture.py for this sentence table")
     parser.add_argument("--scripture-carry", type=Path, help="earlier confirmations by canonical reference (a re-cut round)")
     parser.add_argument("--file-name", default="")
-    parser.add_argument("--transcription", default="whisper-1 给词级时间，gpt-4o-transcribe 做第二遍文字核对；不是 MFA 对齐")
+    parser.add_argument("--transcription", default=TRANSCRIPTION)
     parser.add_argument("--long-seconds", type=float, default=12.0)
     args = parser.parse_args(argv)
 
@@ -138,7 +145,9 @@ def main(argv=None) -> int:
             slice_wav(source, row["start"], row["end"], slices / f"{row['id']}.wav")
     duration = manifest["input"]["mediaDurationSeconds"]
     data = {"summary": {"fileName": args.file_name, "durationSeconds": duration, "window": {"start": 0.0, "end": duration},
-                        "transcription": args.transcription},
+                        "transcription": args.transcription,
+                        # a note passed in by hand has no English, so the page shows it as written
+                        **({"transcriptionEn": TRANSCRIPTION_EN} if args.transcription == TRANSCRIPTION else {})},
             "rows": rows}
     if view is not None:
         data["scripture"] = view

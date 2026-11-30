@@ -15,9 +15,10 @@ export const quoted = items => t(`「${items.join("」「")}」`, items.map(item
 // English only: "1 sentence", "3 sentences"
 export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// Text the production machine sends is Chinese. Where it carries a stable key (a step kind, an option
-// value, an item number) the page has an English name for it; free-form machine notes stay as sent.
-export const keyed = (table, key, sent) => (lang === "en" && table[key]) || sent;
+// Text the production machine sends is Chinese, with its English beside it in a field named <key>En
+// (tools/ops/review_gates.py). sent(step, "summary") reads whichever fits; a list has a list as its twin.
+// What has no twin (a person's name, a sermon title, a note a model or a reviewer wrote) is shown as sent.
+export const sent = (from, key) => (from ? (lang === "en" && from[`${key}En`]) || from[key] : undefined);
 
 export function applyStatic(scope = document) {
   if (lang !== "en") return;

@@ -1,14 +1,12 @@
 // l4.device-confirm: after publishing, the reviewer opens each language on their own device.
 // This is device evidence. It is recorded apart from the HTTP checks and is not venue acceptance.
-import { $, h, t, count, keyed, loadGate, showFatal, setupDecision, createDraft, fmtWhen, LOCALE_NAMES } from "./gate.mjs";
+import { $, h, t, count, sent, loadGate, showFatal, setupDecision, createDraft, fmtWhen, LOCALE_NAMES } from "./gate.mjs";
 
 let gate, data, decision, draft;
 // items: "<locale>:<key>" -> "problem". Only problems are marked; an unmarked item is recorded as
 // "default_ok" (normal by default), which the receipt keeps apart from an item marked by hand.
 const state = { items: {}, notes: {} };
-// English for the checklist the production machine sends in Chinese, by item key.
-const ITEM_EN = { plays: "Audio plays", captions: "Captions follow the audio", english: "The English reference shows", app: "The page appears in the app" };
-const itemName = item => keyed(ITEM_EN, item.key, item.label);
+const itemName = item => sent(item, "label");
 
 function render() {
   $("locales").replaceChildren(...data.locales.map(locale => h("article", { class: "row" },
@@ -69,10 +67,10 @@ async function main() {
   $("published").replaceChildren(
     h("dt", { text: t("页面", "Page") }), h("dd", { class: "mono", text: data.pageId }),
     h("dt", { text: t("部署完成", "Deployed at") }), h("dd", { text: fmtWhen(published.deployedAt) }),
-    h("dt", { text: t("发布检查", "Release checks") }), h("dd", { text: published.gate }),
-    h("dt", { text: t("浏览器自动检查", "Automated browser check") }), h("dd", { text: published.smoke }),
+    h("dt", { text: t("发布检查", "Release checks") }), h("dd", { text: sent(published, "gate") }),
+    h("dt", { text: t("浏览器自动检查", "Automated browser check") }), h("dd", { text: sent(published, "smoke") }),
     h("dt", { text: t("现场验收", "Venue acceptance") }), h("dd", { text: t("没有做；不在这一页的范围内", "Not done; outside the scope of this page") }));
-  const missing = data.notDelivered || [];          // what this publish intent left out: said here so nobody assumes it is live
+  const missing = sent(data, "notDelivered") || [];          // what this publish intent left out: said here so nobody assumes it is live
   $("not-delivered-block").hidden = !missing.length;
   $("not-delivered").replaceChildren(...missing.map(text => h("li", {}, h("span", { class: "mark", text: "·" }), h("span", { text }))));
   const info = device();

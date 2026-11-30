@@ -58,7 +58,7 @@ def decision(**changes):
 def setup(tmp_path):
     store = review_gates.Store(tmp_path)
     store.write_production({"production": PRODUCTION, "episode": {"sunday": "2026-11-29"},
-                            "worker": {"lastSeenAt": "2026-11-29T03:00:00+00:00", "state": "等待", "stage": "等你审核", "detail": "英文表"}})
+                            "worker": {"lastSeenAt": "2026-11-29T03:00:00+00:00", "state": "等待", "stage": "等待审核", "detail": "英文表"}})
     assets = tmp_path / "assets"
     (assets / "slices").mkdir(parents=True)
     (assets / "slices" / "u0001.wav").write_bytes(b"one")
@@ -82,7 +82,7 @@ def test_push_mirrors_progress_gate_and_listed_media(setup):
     report = sync.once([PRODUCTION])
     assert report["pushed"][0]["gatesPushed"] == [GATE]
     index = json.loads(cloud.productions[PRODUCTION]["indexJson"])
-    assert index == store.index(PRODUCTION) and index["worker"]["stage"] == "等你审核"
+    assert index == store.index(PRODUCTION) and index["worker"]["stage"] == "等待审核"
     mirror = cloud.gates[f"{PRODUCTION}~{GATE}"]
     gate = json.loads(mirror["gateJson"])
     assert gate["state"] == "open" and gate["bindings"] == BINDINGS and gate["labels"]["humanApproval"] is False

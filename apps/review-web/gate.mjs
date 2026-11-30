@@ -2,8 +2,8 @@
 // submit one decision. A page never writes a receipt; it posts a decision that names the
 // gate revision and the hashes it showed, and the Mac validates those before anything continues.
 
-import { t, dateLocale, keyed } from "./i18n.mjs";
-export { lang, t, list, quoted, count, keyed } from "./i18n.mjs";
+import { t, dateLocale, sent } from "./i18n.mjs";
+export { lang, t, list, quoted, count, sent } from "./i18n.mjs";
 
 export const params = new URLSearchParams(location.search);
 export const demo = params.has("demo");
@@ -24,10 +24,6 @@ export const STATE_TEXT = {
   skipped: [t("本期不需要", "Not needed this week"), t("这一期不需要这一步。", "This step is not needed this week.")],
 };
 
-// The production machine names each step in Chinese; English goes by the step's kind.
-const GATE_TITLES = { decisions: "Kickoff decisions", english: "English transcript approval", speakers: "Speaker check",
-  track: "Audio track review", publish: "Publish authorization", confirm: "After-publish check", poster: "Poster" };
-export const gateTitle = gate => keyed(GATE_TITLES, gate.kind, gate.title);
 
 // Element builder. Attributes only: no style, no inline handlers (CSP style-src/script-src 'self').
 export function h(tag, attrs = {}, ...children) {
@@ -188,11 +184,11 @@ export function renderResult(gate, last, sent) {
     ["true", t(`决定已提交：${verdictText} · ${who} · ${fmtWhen(last.submittedAt)}`, `Decision submitted: ${verdictText} · ${who} · ${fmtWhen(last.submittedAt)}`)],
     [failed ? "failed" : String(applied), failed
       ? (outcome === "rejected_stale" ? t("没有生效：文件已经更新，这一版作废，没有产生任何批准", "Not applied: the files changed, so this version is void and nothing was approved")
-        : t(`处理失败：${last.message || "请联系制作负责人查看日志"}`, `Processing failed: ${last.message || "please ask the production lead to check the logs"}`))
+        : t(`处理失败：${last.message || "请联系制作负责人查看日志"}`, `Processing failed: ${sent(last, "message") || "please ask the production lead to check the logs"}`))
       : (applied ? t(`已生效：制作系统确认文件没有变化，并生成了${record}`, `Applied: the production system confirmed the files had not changed and wrote ${record}`)
           + (last.receiptSha256 ? ` ${short(last.receiptSha256)}` : "")
         : t("等待制作系统确认文件没有变化", "Waiting for the production system to confirm the files have not changed"))],
-    [String(Boolean(last.nextStage)), last.nextStage ? t(`下一步：${last.nextStage}`, `Next: ${last.nextStage}`) : t("下一步还没有开始", "The next step has not started yet")],
+    [String(Boolean(last.nextStage)), last.nextStage ? t(`下一步：${last.nextStage}`, `Next: ${sent(last, "nextStage")}`) : t("下一步还没有开始", "The next step has not started yet")],
   ];
   const list = h("ol", { class: "steps" }, steps.map(([done, text]) => h("li", { dataset: { done }, text })));
   const children = [h("h2", { text: demo ? t("演示：这是将要提交的决定（没有真的发送）", "Demo: this is the decision that would be sent (nothing was sent)") : t("提交结果", "What happened to the decision") })];

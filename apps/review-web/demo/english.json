@@ -5,6 +5,7 @@
  "production": "demo-20261129-sample",
  "locale": null,
  "title": "英文表批准",
+ "titleEn": "English transcript approval",
  "state": "open",
  "revision": 1,
  "openedAt": "2026-11-29T03:40:00+00:00",
@@ -35,7 +36,8 @@
     "start": 0,
     "end": 2144.1
    },
-   "transcription": "whisper-1 给词级时间，gpt-4o-transcribe 做第二遍文字核对；不是 MFA 对齐"
+   "transcription": "whisper-1 给词级时间，gpt-4o-transcribe 做第二遍文字核对；不是 MFA 对齐",
+   "transcriptionEn": "whisper-1 gives the word timings and gpt-4o-transcribe checks the text in a second pass; this is not MFA alignment"
   },
   "rows": [
    {
@@ -210,6 +212,9 @@
      "status": "pending",
      "reasons": [
       "一节跨了几句"
+     ],
+     "reasonsEn": [
+      "one verse runs across several sentences"
      ],
      "recutNeeded": true,
      "sourceUnitIds": [
