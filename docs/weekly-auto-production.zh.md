@@ -135,6 +135,14 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 | 失败 · 改句 | Opus 没有给每个被退回的句子一个可用的答复（已自动再问过一次） | 看该语言运行目录的 `repair/repair-r<版本>-report.json`，确认 Claude CLI 登录有效后 `run --retry` |
 | 失败 · 翻译／独立审计／本篇用词约定 | Claude CLI 没有产出合格的文件（已自动重发过一次） | 看生产目录的 `events.ndjson`，确认 Claude CLI 登录有效后 `run --retry` |
 
+停住、确认不再推进的生产可以归档（演练或失败的都行）：
+
+```bash
+.venv/bin/python tools/ops/weekly_auto.py archive --production <名> --reason "为什么不再做"
+```
+
+它把这一期标成 `failed`、写失败结果，并把整个生产目录移到 `artifacts/weekly-auto/archive/`；驱动、审核总览和云同步都不再列出它，文件留在本机备查。已发布的、审核页还有人在等的、已经归档过的会拒绝。云端镜像不再更新，按它自己的保留期过期。
+
 查看状态：
 
 ```bash

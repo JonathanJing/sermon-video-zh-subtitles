@@ -488,6 +488,28 @@ def test_a_half_hour_reminder_is_another_reply_in_the_thread(driver, monkeypatch
     assert driver.store.production(name)["mailThread"]["ids"][-2:] == [reminders[0].message_id, reminders[1].message_id]
 
 
+def test_archive_marks_a_stopped_production_failed_and_moves_it_out(driver, tmp_path):
+    folder = tmp_path / "artifacts" / "weekly-auto" / "rehearsal-old"
+    folder.mkdir(parents=True)
+    (folder / "production.json").write_text(json.dumps({
+        "schemaVersion": "weekly-auto-production-v1", "production": "rehearsal-old", "rehearsal": True,
+        "through": "layer1", "sunday": "2026-11-22", "state": "blocked", "trigger": {"file": {"id": "x"}},
+        "notices": {}, "outbox": {},
+        "stages": {"l2.audit": {"state": "failed", "at": "2026-11-26T00:00:00+00:00",
+                                 "errorClass": "process", "message": "session limit"}}}))
+    result = driver.archive("rehearsal-old", reason="stale rehearsal")
+    moved = tmp_path / "artifacts" / "weekly-auto" / "archive" / "rehearsal-old"
+    assert result["state"] == "failed" and moved.is_dir()
+    assert not folder.exists() and "rehearsal-old" not in driver.store.productions()
+    outcome = json.loads((moved / "outcome.json").read_text())
+    assert (outcome["status"], outcome["exitCode"], outcome["humanApproval"]) == ("failed", 1, False)
+    assert outcome["failedStages"] == {"l2.audit": "process"}
+    record = json.loads((moved / "production.json").read_text())
+    assert record["state"] == "failed" and record["archived"]["reason"] == "stale rehearsal"
+    with pytest.raises(SystemExit):
+        driver.archive("rehearsal-old")
+
+
 def test_a_notice_no_channel_took_is_sent_again_on_the_next_run(driver):
     class Flaky(Notifier):
         fail = 2

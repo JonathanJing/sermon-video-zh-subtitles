@@ -1603,6 +1603,40 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             return record
 
 
+    def archive(self, production: str, *, reason: str | None = None) -> dict:
+        """Mark a stopped production failed and move it out of the active list (the operator's decision).
+
+        The files stay under artifacts/weekly-auto/archive/<production> for audit; the driver, the review
+        hub and the cloud sync no longer list it. A published production, a production with a review page
+        still open, and one already archived are refused."""
+        try:
+            record = self.store.production(production)
+        except review_gates.GateError as exc:
+            raise SystemExit(getattr(exc, "message", str(exc))) from exc
+        if record.get("state") == "published":
+            raise SystemExit("已发布的生产不能归档")
+        if record.get("archived"):
+            raise SystemExit(f"{production} 已经归档")
+        open_gates = [gate["gateId"] for gate in self.store.gates(production) if gate["state"] in ("open", "submitted")]
+        if open_gates:
+            raise SystemExit(f"还有审核任务在等人：{'、'.join(open_gates)}；先在页面上处理，别归档")
+        failed = {name: state for name, state in record["stages"].items() if state.get("state") == "failed"}
+        record["state"] = "failed"
+        record["archived"] = {"at": review_gates.now_iso(), "by": "operator",
+                              "reason": reason or "operator archived a stopped production"}
+        self.save(record)
+        self.write_outcome(record)
+        self.log(production, "production.archived", reason=record["archived"]["reason"], failedStages=sorted(failed))
+        target = self.store.root / "archive" / production
+        if target.exists():
+            raise SystemExit(f"归档目录已存在：{target}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(self.store.production_dir(production)), str(target))
+        return {"production": production, "state": "failed", "archived": str(target.relative_to(self.work_root)),
+                "reason": record["archived"]["reason"],
+                "failedStages": {name: state.get("message") or state.get("errorClass") for name, state in failed.items()}}
+
+
 # ---------------------------------------------------------------- commands
 
 def load_trigger(args) -> dict:
@@ -1704,6 +1738,9 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     pending = commands.add_parser("pending", help="start new triggers and move every unfinished production on")
     pending.add_argument("--triggers", type=Path, default=TRIGGERS)
+    archive = commands.add_parser("archive", help="mark a stopped production failed and move it out of the active list")
+    archive.add_argument("--production", required=True)
+    archive.add_argument("--reason", help="why it is archived; kept in the record and its outcome")
     start = commands.add_parser("start", help="start a production from one trigger file")
     start.add_argument("--trigger", type=Path)
     start.add_argument("--rehearsal", action="store_true", help="write everything, approve nothing")
@@ -1748,6 +1785,9 @@ def main(argv=None) -> int:
     if args.command == "status":
         names = [args.production] if args.production else driver.store.productions()
         print(json.dumps([status_of(driver.store.production(name)) for name in names], ensure_ascii=False, indent=1))
+        return 0
+    if args.command == "archive":
+        print(json.dumps(driver.archive(args.production, reason=args.reason), ensure_ascii=False, indent=1))
         return 0
     if args.command == "start":
         record = driver.start(load_trigger(args), rehearsal=args.rehearsal, production=args.production,
