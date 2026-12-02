@@ -71,7 +71,8 @@ cd -
   "databaseId": "sermon-review",
   "bucket": "ai-for-god-sermon-review-private",
   "origin": "https://ai-for-god-sermon-review.web.app",
-  "reviewers": ["你的 Google 邮箱"]
+  "reviewers": ["你的 Google 邮箱"],
+  "ownerEmails": ["你自己的 Google 邮箱"]
 }
 ```
 
@@ -83,6 +84,8 @@ WORK=<生产 worktree，即 weekly-auto 的 --work-root>
 ```
 
 `agent install` 同时在 `local.json` 写入 `cloudReviewBaseUrl`，之后的通知链接指向托管站点；`agent uninstall` 撤掉常驻并恢复 tailnet 链接。日志在同目录 `cloud-sync.log`。
+
+`ownerEmails` 是“我自己”的邮箱（可以写一个或多个）。**其它白名单邮箱提交决定时**，同步器会给这些地址发邮件，同时用这台 Mac 的 Bark key 推一条通知；只有我的邮箱提交时不发。每次只发一次，按本机 decisionId 去重；结果写进本期 `reviewer-activity.ndjson`、中央 `other-reviewers.ndjson` 和 `cloud-sync.log`。
 
 ## 验证
 

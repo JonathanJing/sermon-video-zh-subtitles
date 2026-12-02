@@ -32,8 +32,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import notify  # noqa: E402
+import production_notices as notices  # noqa: E402
 import review_gates  # noqa: E402
 from review_gates import GateError, Store  # noqa: E402
 
@@ -85,9 +88,12 @@ class Sync:
     """One Mac, one work root, one cloud. `cloud` is FirebaseCloud in use and a fake in tests."""
 
     def __init__(self, store: Store, cloud, *, allow_logins: set[str] | None = None, on_decision=None,
+                 owner_emails: set[str] | None = None, notify_other=None,
                  now=lambda: dt.datetime.now(dt.timezone.utc)):
         self.store, self.cloud = store, cloud
         self.allow_logins = {login.lower() for login in (allow_logins or set())}
+        self.owner_emails = {email.lower() for email in (owner_emails or set())}
+        self.notify_other = notify_other
         self.on_decision = on_decision
         self.now = now
         self.state_path = store.root / STATE_NAME
@@ -99,6 +105,7 @@ class Sync:
         self.state.setdefault("uploaded", {})    # object name -> true
         self.state.setdefault("pushed", {})      # doc key -> fingerprint
         self.state.setdefault("beats", {})       # production -> last heartbeat epoch seconds
+        self.state.setdefault("reviewerNotices", {})   # local decisionId -> the other-reviewer notice already sent
 
     def save(self) -> None:
         review_gates.write_json(self.state_path, self.state)
@@ -128,6 +135,7 @@ class Sync:
                 self.cloud.mark_decision(cloud_id, "refused", refusal={"code": error.code, "message": error.message}, at=self.iso())
                 continue
             self.cloud.mark_decision(cloud_id, "recorded", local_decision_id=local["decisionId"], at=self.iso())
+            self.notify_other_reviewer(decision=decision, local=local, reviewer=reviewer)
             production = decision["production"]
             if production not in touched:
                 touched.append(production)
@@ -135,6 +143,56 @@ class Sync:
             if self.on_decision:
                 self.on_decision(production)
         return touched
+
+    # ---- a decision from someone other than the owner
+    def notify_other_reviewer(self, *, decision: dict, local: dict, reviewer: dict) -> dict | None:
+        """Tell the owner, by Bark and email, that another whitelisted reviewer decided something.
+
+        The Mac is the authority and the cloud mirror is only a mailbox: this runs after the
+        decision was accepted by the local store, never instead of it. A decision is announced
+        once (keyed by its local decisionId, kept in .cloud-sync.json), and the attempt and its
+        channels are appended to the production's reviewer-activity.ndjson and the central
+        other-reviewers.ndjson. A failed notification is logged; it never blocks the decision."""
+        login = str((reviewer or {}).get("login") or "").lower()
+        if not self.owner_emails or self.notify_other is None or not login or login in self.owner_emails:
+            return None
+        decision_id = local["decisionId"]
+        if decision_id in self.state["reviewerNotices"]:
+            return None
+        production = decision["production"]
+        payload = {"production": production, "gateId": decision["gateId"], "kind": decision["kind"],
+                   "locale": decision.get("locale"), "verdict": decision["verdict"], "decisionId": decision_id,
+                   "receivedAt": local.get("receivedAt"), "reviewer": {"login": login,
+                   "name": (reviewer or {}).get("name") or login, "source": (reviewer or {}).get("source") or "google"},
+                   "rehearsal": bool((self.store.production(production) or {}).get("rehearsal"))}
+        try:
+            results = self.notify_other(payload) or {}
+        except Exception as exc:  # noqa: BLE001 - a notice bug must not stop the sync
+            results = {"error": type(exc).__name__}
+        channels = {name: bool(ok) for name, ok in results.items() if name != "error"}
+        record = {"at": self.iso(), "event": "reviewer.other", **payload,
+                  "channels": channels, "delivered": any(channels.values()),
+                  **({"error": results["error"]} if "error" in results else {})}
+        self.state["reviewerNotices"][decision_id] = {"at": record["at"], "reviewer": login,
+                                                      "channels": channels, "delivered": record["delivered"]}
+        self.save()
+        self.log_other_reviewer(record)
+        return results
+
+    def log_other_reviewer(self, record: dict) -> None:
+        """One line in the production's activity ledger, one in the Mac-wide log, and stdout
+        (cloud-sync.log). The line has no decision content and no secrets."""
+        line = json.dumps(record, ensure_ascii=False)
+        for path in (self.store.production_dir(record["production"]) / "reviewer-activity.ndjson",
+                     SUPPORT / "other-reviewers.ndjson"):
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("a", encoding="utf-8") as handle:
+                    handle.write(line + "\n")
+            except OSError as exc:
+                print(json.dumps({"at": record["at"], "event": "reviewer.log.failed", "path": str(path),
+                                  "error": type(exc).__name__}, ensure_ascii=False), flush=True)
+        print(line, flush=True)
 
     # ---- push
     def file_sha(self, path: Path) -> str:
@@ -316,13 +374,63 @@ def load_config(path: Path) -> dict:
     return config
 
 
+def configured_owners(config: dict) -> list[str]:
+    """Who "I" am: a decision by any other whitelisted reviewer is announced to these addresses."""
+    raw = config.get("ownerEmails") or ([config["ownerEmail"]] if config.get("ownerEmail") else [])
+    if isinstance(raw, str):
+        raw = [raw]
+    owners, seen = [], set()
+    for value in raw:
+        email = str(value or "").strip()
+        if "@" in email and email.lower() not in seen:
+            seen.add(email.lower())
+            owners.append(email)
+    return owners
+
+
+def other_reviewer_notifier(config: dict, owners: list[str]):
+    """The production notifier for a decision by another reviewer: Bark to this Mac's keys, and
+    email to the owner addresses only (never gmail-to, which may hold several reviewers)."""
+    def send(payload: dict) -> dict:
+        gate = notices.GATES.get(payload["kind"]) or {}
+        name = gate.get("name") or payload["gateId"]
+        if payload["kind"] == "track":
+            name = name.format(localeName=notices.LOCALE_NAMES.get(payload.get("locale") or "", payload.get("locale") or ""))
+        page = gate.get("page") or "index.html"
+        origin = str(config.get("origin") or "").rstrip("/")
+        url = f"{origin}/{page}?production={quote(str(payload['production']))}&gate={quote(str(payload['gateId']))}"
+        when = payload.get("receivedAt") or ""
+        try:
+            when = dt.datetime.fromisoformat(when).astimezone(notices.TZ).strftime("%m/%d %H:%M")
+        except (TypeError, ValueError):
+            pass
+        verdict = {"approved": "批准", "changes_requested": "要求修改"}.get(payload["verdict"], payload["verdict"])
+        who = payload["reviewer"].get("name") or payload["reviewer"]["login"]
+        prefix = "[同行·演练] " if payload.get("rehearsal") else "[同行] "
+        message = notify.Message(f"{prefix}其他审核人 · {verdict} · {name}",
+                                 f"{who}（{payload['reviewer']['login']}）在 {when} 提交了「{verdict}」：{payload['production']} / {name}。",
+                                 "active", url)
+        credentials = notify.email_credentials()
+
+        def mail(message) -> bool:
+            if not credentials:
+                return False
+            sender, password, _ = credentials
+            return all(notify.send_email(message, credentials=(sender, password, owner)) for owner in owners)
+
+        return notify.Notifier(notify.keychain_keys(), mail=mail).send(message)
+    return send
+
+
 def make_sync(args, config: dict) -> Sync:
     import review_gate_server
 
     store = Store(args.work_root)
     cloud = FirebaseCloud(config["projectId"], config["databaseId"], config["bucket"])
     apply = None if args.no_apply else review_gate_server.spawn_apply(args.work_root)
-    return Sync(store, cloud, allow_logins=set(config.get("reviewers") or []), on_decision=apply)
+    owners = configured_owners(config)
+    return Sync(store, cloud, allow_logins=set(config.get("reviewers") or []), on_decision=apply,
+                owner_emails=set(owners), notify_other=other_reviewer_notifier(config, owners) if owners else None)
 
 
 def agent_plist(args, python: str) -> dict:

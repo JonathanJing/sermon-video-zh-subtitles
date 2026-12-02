@@ -195,3 +195,67 @@ def test_the_source_video_is_uploaded_once_and_both_pages_share_the_object(tmp_p
     for gate in ("l0.decisions", "l1.english-review"):
         assets_map = cloud.gates[f"{PRODUCTION}~{gate}"]["assets"]
         assert assets_map["source/episode.mp4"]["object"] == video_objects[0]
+
+
+def test_another_reviewers_decision_notifies_the_owner_once_and_is_logged(setup, tmp_path, monkeypatch):
+    store, cloud, sync, _ = setup
+    monkeypatch.setattr(sync_module, "SUPPORT", tmp_path / "support")
+    calls = []
+
+    def announce(payload):
+        calls.append(payload)
+        return {"bark-iphone": True, "bark-mac": True, "email": True}
+
+    other = sync_module.Sync(store, cloud, owner_emails={"owner@example.com"}, notify_other=announce, now=sync.now)
+    cloud.decisions["c-1"] = {"state": "queued", "reviewer": {"login": "other@example.com", "name": "Other", "source": "google"},
+                              "decision": decision()}
+    other.once([PRODUCTION])
+    assert len(calls) == 1
+    payload = calls[0]
+    assert (payload["production"], payload["gateId"], payload["kind"], payload["verdict"]) == (PRODUCTION, GATE, "english", "approved")
+    assert payload["reviewer"] == {"login": "other@example.com", "name": "Other", "source": "google"}
+    assert payload["rehearsal"] is False
+    line = json.loads((tmp_path / "artifacts" / "weekly-auto" / PRODUCTION / "reviewer-activity.ndjson").read_text().strip())
+    assert line["event"] == "reviewer.other" and line["delivered"] is True
+    assert line["channels"] == {"bark-iphone": True, "bark-mac": True, "email": True}
+    assert line["decisionId"] == payload["decisionId"] and line["reviewer"]["login"] == "other@example.com"
+    central = json.loads((tmp_path / "support" / "other-reviewers.ndjson").read_text().strip())
+    assert central["decisionId"] == payload["decisionId"]
+    other.once([PRODUCTION])
+    assert len(calls) == 1, "a decision already announced is not announced again"
+
+
+def test_the_owners_own_decision_is_not_announced(setup):
+    store, cloud, sync, _ = setup
+    calls = []
+    owner = sync_module.Sync(store, cloud, owner_emails={"me@example.com"},
+                             notify_other=lambda payload: calls.append(payload) or {"email": True}, now=sync.now)
+    cloud.decisions["c-1"] = {"state": "queued", "reviewer": REVIEWER, "decision": decision()}
+    owner.once([PRODUCTION])
+    assert calls == []
+    assert not (store.production_dir(PRODUCTION) / "reviewer-activity.ndjson").exists()
+
+
+def test_a_failed_other_notice_is_logged_and_not_retried(setup, tmp_path, monkeypatch):
+    store, cloud, sync, _ = setup
+    monkeypatch.setattr(sync_module, "SUPPORT", tmp_path / "support")
+    calls = []
+
+    def broken(payload):
+        calls.append(payload)
+        raise RuntimeError("smtp down")
+
+    other = sync_module.Sync(store, cloud, owner_emails={"owner@example.com"}, notify_other=broken, now=sync.now)
+    cloud.decisions["c-1"] = {"state": "queued", "reviewer": {"login": "other@example.com", "name": "Other", "source": "google"},
+                              "decision": decision()}
+    other.once([PRODUCTION])
+    line = json.loads((tmp_path / "artifacts" / "weekly-auto" / PRODUCTION / "reviewer-activity.ndjson").read_text().strip())
+    assert line["delivered"] is False and line["error"] == "RuntimeError" and line["channels"] == {}
+    other.once([PRODUCTION])
+    assert len(calls) == 1
+
+
+def test_owner_addresses_come_from_the_config():
+    assert sync_module.configured_owners({"ownerEmails": ["Me@Example.com", " me@example.com ", "bad"]}) == ["Me@Example.com"]
+    assert sync_module.configured_owners({"ownerEmail": "owner@example.com"}) == ["owner@example.com"]
+    assert sync_module.configured_owners({}) == []
