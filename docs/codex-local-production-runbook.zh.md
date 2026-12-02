@@ -319,19 +319,19 @@ export SERMON_YOUTUBE_COOKIES_FILE=/absolute/path/youtube.cookies.txt
 
 - **时间。** LaunchAgent `org.sermonvideo.drive-upload-watch` 在周六 18:00（launchd `Weekday 6`）启动一个进程，每 60 秒加 0–5 秒抖动读一次，22:00 退出，一个窗口约 240 次请求。`RunAtLoad` 让登录或安装时补跑：窗口外立即退出；睡眠错过 18:00 时，launchd 在唤醒后补跑，窗口内照常轮询，22:00 后到当天午夜之间只读一次再发收尾消息。进程由 `caffeinate -i` 包住，窗口内不会闲置睡眠；合盖或断电仍会错过，需要时由用户执行 `sudo pmset repeat wakeorpoweron S 17:58:00`。
 - **读取方式。** 匿名 HTTP GET 文件夹页面，解析内嵌的 `_DRIVE_ivd` 文件列表（文件 ID、名称、MIME、大小、两个毫秒时间戳），不用浏览器、不登录 Google、不读 cookies，也不需要 API key。
-- **判定规则。** 没见过的文件 ID 即为新文件，名称只作标签（「名称含 / 不含 `YYYYMMDD`」）。最早时间戳早于本周日 00:00 的文件静默记为基线；之后上传的文件即使在窗口开始前或进程启动前出现也会通知，窗口前上传的另标「窗口前已上传」。同一文件 ID 只通知一次，重启、补跑都不重发。
+- **判定规则。** 没见过的文件 ID 即为新文件，名称只作标签（正文里写「文件名里带 / 没带 `YYYYMMDD`」）。最早时间戳早于本周日 00:00 的文件静默记为基线；之后上传的文件即使在窗口开始前或进程启动前出现也会通知，窗口前上传的另标「这个文件在我开始盯之前就传上来了」。同一文件 ID 只通知一次，重启、补跑都不重发。
 - **通知。** Bark `POST https://api.day.app/push`，发到钥匙串里服务 `org.sermonvideo.drive-upload-watch` 下的每个设备 key（账户 `bark-iphone`、`bark-mac`），key 只在请求体里，不进 URL、日志或仓库。每条重试 3 次；`bark-mac` 没有送达或未配置时，非静默消息改用本机 `terminal-notifier`（没有则 `osascript`）。所有消息 `group=sermon-upload`：
 
   | 时机 | 标题 | Bark `level` |
   |---|---|---|
-  | 进程开始 | 开始监控证道视频上传（含已配置的设备，缺 key 时注明） | `passive`，缺 key 时 `active` |
-  | 发现新文件 | 证道视频已上传：文件名 · GB · 最早时间 PT · 名称标签，点开为 Drive 文件页 | `critical` + `volume=0`（忽略静音与专注模式、亮屏显示，但不响铃；需先开「重要警告」） |
-  | 22:00 仍没有新文件 | 本周未见新证道视频，列出文件夹现有文件 | `active` |
-  | 连续 3 次读取失败 / 之后恢复 | 证道视频检查失败 / 已恢复 | `timeSensitive` / `passive` |
+  | 进程开始 | 我开始盯了（含推送到哪些设备；缺 key 时注明） | `passive`，缺 key 时 `active` |
+  | 发现新文件 | `<MM/DD HH:MM> · 这周的证道视频到了`；正文「这周的证道视频到了：文件名」＋ 大小／上传时间／文件名带没带 `YYYYMMDD`（窗口前上传的另有一条），点开为 Drive 文件页 | `critical` + `volume=0`（忽略静音与专注模式、亮屏显示，但不响铃；需先开「重要警告」） |
+  | 22:00 仍没有新文件 | `<MM/DD> 22:00 · 到点收工，本周没见新视频`，列出文件夹现有文件 | `active` |
+  | 连续 3 次读取失败 / 之后恢复 | `<MM/DD HH:MM> · 我读不到那个文件夹了` / 文件夹又读得到了 | `timeSensitive` / `passive` |
 
   所有渠道都没送达时不记为已通知，下一次读取重发。
 
-  除 Bark 外，非静默消息（发现新文件、检查失败、22:00 未见新文件）还会用 Gmail SMTP 另发一封邮件：钥匙串服务同为 `org.sermonvideo.drive-upload-watch`，账户 `gmail-user` 存发件地址、`gmail-app` 存应用专用密码（Google 账号开启两步验证后生成），可选 `gmail-to` 改收件人，默认发给发件人自己。主题前缀 `[证道视频监控]`，正文含文件信息与 Drive 链接，并带 `Importance: high` / `X-Priority: 1` 标准头（Outlook 等客户端会显示为高重要性；Gmail 的「重要」标记由算法判定，发件人无法通过 SMTP 设置，邮件也无法像 Bark 的 `critical` 那样绕过静音或专注模式）；邮件是独立的兜底与记录，不保证响，`passive` 消息（进程开始、恢复）不发。邮件失败只记录异常类型名，不记录地址和密码；Bark 与邮件都没送达时同样不记为已通知，下一次读取重发。邮件与 Bark 都成功时，按任一渠道送达即视为已通知。
+  除 Bark 外，非静默消息（发现新文件、检查失败、22:00 未见新文件）还会用 Gmail SMTP 另发一封邮件：钥匙串服务同为 `org.sermonvideo.drive-upload-watch`，账户 `gmail-user` 存发件地址、`gmail-app` 存应用专用密码（Google 账号开启两步验证后生成），可选 `gmail-to` 改收件人，默认发给发件人自己。主题前缀 `[证道视频监控]`，标题带日期时间；正文就是人读的那段（文件信息与 Drive 链接），推送等级走 `X-Bark-Level` 头而不出现在正文里。只有 `timeSensitive` / `critical` 才带 `Importance: high` / `X-Priority: 1` 标准头（Outlook 等客户端会显示为高重要性；Gmail 的「重要」标记由算法判定，发件人无法通过 SMTP 设置，邮件也无法像 Bark 的 `critical` 那样绕过静音或专注模式），例行收尾邮件走普通优先级；邮件是独立的兜底与记录，不保证响，`passive` 消息（进程开始、恢复）不发。邮件失败只记录异常类型名，不记录地址和密码；Bark 与邮件都没送达时同样不记为已通知，下一次读取重发。邮件与 Bark 都成功时，按任一渠道送达即视为已通知。
 
   发现新文件现在用 `level=critical` + `volume=0`：忽略静音和专注模式、亮屏显示，但铃声音量为 0。它要求先在手机设置里给 Bark 打开「重要警告」权限；未授权时这条推送可能投递失败，因此切换后要用 `test-push --critical` 确认手机确实收到，收不到就退回 `timeSensitive`（可加 `call=1` 重响 30 秒）。
 - **安装与检查。** 先存 key（会提示输入，不回显）：`security add-generic-password -s org.sermonvideo.drive-upload-watch -a bark-iphone -w`，Mac 再加 `-a bark-mac`；要开邮件兜底再加 `-a gmail-user`（Gmail 地址）和 `-a gmail-app`（应用专用密码），可选 `-a gmail-to` 改收件人。`python3 tools/ops/drive_upload_watch.py install` 把脚本复制到 `~/Library/Application Support/org.sermonvideo.drive-upload-watch/`（以 `/usr/bin/python3` 运行，不受本 checkout 切换分支影响）并加载 LaunchAgent；改代码后重新 `install`。`status` 显示加载状态、已存的 Bark 账户、邮件是否已配置、下次窗口、日志末尾，以及已安装副本是否与当前文件一致；`check` 只读一次文件夹并打印 JSON；`test-push` 向每个 key 和已配置的邮件通道各发一条测试（`--critical` 用发现文件同样的 critical + volume=0 形状），邮件已配置却没送达时退出码为 1；`uninstall` 卸载但保留状态。`run --now 2026-10-31T19:30 --no-push --state <临时路径>` 从指定时刻模拟窗口，只打印不推送。

@@ -158,15 +158,22 @@ def test_new_file_is_pushed_once_whatever_its_name_and_old_file_stays_silent(tmp
 
     assert watcher.run() == 0
     assert clock.now >= pt("2026-10-31T22:00")
-    assert bark.titles() == ["开始监控证道视频上传", "证道视频已上传"]
+    found_title = "10/31 19:37 · 这周的证道视频到了"
+    assert bark.titles() == ["我开始盯了", found_title]
     assert bark.titles("MACKEY") == bark.titles()
-    found = [p for _, p in bark.calls if p["title"] == "证道视频已上传" and p["device_key"] == "IPHONEKEY"][0]
-    assert found["body"] == "Saturday_400pm_Live__1080.mp4 · 0.90 GB · 19:37 PT · 名称不含 20261101"
+    found = [p for _, p in bark.calls if p["title"] == found_title and p["device_key"] == "IPHONEKEY"][0]
+    assert found["body"] == ("这周的证道视频到了：Saturday_400pm_Live__1080.mp4\n"
+                             "\n"
+                             "  · 大小：0.90 GB\n"
+                             "  · 上传时间：19:37 PT\n"
+                             "  · 文件名里没带 20261101，按上传时间看是这周的\n"
+                             "\n"
+                             "你打开看过之后告诉我一声就行，我这边不用你做别的。")
     assert (found["level"], found["group"], found["url"]) == (
         "critical", "sermon-upload", "https://drive.google.com/file/d/new/view")
     assert found["volume"] == "0" and "call" not in found  # shows in focus/dnd, never rings
-    start = [p for _, p in bark.calls if p["title"] == "开始监控证道视频上传"][0]
-    assert start["level"] == "passive" and "Bark: iphone, mac" in start["body"]
+    start = [p for _, p in bark.calls if p["title"] == "我开始盯了"][0]
+    assert start["level"] == "passive" and "推送设备：iphone、mac" in start["body"]
     assert local_calls == []  # the Mac's Bark push arrived
     state = json.loads((tmp_path / "state.json").read_text())
     assert set(state["notified"]) == {"new"} and set(state["baseline"]) == {"old"}
@@ -180,8 +187,15 @@ def test_late_start_reports_a_file_uploaded_before_it_started(tmp_path):
     new = drive_file("new", "20261101 BROADCAST MESSAGE.mp4", "2026-10-31T18:47:54")
     watcher, bark, _ = make(tmp_path, clock, lambda: [OLD, new])
     watcher.run()
-    found = [p["body"] for _, p in bark.calls if p["title"] == "证道视频已上传" and p["device_key"] == "IPHONEKEY"]
-    assert found == ["20261101 BROADCAST MESSAGE.mp4 · 0.90 GB · 18:47 PT · 名称含 20261101"]
+    found = [p["body"] for _, p in bark.calls if p["title"].endswith("这周的证道视频到了")
+             and p["device_key"] == "IPHONEKEY"]
+    assert found == ["这周的证道视频到了：20261101 BROADCAST MESSAGE.mp4\n"
+                     "\n"
+                     "  · 大小：0.90 GB\n"
+                     "  · 上传时间：18:47 PT\n"
+                     "  · 文件名里带 20261101，看着就是这一场\n"
+                     "\n"
+                     "你打开看过之后告诉我一声就行，我这边不用你做别的。"]
 
 
 def test_this_weeks_file_uploaded_before_the_window_is_labelled(tmp_path):
@@ -189,7 +203,9 @@ def test_this_weeks_file_uploaded_before_the_window_is_labelled(tmp_path):
     early = drive_file("early", "20261101 BROADCAST MESSAGE.mp4", "2026-10-31T17:30")
     watcher, bark, _ = make(tmp_path, clock, lambda: [early])
     watcher.poll(watch.Window(dt.date(2026, 10, 31)))
-    assert bark.calls[0][1]["body"].endswith("17:30 PT · 名称含 20261101 · 窗口前已上传")
+    body = bark.calls[0][1]["body"]
+    assert "  · 文件名里带 20261101，看着就是这一场" in body
+    assert "  · 注意：这个文件在我开始盯之前就传上来了" in body
 
 
 def test_restart_in_the_window_sends_nothing_again(tmp_path):
@@ -208,9 +224,13 @@ def test_empty_window_sends_one_summary_and_a_catch_up_run_does_not_repeat_it(tm
     clock = Clock("2026-10-31T21:55")
     watcher, bark, _ = make(tmp_path, clock, lambda: [OLD])
     watcher.run()
-    summary = [p for _, p in bark.calls if p["title"] == "本周未见新证道视频"]
+    summary = [p for _, p in bark.calls if p["title"].endswith("到点收工，本周没见新视频")]
     assert len(summary) == 2 and summary[0]["level"] == "active"
-    assert summary[0]["body"] == "18:00–22:00 未见新文件。文件夹现有：Saturday_400pm_Live__1080.mp4"
+    assert summary[0]["title"] == "10/31 22:00 · 到点收工，本周没见新视频"
+    assert summary[0]["body"] == ("18:00 到 22:00 一直盯着，没看到新文件。文件夹里现在只有：\n"
+                                  "  · Saturday_400pm_Live__1080.mp4\n"
+                                  "如果今晚本来就该有文件，可能是还没传完——你顺手看一眼 Drive 就好。"
+                                  "下个窗口我照常盯着。")
     again, bark2, _ = make(tmp_path, Clock("2026-10-31T23:10"), lambda: [OLD])
     again.run()
     assert bark2.calls == []
@@ -220,7 +240,7 @@ def test_woken_after_the_window_reads_once_then_summarises(tmp_path):
     new = drive_file("new", "x.mp4", "2026-10-31T19:00")
     watcher, bark, _ = make(tmp_path, Clock("2026-10-31T22:40"), lambda: [OLD, new])
     watcher.run()
-    assert bark.titles() == ["证道视频已上传"]
+    assert bark.titles() == ["10/31 19:00 · 这周的证道视频到了"]
 
 
 def test_outside_the_window_exits_without_reading(tmp_path):
@@ -247,9 +267,12 @@ def test_three_failed_reads_push_one_error_then_one_recovery(tmp_path):
     for _ in range(8):
         watcher.poll(window)
     titles = bark.titles()
-    assert titles == ["证道视频检查失败", "证道视频检查已恢复"]
-    error = [p for _, p in bark.calls if p["title"] == "证道视频检查失败"][0]
-    assert error["body"] == "连续 3 次读不到文件夹：folder private"
+    assert titles == ["10/31 18:00 · 我读不到那个文件夹了", "文件夹又读得到了"]
+    error = [p for _, p in bark.calls if p["title"].endswith("我读不到那个文件夹了")][0]
+    assert error["body"] == ("连续 3 次读不到 Broadcast Message Files 文件夹，报错原文是：\n"
+                             "  folder private\n"
+                             "我还在每 60 秒重试，一通就立刻告诉你；如果一直这样，"
+                             "大概是文件夹权限或网盘页面变了，那时候需要你看一眼。")
     assert error["level"] == "timeSensitive"
 
 
@@ -317,20 +340,27 @@ def test_email_channel_sends_gmail_smtp_and_keeps_secrets_out_of_logs(monkeypatc
     monkeypatch.setattr(watch, "email_credentials", lambda: ("me@example.com", "APPPASSWORD", "me@example.com"))
     FakeSMTP.instances = []
     monkeypatch.setattr(watch.smtplib, "SMTP_SSL", FakeSMTP)
-    message = watch.Message("证道视频已上传", "x.mp4 · 0.97 GB · 19:19 PT", level="timeSensitive",
+    message = watch.Message("12/05 19:37 · 这周的证道视频到了", "x.mp4 · 0.97 GB · 19:19 PT", level="timeSensitive",
                             url="https://drive.google.com/file/d/ID/view")
     assert watch.send_email(message) is True
     client = FakeSMTP.instances[-1]
     assert (client.host, client.port) == ("smtp.gmail.com", 465)
     assert client.logins == [("me@example.com", "APPPASSWORD")]
     mail = client.messages[-1]
-    assert (mail["To"], mail["Subject"]) == ("me@example.com", "[证道视频监控] 证道视频已上传")
+    assert (mail["To"], mail["Subject"]) == ("me@example.com", "[证道视频监控] 12/05 19:37 · 这周的证道视频到了")
     assert (mail["Importance"], mail["X-Priority"], mail["X-MSMail-Priority"]) == (
         "high", "1 (Highest)", "High")
+    assert mail["X-Bark-Level"] == "timeSensitive"
     body = mail.get_content()
     assert "x.mp4" in body and "https://drive.google.com/file/d/ID/view" in body
+    assert "bark-level=" not in body  # the push level rides in a header, not in the text a human reads
     assert "APPPASSWORD" not in body and "me@example.com" not in body
     assert "APPPASSWORD" not in capsys.readouterr().out
+    # A routine wrap-up must not look urgent: no importance headers at all.
+    assert watch.send_email(watch.Message("12/05 22:00 · 到点收工，本周没见新视频", "…", level="active")) is True
+    quiet = FakeSMTP.instances[-1].messages[-1]
+    assert (quiet["Importance"], quiet["X-Priority"], quiet["X-MSMail-Priority"]) == (None, None, None)
+    assert quiet["X-Bark-Level"] == "active"
 
 
 def test_email_failure_is_logged_without_the_address_or_password(monkeypatch, capsys):

@@ -264,13 +264,16 @@ def send_email(message: Message, *, credentials: Optional[tuple] = None,
     mail = EmailMessage()
     mail["From"], mail["To"] = sender, recipient
     mail["Subject"] = f"{EMAIL_SUBJECT_PREFIX} {message.title}"
-    # Standard priority headers: Outlook and Apple Mail flag the message as high importance.
-    # Gmail decides its own "Important" marker by algorithm and ignores these; no email can be critical.
-    mail["Importance"] = "high"
-    mail["X-Priority"] = "1 (Highest)"
-    mail["X-MSMail-Priority"] = "High"
+    # Only a read failure or a new file is worth interrupting someone; a routine wrap-up is normal priority.
+    if message.level in ("timeSensitive", "critical"):
+        # Standard priority headers: Outlook and Apple Mail flag the message as high importance.
+        # Gmail decides its own "Important" marker by algorithm and ignores these; no email can be critical.
+        mail["Importance"] = "high"
+        mail["X-Priority"] = "1 (Highest)"
+        mail["X-MSMail-Priority"] = "High"
+    mail["X-Bark-Level"] = message.level  # the push level, kept out of the text a human reads
     body = f"{message.body}\n\n{message.url}" if message.url else message.body
-    mail.set_content(f"{body}\n\nbark-level={message.level}")
+    mail.set_content(body)
     factory = smtp_factory or smtplib.SMTP_SSL
     try:
         with factory(SMTP_HOST, SMTP_PORT, timeout=15) as client:
@@ -396,13 +399,12 @@ class Watcher:
     def start(self, window: Window, slot: dict) -> None:
         if slot["startSent"]:
             return
-        accounts = ", ".join(a.replace("bark-", "") for a in self.notifier.keys) or "无"
+        accounts = "、".join(a.replace("bark-", "") for a in self.notifier.keys) or "无"
         missing = [a for a in BARK_ACCOUNTS if a not in self.notifier.keys]
-        body = (f"{WINDOW_START:%H:%M}–{WINDOW_END:%H:%M} 每 {self.poll_seconds:.0f}s 查一次 Broadcast Message Files"
-                f" · Bark: {accounts}")
-        if missing:
-            body += f" · 缺少 {', '.join(missing)}"
-        results = self.notifier.send(Message("开始监控证道视频上传", body, level="active" if missing else "passive"))
+        warning = f"，缺少 {', '.join(missing)}，可能收不到" if missing else ""
+        body = (f"{WINDOW_START:%H:%M}–{WINDOW_END:%H:%M} 每 {self.poll_seconds:.0f} 秒看一次 "
+                f"Broadcast Message Files，有文件我立刻叫你。\n（推送设备：{accounts}{warning}）")
+        results = self.notifier.send(Message("我开始盯了", body, level="active" if missing else "passive"))
         slot["startSent"] = delivered(results)
         self.save()
 
@@ -414,14 +416,18 @@ class Watcher:
             self.failures += 1
             log(f"read failed ({self.failures} in a row): {exc}")
             if self.failures >= ERROR_THRESHOLD and not slot["errorSent"]:
-                results = self.notifier.send(Message("证道视频检查失败", f"连续 {self.failures} 次读不到文件夹：{exc}",
-                                                     level="timeSensitive"))
+                title = f"{self.clock():%m/%d %H:%M} · 我读不到那个文件夹了"
+                body = (f"连续 {self.failures} 次读不到 Broadcast Message Files 文件夹，报错原文是：\n"
+                        f"  {exc}\n"
+                        f"我还在每 {self.poll_seconds:.0f} 秒重试，一通就立刻告诉你；如果一直这样，"
+                        f"大概是文件夹权限或网盘页面变了，那时候需要你看一眼。")
+                results = self.notifier.send(Message(title, body, level="timeSensitive"))
                 slot["errorSent"] = delivered(results)
                 self.save()
             return []
         if slot["errorSent"] and not slot["recoverySent"] and self.failures:
             slot["recoverySent"] = delivered(self.notifier.send(
-                Message("证道视频检查已恢复", "文件夹又能读取了", level="passive")))
+                Message("文件夹又读得到了", "刚才读不到，现在又能了，我接着盯。", level="passive")))
         self.failures = 0
         self.last_names = [f.name for f in files]
         now = self.clock()
@@ -452,20 +458,29 @@ class Watcher:
         stamp = f"{item.earliest:%H:%M} PT" if item.earliest else "时间未知"
         if item.earliest and item.earliest.date() != window.day:
             stamp = f"{item.earliest:%m-%d %H:%M} PT"
-        label = f"名称含 {window.prefix}" if window.prefix in item.name else f"名称不含 {window.prefix}"
-        body = f"{item.name} · {size_text(item.size)} · {stamp} · {label}"
+        matches = window.prefix in item.name
+        name_note = (f"文件名里带 {window.prefix}，看着就是这一场" if matches
+                     else f"文件名里没带 {window.prefix}，按上传时间看是这周的")
+        lines = [f"这周的证道视频到了：{item.name}", "", f"  · 大小：{size_text(item.size)}",
+                 f"  · 上传时间：{stamp}", f"  · {name_note}"]
         if item.earliest and item.earliest < window.start:
-            body += " · 窗口前已上传"
-        return Message("证道视频已上传", body, level="critical", url=item.url, sound="bell", volume="0")
+            lines.append("  · 注意：这个文件在我开始盯之前就传上来了")
+        lines += ["", "你打开看过之后告诉我一声就行，我这边不用你做别的。"]
+        when = f"{item.earliest:%m/%d %H:%M}" if item.earliest else "时间未知"
+        return Message(f"{when} · 这周的证道视频到了", "\n".join(lines),
+                       level="critical", url=item.url, sound="bell", volume="0")
 
     def summarise(self, window: Window, slot: dict) -> None:
         if slot["summarySent"]:
             return
         if not slot["found"]:
-            listing = "、".join(self.last_names) if self.last_names else "（未读到或为空）"
+            listing = ("\n".join(f"  · {name}" for name in self.last_names) if self.last_names
+                       else "  ·（没读到文件，或者文件夹是空的）")
             results = self.notifier.send(Message(
-                "本周未见新证道视频",
-                f"{WINDOW_START:%H:%M}–{WINDOW_END:%H:%M} 未见新文件。文件夹现有：{listing}"))
+                f"{window.day:%m/%d} {WINDOW_END:%H:%M} · 到点收工，本周没见新视频",
+                f"{WINDOW_START:%H:%M} 到 {WINDOW_END:%H:%M} 一直盯着，没看到新文件。文件夹里现在只有：\n"
+                f"{listing}\n"
+                "如果今晚本来就该有文件，可能是还没传完——你顺手看一眼 Drive 就好。下个窗口我照常盯着。"))
             slot["summarySent"] = delivered(results)
         else:
             slot["summarySent"] = True
@@ -571,7 +586,8 @@ def cmd_test_push(args) -> int:
         print(f"email channel not configured (service {KEYCHAIN_SERVICE}, accounts gmail-user and gmail-app)",
               file=sys.stderr)
     critical = getattr(args, "critical", False)
-    test_message = Message("证道视频监控测试", f"测试推送 · {dt.datetime.now(TZ):%m-%d %H:%M} PT",
+    test_message = Message("测试一下通道",
+                           f"这是一封测试，收到就说明邮件和推送都是通的 · {dt.datetime.now(TZ):%m-%d %H:%M} PT",
                            level="critical" if critical else "active", url=FOLDER_URL,
                            volume="0" if critical else None)
     results = Notifier(keys).send(test_message)
