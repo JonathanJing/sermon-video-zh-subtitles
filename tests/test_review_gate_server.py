@@ -205,6 +205,25 @@ def test_media_supports_range_and_stays_inside_the_gate_directory(service):
         assert request("GET", base + path)[0].status == 404, path
 
 
+def test_the_source_video_is_one_file_shared_by_the_review_pages(tmp_path):
+    """source/episode.mp4 resolves from the production's source run, not from a copy per page."""
+    source_run = tmp_path / "artifacts" / "sentence-first-agent" / f"{PRODUCTION}-source"
+    (source_run / "source").mkdir(parents=True)
+    (source_run / "source" / "episode.mp4").write_bytes(bytes(range(64)))
+    (source_run / "source.json").write_text("{}")
+    store = review_gates.Store(tmp_path)
+    store.write_production({"production": PRODUCTION, "episode": {},
+                            "sourceRun": f"artifacts/sentence-first-agent/{PRODUCTION}-source"})
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    store.open_gate(PRODUCTION, gate_id="l1.english-review", kind="english", title="英文表批准", bindings=dict(BINDINGS),
+                    data={"video": "source/episode.mp4", "rows": []}, assets_root=assets)
+    assert store.asset(PRODUCTION, "l1.english-review", "source/episode.mp4") == (source_run / "source" / "episode.mp4").resolve()
+    for path in ("source/../source.json", "source/../../outside.wav", "source/missing.mp4"):
+        with pytest.raises(review_gates.GateError):
+            store.asset(PRODUCTION, "l1.english-review", path)
+
+
 def test_static_pages_come_with_the_strict_csp_and_nothing_else_is_served(service):
     request, _ = service
     page, body = request("GET", "/")

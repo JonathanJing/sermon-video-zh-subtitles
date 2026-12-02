@@ -169,6 +169,12 @@ def test_a_new_file_runs_by_itself_up_to_the_two_review_steps(driver, tmp_path):
     assert (run / "review" / "decisions" / "window" / "head.mp3").is_file()
     english = driver.store.descriptor("20261121-sermon", "l1.english-review", REVIEWER)
     assert [row["english"] for row in english["data"]["rows"]] == SENTENCES
+    # the original video is named by the same relative path on both pages, and is served from the
+    # source run (one file) rather than copied into each page's media directory
+    assert kickoff["data"]["source"]["video"] == "source/episode.mp4"
+    assert english["data"]["video"] == "source/episode.mp4"
+    assert driver.store.asset("20261121-sermon", "l0.decisions", "source/episode.mp4") == \
+        driver.store.asset("20261121-sermon", "l1.english-review", "source/episode.mp4")
     assert english["bindings"]["sourceMediaSha256"] == identity["sha256"] and (run / "review" / "english" / "slices" / "u0007.wav").is_file()
     titles = driver.notifier().titles()
     assert titles == ["[同行] 已自动开工 · 2026-11-22", "[同行] 待确认 · 开工决定", "[同行] 待批准 · 英文表"]

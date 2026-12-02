@@ -1,5 +1,5 @@
 // l1.english-review: approve the English sentence table (Layer 1) before translation starts.
-import { $, h, t, list, count, sent, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, fmtClock, fmtDuration } from "./gate.mjs";
+import { $, h, t, list, count, sent, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, fmtClock, fmtDuration, mediaUrl } from "./gate.mjs";
 
 // "reviewer" marks a sentence a person edited on the previous version: possibly another reviewer, so it is not called "yours".
 const FLAGS = { reviewer: [t("上一版人工改过", "Edited in the last review"), "good"], edited: [t("机器改过", "Machine-edited"), "warn"],
@@ -182,6 +182,7 @@ async function main() {
   spans = (gate.data.scripture && gate.data.scripture.spans) || [];
   draft = createDraft(gate);
   const summary = gate.data.summary, flaggedAs = name => rows.filter(r => r.flags.includes(name)).length;
+  if (gate.data.video && $("source-video")) { $("source-video").src = mediaUrl(gate, gate.data.video); $("source-video").hidden = false; }
   $("facts").replaceChildren(
     h("dt", { text: t("来源文件", "Source file") }), h("dd", { text: summary.fileName || "—" }),
     h("dt", { text: t("时长", "Length") }), h("dd", { text: fmtDuration(summary.durationSeconds) }),

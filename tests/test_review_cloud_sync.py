@@ -171,3 +171,27 @@ def test_notices_link_to_the_hosted_site_once_the_sync_is_installed():
     assert weekly_auto.Driver.review_base(both) == "https://review.example.web.app"
     tailnet = SimpleNamespace(local={"reviewBaseUrl": "https://mac.ts.net:8444"}, config={})
     assert weekly_auto.Driver.review_base(tailnet) == "https://mac.ts.net:8444"
+
+
+def test_the_source_video_is_uploaded_once_and_both_pages_share_the_object(tmp_path):
+    """One file, named source/episode.mp4 by two gates: one object, one upload."""
+    source_run = tmp_path / "artifacts" / "sentence-first-agent" / f"{PRODUCTION}-source"
+    (source_run / "source").mkdir(parents=True)
+    video = source_run / "source" / "episode.mp4"
+    video.write_bytes(b"the original episode")
+    store = review_gates.Store(tmp_path)
+    store.write_production({"production": PRODUCTION, "episode": {},
+                            "sourceRun": f"artifacts/sentence-first-agent/{PRODUCTION}-source"})
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    for gate, kind in (("l0.decisions", "decisions"), ("l1.english-review", "english")):
+        store.open_gate(PRODUCTION, gate_id=gate, kind=kind, title="审核", bindings={"sourceMediaSha256": "ab" * 32},
+                        data={"source": {"video": "source/episode.mp4"}}, assets_root=assets)
+    cloud = FakeCloud()
+    sync = sync_module.Sync(store, cloud, now=lambda: dt.datetime(2026, 11, 29, 4, 0, tzinfo=dt.timezone.utc))
+    sync.once([PRODUCTION])
+    video_objects = [name for name, (data, _) in cloud.objects.items() if data == b"the original episode"]
+    assert len(video_objects) == 1 and video_objects[0].endswith(".mp4")
+    for gate in ("l0.decisions", "l1.english-review"):
+        assets_map = cloud.gates[f"{PRODUCTION}~{gate}"]["assets"]
+        assert assets_map["source/episode.mp4"]["object"] == video_objects[0]

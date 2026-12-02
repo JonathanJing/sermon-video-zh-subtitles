@@ -514,6 +514,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         granted = self.config["authorizations"]["sourceAutoStart"]["grantedAt"]
         data = {
             "source": {"fileName": source["name"], "sizeBytes": source["sizeBytes"], "durationSeconds": duration,
+                       "video": "source/episode.mp4" if (self.source_run(record) / "source" / "episode.mp4").is_file() else None,
                        "uploadedAt": source.get("uploadedAt"), "sha256": source["sha256"], "fileUrl": source.get("url"),
                        "attribution": self.config["source"]["attribution"],
                        "authorization": T(f"默认配置里的来源自动开工授权（{granted} 用户决定）", f"The source auto-start authorization in the default configuration (the owner's decision of {granted})")},
@@ -720,6 +721,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         run = self.source_run(record)
         manifest = read_json(run / "layer1" / "candidate" / "anchor-manifest.json")
         data = read_json(run / "review" / "english" / "rows.json")
+        data["video"] = "source/episode.mp4" if (run / "source" / "episode.mp4").is_file() else None
         flagged = sum(1 for row in data["rows"] if row["flags"])
         gate = self.store.open_gate(record["production"], gate_id="l1.english-review", kind="english", title=T("英文表批准", "English transcript approval"),
                                     bindings=self.english_bindings(record, manifest),

@@ -1,5 +1,5 @@
 // l0.decisions: the frozen kickoff decisions (runbook §0), prefilled from the weekly defaults.
-import { $, h, t, list, quoted, sent, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, fmtClock, fmtDuration, short, fmtWhen, LOCALE_NAMES } from "./gate.mjs";
+import { $, h, t, list, quoted, sent, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, fmtClock, fmtDuration, short, fmtWhen, mediaUrl, LOCALE_NAMES } from "./gate.mjs";
 import { readPassages } from "./passages.mjs";
 
 let gate, data, decision, draft;
@@ -161,6 +161,8 @@ async function main() {
     passages: typeof saved.passages === "string" ? saved.passages : state.passages });
 
   const source = data.source;
+  const video = $("source-video");
+  if (video) { if (source.video) { video.src = mediaUrl(gate, source.video); video.hidden = false; } else { video.hidden = true; } }
   $("source").replaceChildren(
     h("dt", { text: t("文件", "File") }), h("dd", {}, source.fileUrl ? h("a", { href: source.fileUrl, target: "_blank", rel: "noopener", text: source.fileName }) : source.fileName),
     h("dt", { text: t("大小与时长", "Size and length") }), h("dd", { text: `${(source.sizeBytes / 1e9).toFixed(2)} GB · ${fmtDuration(source.durationSeconds)}` }),
