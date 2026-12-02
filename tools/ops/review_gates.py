@@ -519,12 +519,30 @@ class Store:
         return rows
 
     def asset(self, production: str, gate_id: str, relative: str) -> Path:
-        """A media file under the gate's declared directory, and nothing outside it."""
-        root = self.gate(production, gate_id).get("assetsRoot")
-        if not root:
+        """A media file under the gate's declared directory, and nothing outside it.
+
+        The weekly original video is one file in the source run (``source/episode.mp4``), not a
+        copy per page. A ``source/`` reference therefore also resolves against the production's
+        source run, so the kickoff and English pages name the same file; the cloud mirror uploads
+        it once and both pages share the object."""
+        gate = self.gate(production, gate_id)
+        path = Path(relative)
+        candidates = []
+        root = gate.get("assetsRoot")
+        if root:
+            base = Path(root).resolve()
+            candidates.append((base, None))
+        if str(path).startswith("source/"):
+            source_run = self.production(production).get("sourceRun")
+            if source_run:
+                base = (self.work_root / str(source_run)).resolve()
+                candidates.append((base, (base / "source").resolve()))
+        if not candidates:
             raise GateError(404, "no_assets", "这个任务没有媒体文件")
-        base = Path(root).resolve()
-        path = (base / relative).resolve()
-        if not path.is_relative_to(base) or not path.is_file():
-            raise GateError(404, "unknown_asset", "没有这个文件")
-        return path
+        for base, source_only in candidates:
+            candidate = (base / path).resolve()
+            if not candidate.is_relative_to(base) or (source_only is not None and not candidate.is_relative_to(source_only)):
+                continue
+            if candidate.is_file():
+                return candidate
+        raise GateError(404, "unknown_asset", "没有这个文件")

@@ -41,6 +41,7 @@
 | Drive 监控 | LaunchAgent `org.sermonvideo.drive-upload-watch`，周六窗口内轮询；每个新文件写一个触发文件 | `~/Library/Application Support/org.sermonvideo.drive-upload-watch/triggers/` |
 | 驱动 | LaunchAgent `org.sermonvideo.weekly-auto.driver`，运行 `tools/ops/weekly_auto.py pending`；触发文件出现时、登录时和每 5 分钟各运行一次 | 日志 `~/Library/Application Support/org.sermonvideo.weekly-auto/driver.log` |
 | 审核服务 | LaunchAgent `org.sermonvideo.weekly-auto.review`，常驻运行 `tools/ops/review_gate_server.py`，只监听本机回环地址 | 日志同目录 `review.log` |
+| 云同步 | LaunchAgent `org.sermonvideo.weekly-auto.cloud-sync`，每 15 秒把本期审核任务和页面点名的媒体推到审核站；原始视频以 `source/episode.mp4` 一份上传 | 日志同目录 `cloud-sync.log` |
 | tailnet 入口 | `tailscale serve --bg --https=8444 http://127.0.0.1:8444`，仅 tailnet 内可见的 HTTPS | `tailscale serve status` |
 | 本机设置 | 产物所在的检出、端口、Python、tailnet 地址、WhisperX runtime 路径；不进 Git | `~/Library/Application Support/org.sermonvideo.weekly-auto/local.json` |
 | WhisperX runtime | 独立 Python 3.11 + `whisperx==3.8.6` + torch 2.8；模型缓存约 3.3 GB | `local.json` 的 `whisperxPython`（或用 `WHISPERX_PYTHON`） |
