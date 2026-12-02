@@ -183,7 +183,7 @@ function renderShell(gate) {
 
 // What happened to a submitted decision. Submitted, applied and next-step-started are
 // separate facts; the page shows each one on its own line and never merges them into "done".
-export function renderResult(gate, last, sent) {
+export function renderResult(gate, last, submitted) {
   const box = $("result");
   if (!box) return;
   box.hidden = false;
@@ -207,7 +207,7 @@ export function renderResult(gate, last, sent) {
   const list = h("ol", { class: "steps" }, steps.map(([done, text]) => h("li", { dataset: { done }, text })));
   const children = [h("h2", { text: demo ? t("演示：这是将要提交的决定（没有真的发送）", "Demo: this is the decision that would be sent (nothing was sent)") : t("提交结果", "What happened to the decision") })];
   if (!demo) children.push(list, h("p", { class: "small muted", text: t(`决定编号 ${last.decisionId || "—"}`, `Decision ID ${last.decisionId || "—"}`) }));
-  if (sent) children.push(h("pre", { class: "json", text: JSON.stringify(sent, null, 2) }));
+  if (submitted) children.push(h("pre", { class: "json", text: JSON.stringify(submitted, null, 2) }));
   box.replaceChildren(...children);
 }
 

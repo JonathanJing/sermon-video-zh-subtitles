@@ -159,7 +159,9 @@ function setup({ bookmark = false, bootstrapFetch, alignmentPlay } = {}) {
     URL, URLSearchParams, console, performance, queueMicrotask, DOMException,
     setTimeout: (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId; },
     clearTimeout: id => timers.delete(id),
-    fetch: bootstrapFetch,
+    // Only the bootstrap passes its own fetch; everything else gets a harmless same-origin
+    // answer, so a late download/announcement request settles instead of rejecting.
+    fetch: bootstrapFetch || (async () => ({ ok: true, json: async () => ({}) })),
     loadPublishedWeeks: async () => ({ weeks: [], defaultWeekId: null, errors: [] }),
     // Capture/matching has its own controller suite; retain the real app wiring here.
     mountFingerprintUI: options => {

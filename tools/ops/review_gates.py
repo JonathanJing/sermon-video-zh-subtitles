@@ -348,6 +348,7 @@ class Store:
                    or next((name for name, state in stages.items() if state.get("state") == "waiting"), None)
                    or next((name for name, state in reversed(list(stages.items()))
                             if state.get("state") == "done" and name != "handoff"), None))
+        kind = record.get("kind")
         return {"schemaVersion": "sermon-review-index-v1", "production": production, "rehearsal": bool(record.get("rehearsal")),
                 "state": record.get("state"),
                 "episode": record.get("episode") or {},
@@ -356,7 +357,7 @@ class Store:
                            for name, state in stages.items()},
                 "progress": {"current": {"layer": layer_of(current), "stage": current,
                                          "startedAt": (stages.get(current) or {}).get("startedAt") or (stages.get(current) or {}).get("at")},
-                             "layers": [{"id": layer, "state": "done" if self._layer_done(layer, stages, record.get("state"))
+                             "layers": [{"id": layer, "state": "done" if self._layer_done(layer, stages, record.get("state"), kind)
                                          else ("running" if layer_of(current) == layer and record.get("state") not in FINISHED_STATES
                                                else "pending")}
                                         for layer in LAYER_ORDER],
@@ -481,11 +482,17 @@ class Store:
                 eta["stage"] = {"seconds": remaining, "basis": f"同类步骤本次实测约 {round(sample)} 秒"}
         return eta
 
-    def _layer_done(self, layer: str, stages: dict, state: str | None = None) -> bool:
+    def _layer_done(self, layer: str, stages: dict, state: str | None = None, kind: str | None = None) -> bool:
         """All the stages that layer has in this run are done. A layer that has not started is not done.
 
         Layer 4 is the release package: a run that ended at Layer 1 or after the track reviews has
         handed off but published nothing, so it is not done (2026-11-30 fix)."""
+        if kind == "podcast":
+            # A podcast production declares only the stages this route actually has (l1.speakers
+            # instead of the weekly prompt/transcribe/anchor set), so done means: everything this
+            # layer put in the record is done. An empty layer is not done.
+            present = [name for name in stages if layer_of(name) == layer]
+            return bool(present) and all((stages.get(name) or {}).get("state") in ("done", "skipped") for name in present)
         if layer == "l4":
             return state == "published"
         if layer == "l3":
