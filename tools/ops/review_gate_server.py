@@ -228,11 +228,19 @@ def make_server(work_root: Path, *, port: int, bind: str = "127.0.0.1", web_root
     return server
 
 
+def apply_driver(work_root: Path, production: str) -> Path:
+    """The driver that applies this production's decisions: a podcast run has its own."""
+    try:
+        kind = review_gates.Store(work_root).production(production).get("kind")
+    except review_gates.GateError:
+        kind = None
+    return Path(__file__).resolve().with_name("sfa_review.py" if kind == "podcast" else "weekly_auto.py")
+
+
 def spawn_apply(work_root: Path):
     """After a decision is stored, start the driver for that production and return at once."""
-    driver = Path(__file__).resolve().with_name("weekly_auto.py")
-
     def run(production: str) -> None:
+        driver = apply_driver(work_root, production)
         log = (review_gates.Store(work_root).production_dir(production) / "driver.log").open("ab")
         subprocess.Popen([sys.executable, str(driver), "--work-root", str(work_root), "apply", "--production", production],
                          stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=str(ROOT))
