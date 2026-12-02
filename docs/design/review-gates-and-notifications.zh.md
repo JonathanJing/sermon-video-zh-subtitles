@@ -142,6 +142,15 @@ runbook 的 handoff 表原有五个 stage。`l0.decisions` 和 `l4.device-confir
 
 一条非 `passive` 通知算一封；催办每半小时一封，所以等得越久同一会话里的封数越多。会话数只看生产期数：一期一个（监控那个服务另算）。失败通知（`stage.failed`、`decision.*` 的失败项）每次都算一封，也回在同一个会话里。安静时段 22:30–07:30 不催。审核页本身不另发邮件；海报选好后也不发。
 
+### 4.5 其他审核人提交决定
+
+白名单里除了“我”以外的邮箱提交决定时，同步器（`review_cloud_sync.py`）在本机接受决定之后，给 `review-cloud.json` 的 `ownerEmails` 发一封邮件，并用本机 Bark key 推一条通知：
+
+- **只发给 owner**：邮件显式发给 `ownerEmails`，不用 `gmail-to`（后者可能包含多位审核人）。我自己邮箱提交的决定不发。
+- **只发一次**：按本机 decisionId 去重，记录在 `.cloud-sync.json` 的 `reviewerNotices`；通知失败也记下，不反复重试，也不影响决定生效。
+- **一条日志三处**：本期目录的 `reviewer-activity.ndjson`、`~/Library/Application Support/org.sermonvideo.weekly-auto/other-reviewers.ndjson`、`cloud-sync.log`。字段只有时间、生产、步骤、决定编号、审核人、结论、渠道结果，不含决定正文或密钥。
+- 这里说的“登录后审核”在 Mac 侧只能看到**提交决定**这个动作；单纯登录没有可观察的事件，也不发通知。
+
 ## 五、这次交付了什么，还没有什么
 
 已交付并验证：
