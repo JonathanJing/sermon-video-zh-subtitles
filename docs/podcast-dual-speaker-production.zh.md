@@ -57,6 +57,7 @@
 
 - 从每个匿名标签各截两段以上干净样本（不同时段各一段），连同开场一起给操作员听。操作员写一份映射收据，把每个标签对到 Registry 里的 `speakerId`，或者标为 `unknown`。
 - 映射收据绑定说话人区分产物的哈希。区分重跑或模型变化后，映射要重新确认；产物不变时沿用原收据。
+- 也可以在审核页上做这份映射：句表已复制到各语言 run 之后用 `tools/ops/sfa_review.py register` 登记本期 run 与区分产物，再 `open speakers` 打开讲员确认页；批准后的决定由同一个驱动核对哈希、写回每种语言的句表，并生成 `sentence-first-speaker-mapping-v1` 收据（绑定句表、区分片段、映射和逐句标签四个哈希）。对话里给结论的路径仍然有效；收据成立后不再改写。
 - 某个标签标为 `unknown` 时，这位讲员的单元不能正式配音。
 
 ### 4. 每个单元只属于一位讲员
@@ -122,7 +123,8 @@
 
 | 需要的能力 | 现状 | 跟踪 |
 |---|---|---|
-| 说话人区分作为 Layer 1 的独立 producer，以及映射收据 | 只有 2026-10-20 的试跑脚本，不在仓库里 | 新增项（待登记） |
+| 说话人区分作为 Layer 1 的独立 producer | 仓库已有 `assign_speakers.py`；区分模型仍是试跑，不是正式 producer | 新增项（待登记） |
+| 映射收据的正式入口 | 2026-12-01 起走审核页 `sfa_review.py`（决定 → 哈希核对 → 逐语句表 → `sentence-first-speaker-mapping-v1` 收据）；对话收据仍可用 | `DEV-POD-001` |
 | 说话人路由和按讲员切锚点 | `codex/stage2-activation-packet` 上有 `sermon-podcast-speaker-route-v1`；dev 上没有 | `DEV-L3-001/004`、`DEV-DIAG-017`（复盘 F01、R06） |
 | 多讲员 speech job、双 worker 渲染、播客音频包 | 同一分支上有 job v3/v4-podcast、dual-worker manifest、audio package v2/v3-podcast；dev 的 renderer 和 Spark 8×8 路径都拒绝多讲员 | 同上 |
 | 按讲员拟合语速的时长预算 | `predicted_schedule` 只绑定一个 speech job 合成身份 | 新增项（待登记） |
