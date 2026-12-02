@@ -109,6 +109,16 @@ def test_email_copy_leads_with_the_step_and_says_a_reply_changes_nothing():
     assert "页面：" in notices.email_body(failed), "a failure links the overview page, not a review page"
 
 
+def test_only_a_hosted_review_link_says_it_needs_a_google_sign_in():
+    hosted = URL.replace("mac.tailnet-name.ts.net:8791", "ai-for-god-sermon-review.web.app")
+    body = notices.email_body(notices.build("gate.opened", production="p", kind="english", url=hosted, **FIELDS))
+    assert hosted.startswith("https://ai-for-god-sermon-review.web.app/")
+    assert notices.LOGIN_HINT in body, "the hosted page asks for a sign-in the first time"
+    assert body.endswith("这是自动通知，发给本期审核人。"), "the sign-in line goes before the last line"
+    tailnet = notices.email_body(notices.build("gate.opened", production="p", kind="english", url=URL, **FIELDS))
+    assert notices.LOGIN_HINT not in tailnet, "a tailnet page on the production Mac needs no sign-in"
+
+
 def test_critical_message_is_silent_but_breaks_through():
     message = notices.to_message(notices.build("paid.unknown_outcome", production="p", stageName="英文转写"))
     assert (message.level, message.volume, message.sound) == ("critical", "0", "bell")

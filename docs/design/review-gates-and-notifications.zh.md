@@ -86,7 +86,7 @@ runbook 的 handoff 表原有五个 stage。`l0.decisions` 和 `l4.device-confir
 ### 4.2 规则
 
 - **级别。** `passive`：发生了，不用管。`active`：有一步等你，或全部完成。`timeSensitive`：失败、卡住，或决定没有生效。`critical`：付费请求结果未知（音量 0，穿透静音和专注模式，需要手机授予「重要警告」）。
-- **邮件。** 不是 `passive` 的通知都同时发邮件，规则与 Drive 监控一致。同一期生产的所有邮件是一个会话：第一封用固定标题 `[同行] <周日> · 本期审核`（演练加 `·演练`），之后每封都是上一封的回复（`Re:` 加 `In-Reply-To` / `References`），邮箱里不会为每一步新开一封。邮件是第二条路和记录，不能穿透静音。任一渠道送达即记为已通知；邮件出错不影响生产。`gmail-to` 可以写一个或多个收件人（逗号或分号分隔）：一条通知发一封邮件，一封邮件投递到列表里的每个地址，所以两位审核人各收到同样的一封。
+- **邮件。** 不是 `passive` 的通知都同时发邮件，规则与 Drive 监控一致。同一期生产的所有邮件是一个会话：第一封用固定标题 `[同行] <周日> · 本期审核`（演练加 `·演练`），之后每封都是上一封的回复（`Re:` 加 `In-Reply-To` / `References`），邮箱里不会为每一步新开一封。邮件是第二条路和记录，不能穿透静音。任一渠道送达即记为已通知；邮件出错不影响生产。`gmail-to` 可以写一个或多个收件人（逗号或分号分隔）：一条通知发一封邮件，一封邮件投递到列表里的每个地址，所以两位审核人各收到同样的一封。正文按手机阅读的顺序写：这一步是什么、一句话说明、页面地址，然后是不变的三行尾巴（回复不会改变生产／托管站点的审核页第一次打开要用 Google 登录／自动通知）；链接是 tailnet 地址时不加登录那一句，因为那台机器上的页面不需要登录。
 - **链接。** 等人的通知必须带该步骤审核页的地址；本机回环或 `.local` 地址不发给手机，缺链接时 `send` 直接报错。
 - **催办。** 一直没有人给结论时每半小时回一封提醒，在同一会话里，直到提交或这一版作废（2026-11-30 用户决定：每半小时没回复再发一封）。22:30 到次日 7:30 不催，落在这段时间的顺延到早上。
 - **页面顶端。** 有步骤在等人时，总览页顶端写「需要你审核 · N 步」并列出步骤、给出「去审核」；该步骤的审核页顶端写「需要你审核」、已等多久和「去下结论」，链接到页面底部的结论按钮。这是审核人自己打开页面时的提醒，不替代 Bark 和邮件。
@@ -110,18 +110,18 @@ runbook 的 handoff 表原有五个 stage。`l0.decisions` 和 `l4.device-confir
 | `source.download_failed` | timeSensitive | 发 | 发 | 总览页 | [同行] 下载失败 | {fileName}：{reason}。试了 {attempts} 次，没有开始转写。 |
 | `budget.blocked` | timeSensitive | 发 | 发 | 总览页 | [同行] 转写没有开始 · 预算上限 | 本周已用约 {spent} 美元，这一次要预留 {reserve} 美元，超过每周 {cap} 美元的上限。没有发出付费请求。 |
 | `paid.unknown_outcome` | critical | 发 | 发 | 总览页 | [同行] 付费请求结果未知 · {stageName} | 一次付费请求没有确认结果。已经停止新的付费请求，等你核对之后才继续。 |
-| `gate.opened[decisions]` | active | 发 | 发 | 该步骤的审核页 | [同行] 待确认 · 开工决定 | {summary}。确认之前不会开始翻译。 |
-| `gate.opened[english]` | active | 发 | 发 | 该步骤的审核页 | [同行] 待批准 · 英文表 | {units} 句，其中 {flagged} 句要重点看，大约 {minutes} 分钟。批准后开始三种语言的翻译。 |
-| `gate.opened[speakers]` | active | 发 | 发 | 该步骤的审核页 | [同行] 待确认 · 讲员 | {toCheck} 句机器拿不准是谁说的，大约 5 分钟。确认后才开始翻译和配音。 |
-| `gate.opened[track]` | active | 发 | 发 | 该步骤的审核页 | [同行] 可审 · {localeName}音轨 | {trackMinutes} 分钟，{flagged} 句有标记，最大落后 {maxLag} 秒。下一种语言还在配，不用等。 |
-| `gate.opened[publish]` | active | 发 | 发 | 该步骤的审核页 | [同行] 待授权 · 发布 | {pageId}：{deployments} 次部署，发布前的机器核对全部通过。授权之前不会部署。 |
-| `gate.opened[confirm]` | active | 发 | 发 | 该步骤的审核页 | [同行] 已发布 · 请在手机上确认 | {pageId} 已上线并通过发布门禁。请把三种语言各打开看一遍。 |
-| `gate.opened[poster]` | active | 发 | 发 | 该步骤的审核页 | [同行] 待选 · 海报 | {pageId}：{candidates} 张候选，每张三种语言。批准其中一张才会上传。 |
-| `gate.reminder` | active | 发 | 发 | 该步骤的审核页 | [同行] 还在等你 · {gateName} | 已经等了 {waited}。{waiting}。 |
-| `gate.superseded` | active | 发 | 发 | 该步骤的审核页 | [同行] 审核版本已更新 · {gateName} | 文件变了，之前那一版作废。请打开新版本。 |
+| `gate.opened[decisions]` | active | 发 | 发 | 该步骤的审核页 | [同行] 待确认 · 开工决定 | {summary}。你点头之后我才开始翻译。 |
+| `gate.opened[english]` | active | 发 | 发 | 该步骤的审核页 | [同行] 待批准 · 英文表 | 一共 {units} 句，其中 {flagged} 句我拿不准、标出来了，大约 {minutes} 分钟能看完。你批了我就开始翻三种语言。 |
+| `gate.opened[speakers]` | active | 发 | 发 | 该步骤的审核页 | [同行] 待确认 · 讲员 | 有 {toCheck} 句我分不清是谁在说，标出来了，大约 5 分钟。你确认后我才开始翻译和配音。 |
+| `gate.opened[track]` | active | 发 | 发 | 该步骤的审核页 | [同行] 可审 · {localeName}音轨 | 这条 {trackMinutes} 分钟，{flagged} 句我打了标记，最长落后 {maxLag} 秒。下一种语言还在配，你不用等它。 |
+| `gate.opened[publish]` | active | 发 | 发 | 该步骤的审核页 | [同行] 待授权 · 发布 | {pageId} 准备上线，要部署 {deployments} 次；发布前的机器核对都过了。你说可以我才推上去。 |
+| `gate.opened[confirm]` | active | 发 | 发 | 该步骤的审核页 | [同行] 已发布 · 请在手机上确认 | {pageId} 已经上线，发布门禁也过了。麻烦你在手机上把三种语言各打开看一眼。 |
+| `gate.opened[poster]` | active | 发 | 发 | 该步骤的审核页 | [同行] 待选 · 海报 | {pageId} 出了 {candidates} 张海报候选，每张都是三种语言。你挑中一张我才上传。 |
+| `gate.reminder` | active | 发 | 发 | 该步骤的审核页 | [同行] 还在等你 · {gateName} | 已经等了 {waited}，不急。{waiting}。 |
+| `gate.superseded` | active | 发 | 发 | 该步骤的审核页 | [同行] 审核版本已更新 · {gateName} | 这份文件更新过了，之前那一版作废。麻烦你打开新的看。 |
 | `decision.applied` | passive | 发 | 不发 | 总览页 | [同行] 已生效 · {gateName} | {verdict}，提交人 {reviewer}。生产机已核对哈希并生成收据。下一步：{next}。 |
 | `decision.changes_requested` | passive | 发 | 不发 | 总览页 | [同行] 已收到修改要求 · {gateName} | {count} 处要改。改完会出新版本，再请你审。 |
-| `decision.rejected_stale` | timeSensitive | 发 | 发 | 该步骤的审核页 | [同行] 决定没有生效 · {gateName} | 提交时文件已经变了，这一版作废，没有产生批准。请打开新版本重新审。 |
+| `decision.rejected_stale` | timeSensitive | 发 | 发 | 该步骤的审核页 | [同行] 决定没有生效 · {gateName} | 你提交的时候文件刚好变了，这一版作废，没有产生批准。麻烦打开新版本再审一次。 |
 | `decision.failed` | timeSensitive | 发 | 发 | 总览页 | [同行] 决定没能应用 · {gateName} | {reason}。决定已经保存，不用重新提交。 |
 | `stage.failed` | timeSensitive | 发 | 发 | 总览页 | [同行] 失败 · {stageName} | {errorClass}：{message}。已停在这一步，不会自动重试。 |
 | `stage.stalled` | timeSensitive | 发 | 发 | 总览页 | [同行] 可能卡住 · {stageName} | 最后一次进展是 {age} 前。先查进程，不要重启整条流程。 |

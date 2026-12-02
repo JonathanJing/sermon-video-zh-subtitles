@@ -53,26 +53,26 @@ LOCALE_NAMES = {"zh-Hans": "中文", "ko": "韩语", "es": "西班牙语", "en":
 # the handoff is recorded under.
 GATES = {
     "decisions": {"stage": "l0.decisions", "page": "decisions.html", "name": "开工决定",
-                  "opened": ("待确认 · 开工决定", "{summary}。确认之前不会开始翻译。"),
-                  "waiting": "没有确认就不会开始翻译"},
+                  "opened": ("待确认 · 开工决定", "{summary}。你点头之后我才开始翻译。"),
+                  "waiting": "还没确认，翻译不会开始"},
     "english": {"stage": "l1.english-review", "page": "english.html", "name": "英文表",
-                "opened": ("待批准 · 英文表", "{units} 句，其中 {flagged} 句要重点看，大约 {minutes} 分钟。批准后开始三种语言的翻译。"),
-                "waiting": "没有批准就不会开始翻译"},
+                "opened": ("待批准 · 英文表", "一共 {units} 句，其中 {flagged} 句我拿不准、标出来了，大约 {minutes} 分钟能看完。你批了我就开始翻三种语言。"),
+                "waiting": "还没批，翻译不会开始"},
     "speakers": {"stage": "l1.speakers", "page": "speakers.html", "name": "讲员",
-                 "opened": ("待确认 · 讲员", "{toCheck} 句机器拿不准是谁说的，大约 5 分钟。确认后才开始翻译和配音。"),
-                 "waiting": "没有确认就不会开始配音"},
+                 "opened": ("待确认 · 讲员", "有 {toCheck} 句我分不清是谁在说，标出来了，大约 5 分钟。你确认后我才开始翻译和配音。"),
+                 "waiting": "还没确认，配音不会开始"},
     "track": {"stage": "l3.review.{locale}", "page": "track.html", "name": "{localeName}音轨",
-              "opened": ("可审 · {localeName}音轨", "{trackMinutes} 分钟，{flagged} 句有标记，最大落后 {maxLag} 秒。下一种语言还在配，不用等。"),
-              "waiting": "这条音轨没有结论就不能发布"},
+              "opened": ("可审 · {localeName}音轨", "这条 {trackMinutes} 分钟，{flagged} 句我打了标记，最长落后 {maxLag} 秒。下一种语言还在配，你不用等它。"),
+              "waiting": "这条音轨没给结论，页面就发不出去"},
     "publish": {"stage": "l4.publish.authorization", "page": "publish.html", "name": "发布",
-                "opened": ("待授权 · 发布", "{pageId}：要上线 {deployments} 次，发布前的机器核对全部通过。授权之前不会上线。"),
-                "waiting": "没有授权就不会部署"},
+                "opened": ("待授权 · 发布", "{pageId} 准备上线，要部署 {deployments} 次；发布前的机器核对都过了。你说可以我才推上去。"),
+                "waiting": "还没授权，不会部署"},
     "confirm": {"stage": "l4.device-confirm", "page": "confirm.html", "name": "发布后确认",
-                "opened": ("已发布 · 请在手机上确认", "{pageId} 已上线并通过发布门禁。请把三种语言各打开看一遍。"),
-                "waiting": "没有你的确认，这一期不记为完成"},
+                "opened": ("已发布 · 请在手机上确认", "{pageId} 已经上线，发布门禁也过了。麻烦你在手机上把三种语言各打开看一眼。"),
+                "waiting": "你没确认，这一期我先不算完成"},
     "poster": {"stage": "l4.poster", "page": "poster.html", "name": "海报",
-               "opened": ("待选 · 海报", "{pageId}：{candidates} 张候选，每张三种语言。批准其中一张才会上传。"),
-               "waiting": "没有批准就不会上传海报"},
+               "opened": ("待选 · 海报", "{pageId} 出了 {candidates} 张海报候选，每张都是三种语言。你挑中一张我才上传。"),
+               "waiting": "还没挑，海报不会上传"},
 }
 
 # event -> (sender, level, link, title, body). `link`: gate | index | drive | none.
@@ -94,13 +94,13 @@ EVENTS = {
                              "一次付费请求没有确认结果。已经停止新的付费请求，等你核对之后才继续。"),
     # Steps that wait for a person
     "gate.opened": ("driver", "active", "gate", None, None),
-    "gate.reminder": ("driver", "active", "gate", "还在等你 · {gateName}", "已经等了 {waited}。{waiting}。"),
-    "gate.superseded": ("driver", "active", "gate", "审核版本已更新 · {gateName}", "文件变了，之前那一版作废。请打开新版本。"),
+    "gate.reminder": ("driver", "active", "gate", "还在等你 · {gateName}", "已经等了 {waited}，不急。{waiting}。"),
+    "gate.superseded": ("driver", "active", "gate", "审核版本已更新 · {gateName}", "这份文件更新过了，之前那一版作废。麻烦你打开新的看。"),
     # What became of a decision
     "decision.applied": ("driver", "passive", "index", "已生效 · {gateName}", "{verdict}，提交人 {reviewer}。生产机已核对哈希并生成收据。下一步：{next}。"),
     "decision.changes_requested": ("driver", "passive", "index", "已收到修改要求 · {gateName}", "{count} 处要改。改完会出新版本，再请你审。"),
     "decision.rejected_stale": ("driver", "timeSensitive", "gate", "决定没有生效 · {gateName}",
-                                "提交时文件已经变了，这一版作废，没有产生批准。请打开新版本重新审。"),
+                                "你提交的时候文件刚好变了，这一版作废，没有产生批准。麻烦打开新版本再审一次。"),
     "decision.failed": ("driver", "timeSensitive", "index", "决定没能应用 · {gateName}", "{reason}。决定已经保存，不用重新提交。"),
     # Machine stages
     "stage.failed": ("driver", "timeSensitive", "index", "失败 · {stageName}", "{errorClass}：{message}。已停在这一步，不会自动重试。"),
@@ -117,7 +117,9 @@ EMAIL_LEVELS = ("active", "timeSensitive", "critical")
 # The email is read on a phone, away from the page: say what this is, which step, what to do,
 # where, and that a reply does not submit anything. The subject is the production's thread
 # subject (weekly_auto threads every later message as a reply).
-EMAIL_TAIL = "直接回复这封邮件不会改变生产；需要你决定时，请在页面上提交。\n这是自动通知，发给本期审核人。"
+EMAIL_TAIL = "直接回复这封邮件不会改变生产；需要你决定时，请在页面上提交。"
+LOGIN_HINT = "审核页第一次打开要用 Google 登录，只有名单里的邮箱能进。"
+NOTICE_TAIL = "这是自动通知，发给本期审核人。"
 _PATH = re.compile(r"(?:/Users|/home|/private|/var/folders)/[^\s,;，。]+|artifacts/[^\s,;，。]+")
 _KEY = re.compile(r"\bsk-[A-Za-z0-9_-]{6,}")
 
@@ -144,6 +146,9 @@ def email_body(notice: dict, *, rehearsal: bool = False) -> str:
         label = "审核页" if notice.get("link") == "gate" else "页面"
         lines += ["", f"{label}：{notice['url']}"]
     lines += ["", EMAIL_TAIL]
+    if hosted_review_url(notice.get("url")):
+        lines += [LOGIN_HINT]
+    lines += [NOTICE_TAIL]
     return "\n".join(lines)
 
 
@@ -156,6 +161,12 @@ def safe_url(value) -> str | None:
     if host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local"):
         return None
     return text
+
+
+def hosted_review_url(value) -> bool:
+    """The pages on Firebase Hosting ask for a Google sign-in; a tailnet address does not."""
+    host = (urlsplit(str(value or "")).hostname or "").lower()
+    return host.endswith((".web.app", ".firebaseapp.com"))
 
 
 class _Fields(dict):
