@@ -7,6 +7,7 @@ application into every locale run, the receipt, and the stale and changes-reques
 import json
 from pathlib import Path
 import sys
+import wave
 
 import pytest
 
@@ -46,8 +47,23 @@ def write_run(path: Path, rows=None) -> Path:
     (path / "slices").mkdir(exist_ok=True)
     for row in ROWS:
         (path / "slices" / f"{row['id']}.wav").write_bytes(b"RIFF" + bytes(range(64)))
-    write_json(path / "clip.json", {"mediaStart": 0.0})
+    write_json(path / "clip.json", {"mediaStart": 0.0, "windowStart": 0.0})
     write_json(path / "speakers.json", {"minShare": 0.8})
+    with (path / "translations.jsonl").open("w", encoding="utf-8") as handle:
+        for row in ROWS:
+            handle.write(json.dumps({"id": row["id"], "locale": "zh-Hans", "target": f"译文 {row['id']}", "reviewNote": "pass"},
+                                    ensure_ascii=False) + "\n")
+    write_json(path / "review.json", {"locale": "zh-Hans", "revisions": {"s0003": {"target": "译文修改", "note": "revised"}}})
+    with wave.open(str(path / "track.wav"), "wb") as handle:
+        handle.setnchannels(1); handle.setsampwidth(2); handle.setframerate(16000)
+        handle.writeframes(b"\x00\x00" * 16000 * 6)
+    (path / "review.mp3").write_bytes(b"review-track")
+    (path / "dub-preview-640.mp4").write_bytes(b"preview-video")
+    (path / "tts").mkdir()
+    for row in ROWS:
+        with wave.open(str(path / "tts" / f"{row['id']}.wav"), "wb") as handle:
+            handle.setnchannels(1); handle.setsampwidth(2); handle.setframerate(16000)
+            handle.writeframes(b"\x00\x00" * 16000)
     return path
 
 
@@ -213,3 +229,68 @@ def test_an_applied_speaker_check_is_not_reopened_by_accident(setup):
     sfa_review.apply_pending(setup["work"], PRODUCTION)
     again = sfa_review.open_speakers(setup["work"], PRODUCTION)
     assert again["state"] == "applied" and again["reopened"] is False
+
+
+def gate_decision(store, gate_id, kind, **changes):
+    gate = store.gate(PRODUCTION, gate_id)
+    value = {"schemaVersion": "sermon-review-decision-v1", "gateId": gate_id, "kind": kind, "production": PRODUCTION,
+             "locale": (gate_id.split("l3.review.", 1)[-1] if gate_id.startswith("l3.review.") else None),
+             "revision": gate["revision"], "bindings": dict(gate["bindings"]), "verdict": "approved",
+             "checks": {"reviewed": True}, "payload": {}, "note": "",
+             "idempotencyKey": f"test-{gate_id}-0123456789", "client": {"submittedAt": "2026-12-02T00:00:00Z", "userAgent": "test"}}
+    value.update(changes)
+    return value
+
+
+def test_english_track_and_publish_gates(setup, tmp_path):
+    work, store = setup["work"], setup["store"]
+    sfa_review.register(work, PRODUCTION, setup["runs"]["zh-Hans"], locales=LOCALES)
+
+    opened = sfa_review.open_english(work, PRODUCTION)
+    assert opened["rows"] == 4
+    english = store.descriptor(PRODUCTION, sfa_review.ENGLISH_GATE, REVIEWER)
+    assert english["data"]["summary"]["window"] == {"start": 0.0, "end": 6.0}
+    assert [row["id"] for row in english["data"]["rows"]] == ["s0001", "s0002", "s0003", "s0004"]
+    store.record_decision(gate_decision(store, sfa_review.ENGLISH_GATE, "english",
+                                        payload={"edits": {"replace": {"s0002": "Yes, indeed, again."}, "mergeWithPrevious": [], "drop": ["s0004"]},
+                                                 "heardUnitIds": [], "approval": {"mode": "default_approve_unreviewed"}}), REVIEWER)
+    result = sfa_review.apply_pending(work, PRODUCTION)
+    assert result[0]["outcome"] == "applied" and result[0]["before"] == 4 and result[0]["after"] == 3
+    for run in setup["runs"].values():
+        rows = [json.loads(line) for line in (run / "sentences.jsonl").read_text().splitlines()]
+        assert [row["id"] for row in rows] == ["s0001", "s0002", "s0003"]
+        assert rows[1]["english"] == "Yes, indeed, again."
+        assert (run / "review" / "english-rebuild-required.json").is_file()
+    receipt = json.loads(Path(result[0]["receipt"]).read_text())
+    assert receipt["schemaVersion"] == "sentence-first-english-review-v1" and receipt["sentencesAfter"] == 3
+
+    track = sfa_review.open_track(work, PRODUCTION, "zh-Hans")
+    assert track["seconds"] == 6.0 and track["rows"] == 3
+    track_gate = store.descriptor(PRODUCTION, "l3.review.zh-Hans", REVIEWER)
+    assert track_gate["data"]["track"]["video"] == "dub-preview-640.mp4"
+    store.record_decision(gate_decision(store, "l3.review.zh-Hans", "track", verdict="changes_requested",
+                                        payload={"locale": "zh-Hans", "issueIds": ["s0001"], "rows": {"s0001": {"verdict": "issue"}},
+                                                 "listening": {"mode": "flagged_only"}}), REVIEWER)
+    result = sfa_review.apply_pending(work, PRODUCTION)
+    assert result[0]["outcome"] == "changes_requested" and Path(result[0]["request"]).is_file()
+    assert store.gate(PRODUCTION, "l3.review.zh-Hans")["state"] == "changes_requested"
+
+    intent = {"intent": {"id": "rel-1", "pageId": "page-x", "environment": "production", "origin": "https://example.web.app",
+                         "kindLabel": "播客页 · 三语", "preparedAt": "2026-12-02T00:00:00Z"},
+              "page": {"date": "2026-11-29", "speaker": "Christine Caine · John Thomas", "titleCheck": {"detail": "标题表"},
+                       "reviewLabel": "human_reviewed", "locales": [{"locale": "zh-Hans", "category": "证道播客", "title": "标题",
+                       "series": "如果我有更多时间", "scripture": "启 21", "badge": "AI 配音", "note": "说明", "url": "/pages/page-x/zh-Hans/"}]},
+              "preconditions": [{"ok": True, "label": "三语审核收据"}],
+              "deliverables": [{"n": 1, "label": "页面与资产", "deliver": True, "state": "ready", "evidence": "assets"}],
+              "deployments": [{"n": 1, "label": "资产", "changes": ["页面"], "verify": "HTTP", "touchesOtherPages": False}],
+              "afterPublish": ["发布后确认"]}
+    intent_file = tmp_path / "intent.json"; intent_file.write_text(json.dumps(intent, ensure_ascii=False))
+    sfa_review.open_publish(work, PRODUCTION, intent_file)
+    store.record_decision(gate_decision(store, sfa_review.PUBLISH_GATE, "publish",
+                                        payload={"intentId": "rel-1", "pageId": "page-x", "environment": "production",
+                                                 "authorizedDeployments": [1], "acknowledgedOtherPageChanges": []}), REVIEWER)
+    result = sfa_review.apply_pending(work, PRODUCTION)
+    assert result[0]["outcome"] == "applied"
+    receipt = json.loads(Path(result[0]["receipt"]).read_text())
+    assert receipt["schemaVersion"] == "sentence-first-publish-authorization-v1" and receipt["authorizedDeployments"] == [1]
+    assert store.gate(PRODUCTION, sfa_review.PUBLISH_GATE)["state"] == "applied"

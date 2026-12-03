@@ -368,6 +368,9 @@ python3 $EXP/assign_speakers.py --run $RUN --segments <segments.json> --mapping 
 ```bash
 python3 tools/ops/sfa_review.py --work-root <checkout> register --production <run 前缀> --run $RUN [--rehearsal]
 python3 tools/ops/sfa_review.py --work-root <checkout> open speakers --production <run 前缀>
+python3 tools/ops/sfa_review.py --work-root <checkout> open english --production <run 前缀>
+python3 tools/ops/sfa_review.py --work-root <checkout> open track --production <run 前缀> --locale zh-Hans
+python3 tools/ops/sfa_review.py --work-root <checkout> open publish --production <run 前缀> --intent <publish-intent.json>
 python3 tools/ops/sfa_review.py --work-root <checkout> apply --production <run 前缀>   # 页面提交后由审核服务自动拉起
 ```
 

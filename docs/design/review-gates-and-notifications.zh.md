@@ -28,6 +28,9 @@
 
 [index.html](../../apps/review-web/index.html) 是总览：本期每一步的状态、生产机当前在做什么、哪几步在等人。
 
+播客路线（`tools/ops/sfa_review.py`）现在能开四个门：讲员确认（`l1.speakers`）、英文表（`l1.english-review`）、每种语言的整轨（`l3.review.<locale>`）和发布授权（`l4.publish.authorization`）。决定由同一个审核服务接收、同一个存储核对；英文表的改字/并句/删句写回句表（并句删句另写 `review/english-rebuild-required.json`，切片和口播稿由代理重建），整轨退回写 `repair-requests/<locale>-<decisionId>.json`，发布授权只写收据，部署仍由代理按授权清单执行。播客页目前不要求同步、对齐、研读手册和海报。
+
+
 原始视频只有一份：两个页面都写 `source/episode.mp4`，解析到本机制作来源目录的 `source/episode.mp4`；云同步按内容哈希只上传一次，两个页面共用同一个对象。约 1 GB 的上传在云端页面出现之前完成，所以页面要么完整可播，要么还没出现在云端。
 
 runbook 的 handoff 表原有五个 stage。`l0.decisions` 和 `l4.device-confirm` 是新增的两个：前者把「开工前向用户问清」的冻结决策表变成一页确认，后者把「请用户在手机上刷新确认」变成一份有记录的设备确认。口播稿的精简不单设一页：精简过的句子在整轨听审页上标出，并同时显示译文和实际口播稿。
