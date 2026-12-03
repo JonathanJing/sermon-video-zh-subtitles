@@ -31,7 +31,9 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
+import wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -50,6 +52,9 @@ import assign_speakers  # noqa: E402  (the same word vote that produced the spea
 SUPPORT = Path.home() / "Library" / "Application Support" / "org.sermonvideo.weekly-auto"
 LOCALE_SUFFIX = {"zh-Hans": "zh", "ko": "ko", "es": "es"}
 SPEAKER_GATE = "l1.speakers"
+ENGLISH_GATE = "l1.english-review"
+TRACK_GATE = "l3.review.{}"
+PUBLISH_GATE = "l4.publish.authorization"
 RECEIPT_SCHEMA = "sentence-first-speaker-mapping-v1"
 LABELS_SCHEMA = "sentence-first-speaker-labels-v1"
 
@@ -402,6 +407,354 @@ def page_url(production: str, gate_id: str) -> str | None:
 
 
 # ---- applying the decision
+def _sha(path: Path) -> str:
+    return sha256_file(path)
+
+
+def _link(source: Path, target: Path) -> None:
+    """A review copy of a run media file: hardlink on the same volume, never a second big file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        return
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+
+
+def _wav_seconds(path: Path) -> float:
+    with wave.open(str(path), "rb") as handle:
+        return handle.getnframes() / float(handle.getframerate())
+
+
+def _probe_seconds(path: Path) -> float:
+    result = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                            capture_output=True, text=True, check=False)
+    return float(result.stdout.strip() or 0.0)
+
+
+def _rows(run: Path) -> list[dict]:
+    return read_jsonl(run / "sentences.jsonl")
+
+
+def _translations(run: Path) -> dict[str, dict]:
+    path = run / "translations.jsonl"
+    rows = read_jsonl(path) if path.is_file() else []
+    return {row["id"]: row for row in rows}
+
+
+def _voice_label(record: dict) -> str:
+    return (record.get("episode") or {}).get("speaker") or "播客讲员"
+
+
+def _run_for(record: dict, locale: str) -> Path:
+    return Path(record["runs"][locale])
+
+
+def open_english(work_root: Path, production: str, *, send_notice: bool = False) -> dict:
+    """Open the English table page for a sentence-first podcast run.
+
+    The rows and slices are the run's own sentence table; approving records the reviewer's edits
+    and writes a receipt. The page is the same one the weekly driver uses."""
+    store = review_gates.Store(work_root)
+    record = store.production(production)
+    locale = record.get("primaryLocale") or "zh-Hans"
+    run = _run_for(record, locale)
+    rows = _rows(run)
+    clip = read_json(run / "clip.json", {}) or {}
+    setup = read_json(run / "setup.json", {}) or {}
+    media = (setup.get("inputs") or {}).get("media")
+    start = float(clip.get("windowStart") or 0.0)
+    end = round(start + max(float(row["end"]) for row in rows), 3) if rows else start
+    summary = {"fileName": Path(media).name if media else record["production"],
+               "durationSeconds": round(end - start, 3),
+               "window": {"start": start, "end": end},
+               "transcription": "OpenAI 两遍转写（whisper-1 词级时间 + gpt-4o-transcribe 文字）；播客双讲员"}
+    data = {"summary": summary, "rows": [
+        {"id": row["id"], "start": round(float(row["start"]), 3), "end": round(float(row["end"]), 3),
+         "seconds": round(float(row["end"]) - float(row["start"]), 3), "english": row["english"],
+         "flags": [], "before": rows[index - 1]["english"] if index else None,
+         "audio": f"slices/{row['id']}.wav"} for index, row in enumerate(rows)],
+        "video": None}
+    media_dir = paths(work_root, production)["folder"] / "media" / "english"
+    for row in rows:
+        source = run / "slices" / f"{row['id']}.wav"
+        if not source.is_file():
+            raise SystemExit(f"{source} is missing; the English page needs every slice")
+        _link(source, media_dir / "slices" / f"{row['id']}.wav")
+    bindings = {"sentencesJsonlSha256": _sha(run / "sentences.jsonl"),
+                "clipJsonSha256": _sha(run / "clip.json") if (run / "clip.json").is_file() else _sha(run / "sentences.jsonl")}
+    gate = store.open_gate(production, gate_id=ENGLISH_GATE, kind="english", title=T("英文表批准", "English transcript approval"),
+                           bindings=bindings, data=data, assets_root=media_dir,
+                           summary=T(f"{len(rows)} 句；播客双讲员", f"{len(rows)} sentences; two speakers"))
+    record.setdefault("stages", {})[ENGLISH_GATE] = {"state": "waiting", "at": review_gates.now_iso()}
+    store.write_production(record)
+    journal(store, production, ENGLISH_GATE, "started")
+    journal(store, production, ENGLISH_GATE, "waiting", waiting_on="English table")
+    record_notice(store, record, "gate.opened", send=send_notice, kind="english", gate_id=ENGLISH_GATE,
+                  revision=gate["revision"], units=len(rows), flagged=0, minutes=max(5, round(len(rows) / 20)),
+                  url=page_url_for(production, ENGLISH_GATE, "english.html"))
+    return {"production": production, "gate": ENGLISH_GATE, "revision": gate["revision"], "state": gate["state"], "rows": len(rows)}
+
+
+def page_url_for(production: str, gate_id: str, page: str) -> str | None:
+    base = review_base()
+    return f"{base}/{page}?production={production}&gate={gate_id}" if base else None
+
+
+def apply_english(work_root: Path, production: str, item: dict, *, dry_run: bool = False, send_notice: bool = False) -> dict:
+    store = review_gates.Store(work_root)
+    record = store.production(production)
+    decision = item["decision"]
+    if decision["gateId"] != ENGLISH_GATE:
+        raise Failed(T("这个审核任务不是英文表", "This gate is not the English table"))
+    primary = _run_for(record, record.get("primaryLocale") or "zh-Hans")
+    current = {"sentencesJsonlSha256": _sha(primary / "sentences.jsonl"),
+               "clipJsonSha256": _sha(primary / "clip.json") if (primary / "clip.json").is_file() else _sha(primary / "sentences.jsonl")}
+    if decision["bindings"] != current:
+        raise Stale(T("英文表在提交后变了", "The English table changed after the decision"))
+    runs = {locale: Path(path) for locale, path in record["runs"].items()}
+    if any(_sha(run / "sentences.jsonl") != current["sentencesJsonlSha256"] for run in runs.values()):
+        raise Failed(T("各语言的句表不一致", "The locale runs no longer share the sentence table"))
+    payload = decision["payload"] or {}
+    edits = payload.get("edits") or {}
+    replace = {str(key): str(value) for key, value in (edits.get("replace") or {}).items()}
+    merges = {str(value) for value in (edits.get("mergeWithPrevious") or [])}
+    drops = {str(value) for value in (edits.get("drop") or [])}
+    source_rows = read_jsonl(primary / "sentences.jsonl")
+    rows, changed = [], 0
+    for row in source_rows:
+        if row["id"] in drops:
+            changed += 1
+            continue
+        row = dict(row)
+        if row["id"] in replace:
+            row["english"] = replace[row["id"]]
+            changed += 1
+        if row["id"] in merges:
+            if not rows:
+                raise Failed(T("第一句不能并入上一句", "The first sentence cannot merge into a previous one"))
+            rows[-1]["english"] = rows[-1]["english"].rstrip() + " " + row["english"].lstrip()
+            rows[-1]["end"] = row["end"]
+            changed += 1
+            continue
+        rows.append(row)
+    for row in rows:
+        row["end"] = float(row["end"])
+        row["start"] = float(row["start"])
+    receipt = {"schemaVersion": "sentence-first-english-review-v1", "production": production, "pageId": record.get("pageId"),
+               "humanApproval": not record.get("rehearsal"), "rehearsal": bool(record.get("rehearsal")),
+               "reviewer": item["reviewer"], "approvedAt": item["receivedAt"], "decisionId": item["decisionId"],
+               "bindings": current, "edits": {"replace": replace, "mergeWithPrevious": sorted(merges), "drop": sorted(drops)},
+               "sentencesBefore": len(source_rows), "sentencesAfter": len(rows), "changedUnits": changed,
+               "approval": payload.get("approval") or {}, "note": decision.get("note") or "",
+               "rebuiltDownstream": False}
+    summary = {"production": production, "decisionId": item["decisionId"], "before": len(source_rows), "after": len(rows),
+               "changed": changed, "dryRun": dry_run}
+    if dry_run:
+        return summary
+    for run in runs.values():
+        write_jsonl(run / "sentences.jsonl", rows)
+        if merges or drops:
+            (run / "review").mkdir(exist_ok=True)
+            review_gates.write_json(run / "review" / "english-rebuild-required.json",
+                                    {"reason": "英文表在审核页上并句/删句，切片与口播稿需要重建", "decisionId": item["decisionId"],
+                                     "mergeWithPrevious": sorted(merges), "drop": sorted(drops)})
+    located = paths(work_root, production)
+    located["receipts"].mkdir(parents=True, exist_ok=True)
+    receipt_path = located["receipts"] / f"{ENGLISH_GATE}-{item['decisionId']}.json"
+    review_gates.write_json(receipt_path, receipt)
+    record.setdefault("stages", {})[ENGLISH_GATE] = {"state": "done", "at": review_gates.now_iso()}
+    store.write_production(record)
+    store.record_outcome(production, decision["gateId"], item["decisionId"], "applied", receipt_sha256=_sha(receipt_path),
+                         next_stage=T("英文表已批准，可以开始翻译", "the English table is approved; translation can start"))
+    journal(store, production, ENGLISH_GATE, "resumed")
+    journal(store, production, ENGLISH_GATE, "finished")
+    summary.update(receipt=str(receipt_path), receiptSha256=_sha(receipt_path))
+    return summary
+
+
+def open_track(work_root: Path, production: str, locale: str, *, send_notice: bool = False) -> dict:
+    """Open the whole-track page for one locale. The track is the run's own review MP3; the
+    rows carry each sentence's translation and source audio, and the page measures listening."""
+    store = review_gates.Store(work_root)
+    record = store.production(production)
+    run = _run_for(record, locale)
+    sentences = {row["id"]: row for row in _rows(run)}
+    translations = _translations(run)
+    review = read_json(run / "review.json", {}) or {}
+    revisions = review.get("revisions") or {}
+    track_wav, review_mp3 = run / "track.wav", run / "review.mp3"
+    if not track_wav.is_file() or not review_mp3.is_file():
+        raise SystemExit(f"{run}: track.wav and review.mp3 are required for the track page")
+    seconds = round(_wav_seconds(track_wav), 3)
+    preview = run / "dub-preview-640.mp4"
+    rows = []
+    tts = run / "tts"
+    for identifier, sentence in sentences.items():
+        translation = translations.get(identifier, {})
+        revision = revisions.get(identifier) or {}
+        dub = tts / f"{identifier}.wav"
+        if not dub.is_file():
+            raise SystemExit(f"{dub} is missing; the track page needs each sentence's dub audio")
+        rows.append({"id": identifier, "start": round(float(sentence["start"]), 3),
+                     "dur": round(float(sentence["end"]) - float(sentence["start"]), 3),
+                     "target": revision.get("target") or translation.get("target") or "",
+                     "english": sentence["english"], "spoken": revision.get("target") or None,
+                     "speaker": sentence.get("speakerId"),
+                     "flags": ["revised"] if revision else [],
+                     "source": f"slices/{identifier}.wav", "dub": f"dub/{identifier}.wav"})
+    track = {"seconds": seconds, "audio": "review.mp3", "voice": _voice_label(record),
+             "trackWavSha256": _sha(track_wav)}
+    if preview.is_file():
+        track["video"] = "dub-preview-640.mp4"
+    data = {"locale": locale, "track": track, "sync": {"mode": "independent"}, "previous": None, "rows": rows}
+    media_dir = paths(work_root, production)["folder"] / "media" / f"track-{locale}"
+    _link(review_mp3, media_dir / "review.mp3")
+    if preview.is_file():
+        _link(preview, media_dir / "dub-preview-640.mp4")
+    for identifier in sentences:
+        source = run / "slices" / f"{identifier}.wav"
+        if source.is_file():
+            _link(source, media_dir / "slices" / f"{identifier}.wav")
+        _link(run / "tts" / f"{identifier}.wav", media_dir / "dub" / f"{identifier}.wav")
+    bindings = {"trackWavSha256": _sha(track_wav), "reviewMp3Sha256": _sha(review_mp3),
+                "translationsJsonlSha256": _sha(run / "translations.jsonl") if (run / "translations.jsonl").is_file() else _sha(track_wav),
+                "sentencesJsonlSha256": _sha(run / "sentences.jsonl")}
+    gate_id = TRACK_GATE.format(locale)
+    gate = store.open_gate(production, gate_id=gate_id, kind="track", locale=locale, title=T("整轨听审", "Audio track review"),
+                           bindings=bindings, data=data, assets_root=media_dir,
+                           summary=T(f"{seconds / 60:.1f} 分钟，{len(rows)} 句", f"{seconds / 60:.1f} minutes, {len(rows)} sentences"))
+    record.setdefault("stages", {})[gate_id] = {"state": "waiting", "at": review_gates.now_iso()}
+    store.write_production(record)
+    journal(store, production, gate_id, "started")
+    journal(store, production, gate_id, "waiting", waiting_on="whole-track review")
+    record_notice(store, record, "gate.opened", send=send_notice, kind="track", gate_id=gate_id, locale=locale,
+                  revision=gate["revision"], trackMinutes=round(seconds / 60), flagged=sum(1 for row in rows if row["flags"]),
+                  maxLag=0, url=page_url_for(production, gate_id, "track.html"))
+    return {"production": production, "gate": gate_id, "revision": gate["revision"], "state": gate["state"],
+            "seconds": seconds, "rows": len(rows)}
+
+
+def apply_track(work_root: Path, production: str, item: dict, *, dry_run: bool = False, send_notice: bool = False) -> dict:
+    store = review_gates.Store(work_root)
+    record = store.production(production)
+    decision = item["decision"]
+    locale = decision.get("locale") or (decision["gateId"].split("l3.review.", 1)[-1])
+    run = _run_for(record, locale)
+    gate = store.gate(production, decision["gateId"])
+    current = {"trackWavSha256": _sha(run / "track.wav"), "reviewMp3Sha256": _sha(run / "review.mp3"),
+               "translationsJsonlSha256": _sha(run / "translations.jsonl") if (run / "translations.jsonl").is_file() else _sha(run / "track.wav"),
+               "sentencesJsonlSha256": _sha(run / "sentences.jsonl")}
+    if decision["bindings"] != current or gate["bindings"] != current:
+        raise Stale(T("音轨、译文或句表在提交后变了", "The track, translation or sentence table changed after the decision"))
+    payload = decision["payload"] or {}
+    located = paths(work_root, production)
+    if decision["verdict"] == "changes_requested":
+        located["folder"].joinpath("repair-requests").mkdir(parents=True, exist_ok=True)
+        request_path = located["folder"] / "repair-requests" / f"{locale}-{item['decisionId']}.json"
+        review_gates.write_json(request_path, {"schemaVersion": "sentence-first-repair-request-v1", "production": production,
+                                               "locale": locale, "decisionId": item["decisionId"], "reviewer": item["reviewer"],
+                                               "issueIds": payload.get("issueIds") or [], "rows": payload.get("rows") or {},
+                                               "listening": payload.get("listening") or {}, "note": decision.get("note") or "",
+                                               "trackWavSha256": current["trackWavSha256"]})
+        record.setdefault("stages", {})[decision["gateId"]] = {"state": "changes_requested", "at": review_gates.now_iso()}
+        store.write_production(record)
+        store.record_outcome(production, decision["gateId"], item["decisionId"], "applied",
+                             next_stage=T("按退回意见改句并重配这些句，然后重开本节", "fix the sentences and re-render, then reopen this step"))
+        return {"production": production, "decisionId": item["decisionId"], "outcome": "changes_requested", "request": str(request_path)}
+    receipt = {"schemaVersion": "sentence-first-track-review-v1", "production": production, "pageId": record.get("pageId"),
+               "locale": locale, "humanApproval": not record.get("rehearsal"), "rehearsal": bool(record.get("rehearsal")),
+               "reviewer": item["reviewer"], "approvedAt": item["receivedAt"], "decisionId": item["decisionId"],
+               "bindings": current, "reviewMode": (payload.get("listening") or {}).get("mode"),
+               "listening": payload.get("listening") or {}, "approval": payload.get("approval") or {},
+               "issueIds": payload.get("issueIds") or [], "issueRows": payload.get("rows") or {},
+               "note": decision.get("note") or ""}
+    if dry_run:
+        return {"production": production, "decisionId": item["decisionId"], "dryRun": True}
+    located["receipts"].mkdir(parents=True, exist_ok=True)
+    receipt_path = located["receipts"] / f"{decision['gateId']}-{item['decisionId']}.json"
+    review_gates.write_json(receipt_path, receipt)
+    record.setdefault("stages", {})[decision["gateId"]] = {"state": "done", "at": review_gates.now_iso()}
+    store.write_production(record)
+    store.record_outcome(production, decision["gateId"], item["decisionId"], "applied", receipt_sha256=_sha(receipt_path),
+                         next_stage=T("这条音轨已通过", "this track is approved"))
+    journal(store, production, decision["gateId"], "resumed")
+    journal(store, production, decision["gateId"], "finished")
+    return {"production": production, "decisionId": item["decisionId"], "receipt": str(receipt_path)}
+
+
+def open_publish(work_root: Path, production: str, intent_file: Path, *, send_notice: bool = False) -> dict:
+    """Open the publish authorization page from a prepared intent JSON. The page shows the
+    intent, the seven deliverables and the deployments; authorization is recorded, never run
+    from here (the agent runs sfa_publish afterwards)."""
+    store = review_gates.Store(work_root)
+    record = store.production(production)
+    intent_path = Path(intent_file).resolve()
+    intent = read_json(intent_path) or {}
+    for key in ("intent", "page", "preconditions", "deliverables", "deployments", "afterPublish"):
+        if key not in intent:
+            raise SystemExit(f"{intent_path}: missing {key!r}")
+    data = {key: intent[key] for key in ("intent", "page", "preconditions", "deliverables", "deployments", "afterPublish")}
+    located = paths(work_root, production)
+    located["folder"].mkdir(parents=True, exist_ok=True)
+    stored_intent = located["folder"] / "publish-intent.json"
+    shutil.copyfile(intent_path, stored_intent)
+    bindings = {"intentJsonSha256": _sha(stored_intent)}
+    gate = store.open_gate(production, gate_id=PUBLISH_GATE, kind="publish", title=T("发布授权", "Publish authorization"),
+                           bindings=bindings, data=data,
+                           summary=T(f"{data['intent'].get('pageId')} · {len(data['deployments'])} 次部署",
+                                     f"{data['intent'].get('pageId')} · {len(data['deployments'])} deployments"))
+    record.setdefault("stages", {})[PUBLISH_GATE] = {"state": "waiting", "at": review_gates.now_iso()}
+    store.write_production(record)
+    journal(store, production, PUBLISH_GATE, "started")
+    journal(store, production, PUBLISH_GATE, "waiting", waiting_on="publish authorization")
+    record_notice(store, record, "gate.opened", send=send_notice, kind="publish", gate_id=PUBLISH_GATE,
+                  revision=gate["revision"], pageId=data["intent"].get("pageId"), deployments=len(data["deployments"]),
+                  url=page_url_for(production, PUBLISH_GATE, "publish.html"))
+    return {"production": production, "gate": PUBLISH_GATE, "revision": gate["revision"], "state": gate["state"]}
+
+
+def apply_publish(work_root: Path, production: str, item: dict, *, dry_run: bool = False, send_notice: bool = False) -> dict:
+    store = review_gates.Store(work_root)
+    record = store.production(production)
+    decision = item["decision"]
+    located = paths(work_root, production)
+    intent_file = located["folder"] / "publish-intent.json"
+    if not intent_file.is_file():
+        raise Failed(T("找不到发布意图文件", "the publish intent file is missing"))
+    current = {"intentJsonSha256": _sha(intent_file)}
+    gate = store.gate(production, PUBLISH_GATE)
+    if decision["bindings"] != current or gate["bindings"] != current:
+        raise Stale(T("发布意图在提交后变了", "The publish intent changed after the decision"))
+    payload = decision["payload"] or {}
+    if decision["verdict"] == "changes_requested":
+        store.record_outcome(production, PUBLISH_GATE, item["decisionId"], "applied",
+                             next_stage=T("暂不发布；准备好的文件保留", "hold the publish; prepared files are kept"))
+        record.setdefault("stages", {})[PUBLISH_GATE] = {"state": "changes_requested", "at": review_gates.now_iso()}
+        store.write_production(record)
+        return {"production": production, "decisionId": item["decisionId"], "outcome": "changes_requested"}
+    receipt = {"schemaVersion": "sentence-first-publish-authorization-v1", "production": production,
+               "humanApproval": not record.get("rehearsal"), "rehearsal": bool(record.get("rehearsal")),
+               "reviewer": item["reviewer"], "authorizedAt": item["receivedAt"], "decisionId": item["decisionId"],
+               "bindings": current, "intentId": payload.get("intentId"), "pageId": payload.get("pageId"),
+               "environment": payload.get("environment"), "authorizedDeployments": payload.get("authorizedDeployments") or [],
+               "acknowledgedOtherPageChanges": payload.get("acknowledgedOtherPageChanges") or [],
+               "note": decision.get("note") or ""}
+    if dry_run:
+        return {"production": production, "decisionId": item["decisionId"], "dryRun": True}
+    located["receipts"].mkdir(parents=True, exist_ok=True)
+    receipt_path = located["receipts"] / f"{PUBLISH_GATE}-{item['decisionId']}.json"
+    review_gates.write_json(receipt_path, receipt)
+    record.setdefault("stages", {})[PUBLISH_GATE] = {"state": "done", "at": review_gates.now_iso()}
+    store.write_production(record)
+    store.record_outcome(production, PUBLISH_GATE, item["decisionId"], "applied", receipt_sha256=_sha(receipt_path),
+                         next_stage=T("按授权的部署清单发布", "publish the authorized deployments"))
+    journal(store, production, PUBLISH_GATE, "resumed")
+    journal(store, production, PUBLISH_GATE, "finished")
+    return {"production": production, "decisionId": item["decisionId"], "receipt": str(receipt_path)}
+
+
 def apply_speakers(work_root: Path, production: str, item: dict, *, dry_run: bool = False, send_notice: bool = False) -> dict:
     store = review_gates.Store(work_root)
     record = store.production(production)
@@ -516,13 +869,22 @@ def apply_pending(work_root: Path, production: str, *, dry_run: bool = False, se
     for item in store.pending(production):
         decision = item["decision"]
         gate_id = decision["gateId"]
-        if decision["kind"] != "speakers":
+        handlers = {"speakers": apply_speakers, "english": apply_english, "track": apply_track, "publish": apply_publish}
+        if decision["kind"] not in handlers:
             store.record_outcome(production, gate_id, item["decisionId"], "failed",
                                  message=T("这一步还没有接到播客审核流程", "This step is not connected to the podcast review flow yet"))
             results.append({"decisionId": item["decisionId"], "outcome": "failed", "reason": "unsupported kind"})
             continue
+        if decision["kind"] == "english" and decision["verdict"] == "changes_requested":
+            store.record_outcome(production, gate_id, item["decisionId"], "applied",
+                                 next_stage=T("按退回意见修改英文表后重开这一节", "revise the English table and reopen this step"))
+            record = store.production(production)
+            record.setdefault("stages", {})[gate_id] = {"state": "changes_requested", "at": review_gates.now_iso()}
+            store.write_production(record)
+            results.append({"decisionId": item["decisionId"], "outcome": "changes_requested"})
+            continue
         try:
-            if decision["verdict"] == "changes_requested":
+            if decision["kind"] == "speakers" and decision["verdict"] == "changes_requested":
                 store.record_outcome(production, gate_id, item["decisionId"], "applied",
                                      next_stage=T("按退回意见修改映射后重新打开这一页", "the mapping is revised and the page reopens"))
                 record = store.production(production)
@@ -532,7 +894,7 @@ def apply_pending(work_root: Path, production: str, *, dry_run: bool = False, se
                               gate_id=gate_id, locale=None, once=f"changes:{item['decisionId']}", count=1)
                 results.append({"decisionId": item["decisionId"], "outcome": "changes_requested"})
                 continue
-            result = apply_speakers(work_root, production, item, dry_run=dry_run, send_notice=send_notice)
+            result = handlers[decision["kind"]](work_root, production, item, dry_run=dry_run, send_notice=send_notice)
             results.append({"decisionId": item["decisionId"], "outcome": "applied", **result})
         except Stale as exc:
             store.record_outcome(production, gate_id, item["decisionId"], "rejected_stale", message=str(exc))
@@ -565,10 +927,20 @@ def cmd_register(args) -> int:
 
 
 def cmd_open(args) -> int:
-    if args.gate != "speakers":
-        raise SystemExit(f"unsupported gate {args.gate!r} (this driver connects l1.speakers)")
-    print(json.dumps(open_speakers(args.work_root.resolve(), args.production, min_share=args.min_share,
-                                   send_notice=args.notify), ensure_ascii=False, default=str))
+    work = args.work_root.resolve()
+    if args.gate == "speakers":
+        result = open_speakers(work, args.production, min_share=args.min_share, send_notice=args.notify)
+    elif args.gate == "english":
+        result = open_english(work, args.production, send_notice=args.notify)
+    elif args.gate == "track":
+        if not args.locale:
+            raise SystemExit("open track needs --locale")
+        result = open_track(work, args.production, args.locale, send_notice=args.notify)
+    else:
+        if not args.intent:
+            raise SystemExit("open publish needs --intent <publish-intent.json>")
+        result = open_publish(work, args.production, args.intent, send_notice=args.notify)
+    print(json.dumps(result, ensure_ascii=False, default=str))
     return 0
 
 
@@ -609,9 +981,11 @@ def build_parser() -> argparse.ArgumentParser:
     register_cmd.add_argument("--rehearsal", action="store_true")
     register_cmd.set_defaults(func=cmd_register)
     open_cmd = commands.add_parser("open", help="open one review step")
-    open_cmd.add_argument("gate", choices=("speakers",))
+    open_cmd.add_argument("gate", choices=("speakers", "english", "track", "publish"))
     open_cmd.add_argument("--production", required=True)
     open_cmd.add_argument("--min-share", type=float)
+    open_cmd.add_argument("--locale")
+    open_cmd.add_argument("--intent", type=Path, help="prepared publish intent JSON (publish gate)")
     open_cmd.add_argument("--notify", action="store_true", help="also send the gate.opened notice")
     open_cmd.set_defaults(func=cmd_open)
     apply_cmd = commands.add_parser("apply", help="apply stored decisions (what the review service calls)")
