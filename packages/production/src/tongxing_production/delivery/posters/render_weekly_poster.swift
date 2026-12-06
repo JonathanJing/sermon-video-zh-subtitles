@@ -60,6 +60,44 @@ func oneLineHeadline(_ value: String, _ rect: NSRect, maxSize: CGFloat, minSize:
     }
     throw Failure(description: "Title cannot fit on one line without clipping: \(line.prefix(60))")
 }
+func balancedTwoLineTitle(_ value: String, _ rect: NSRect, maxSize: CGFloat, minSize: CGFloat) throws {
+    let words = value.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+    try need(words.count > 1, "a two-line title needs more than one word")
+    var best: (CGFloat, String, String)? = nil
+    var bestTopic: (CGFloat, String, String)? = nil
+    for cut in 1..<words.count {
+        let first = words[0..<cut].joined(separator: " ")
+        let second = words[cut...].joined(separator: " ")
+        var size = maxSize
+        while size >= minSize {
+            let face = try font(size, headline: true)
+            let attributes: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink]
+            let a = (first as NSString).size(withAttributes: attributes)
+            let b = (second as NSString).size(withAttributes: attributes)
+            if ceil(a.width) <= rect.width && ceil(b.width) <= rect.width && ceil(a.height + b.height) <= rect.height {
+                if best == nil || size > best!.0 { best = (size, first, second) }
+                let tail = words[cut - 1]
+                if posterLocale == "ko" && (tail.hasSuffix("은") || tail.hasSuffix("는")) {
+                    if bestTopic == nil || size > bestTopic!.0 { bestTopic = (size, first, second) }
+                }
+                break
+            }
+            size -= 1
+        }
+    }
+    let pick = (posterLocale == "ko" ? (bestTopic ?? best) : best)
+    guard let (size, first, second) = pick else {
+        throw Failure(description: "Title cannot fit on two lines without clipping: \(value.prefix(60))")
+    }
+    let face = try font(size, headline: true)
+    let attributes: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink]
+    let a = (first as NSString).size(withAttributes: attributes)
+    let b = (second as NSString).size(withAttributes: attributes)
+    let total = a.height + b.height
+    let yTop = rect.midY - total / 2
+    (first as NSString).draw(at: NSPoint(x: rect.midX - a.width / 2, y: yTop), withAttributes: attributes)
+    (second as NSString).draw(at: NSPoint(x: rect.midX - b.width / 2, y: yTop + a.height), withAttributes: attributes)
+}
 func bitmap(_ width: Int, _ height: Int) throws -> NSBitmapImageRep {
     guard let rep = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:width,pixelsHigh:height,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:width*4,bitsPerPixel:32) else { throw Failure(description:"Cannot allocate canvas") }; return rep
 }
@@ -124,7 +162,16 @@ do {
  art.draw(in:area,from:.zero,operation:.copy,fraction:1,respectFlipped:true,hints:[.interpolation:NSImageInterpolation.high])
  softenHeadlineBackground()
  try text(brief.labels["header"] ?? "",NSRect(x:120,y:75,width:960,height:68),maxSize:33,alignment:.center)
- try oneLineHeadline(brief.displayTitle ?? brief.title,NSRect(x:80,y:225,width:1040,height:210),maxSize:brief.locale == "zh-Hans" ? 138 : 100,minSize:46)
+ let headlineRect = NSRect(x:80,y:225,width:1040,height:210)
+ let headlineText = brief.displayTitle ?? brief.title
+ let headlineMax: CGFloat = brief.locale == "zh-Hans" ? 138 : 100
+ do {
+     try oneLineHeadline(headlineText,headlineRect,maxSize:headlineMax,minSize:46)
+ } catch is Failure {
+     // 用户 2026-12-05 决定：韩语标题一行放不下时允许两行；西语同理，中文仍保持单行（只是把标题原样缩放的适用范围扩到非中文）。
+     if brief.locale != "zh-Hans" { try balancedTwoLineTitle(headlineText,headlineRect,maxSize:headlineMax,minSize:46) }
+     else { throw Failure(description: "Title cannot fit on one line without clipping: \(headlineText.prefix(60))") }
+ }
  // Group source metadata over a stable light surface across weekly artwork.
  try need(["true", "false"].contains(brief.labels["showReview"] ?? ""),"Missing review visibility identity")
  let showReview = brief.labels["showReview"] == "true"
