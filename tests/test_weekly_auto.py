@@ -549,6 +549,23 @@ def test_pending_starts_each_trigger_once(driver, tmp_path, capsys):
     assert driver.run_command.calls.count("transcribe") == 1
 
 
+def test_pending_leaves_a_podcast_record_alone(driver, tmp_path, capsys):
+    """A podcast production shares the store but has no Drive trigger: pending neither keys it nor advances it."""
+    folder = tmp_path / "triggers"
+    folder.mkdir()
+    (folder / "1cXDkbTESTfileid0000000000000000a.json").write_text(json.dumps(trigger()))
+    podcast = driver.store.root / "20261203-a-podcast"
+    podcast.mkdir(parents=True)
+    record = {"production": "20261203-a-podcast", "kind": "podcast", "schemaVersion": "sentence-first-review-production-v1",
+              "state": "running", "stages": {"l1.speakers": {"state": "waiting"}}}
+    (podcast / "production.json").write_text(json.dumps(record))
+    args = weekly_auto.build_parser().parse_args(["pending", "--triggers", str(folder)])
+    assert weekly_auto.cmd_pending(driver, args) == 0
+    assert set(driver.store.productions()) == {"20261121-sermon", "20261203-a-podcast"}
+    assert json.loads((podcast / "production.json").read_text()) == record
+    assert driver.run_command.calls.count("transcribe") == 1
+
+
 def test_launch_agents_run_the_service_and_the_driver_from_this_checkout(driver, tmp_path):
     plists = weekly_auto.agent_plists(tmp_path, 8444, "/venv/bin/python", "mac.tailnet-name.ts.net")
     review, drive = plists[weekly_auto.LABEL_REVIEW], plists[weekly_auto.LABEL_DRIVER]
