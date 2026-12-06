@@ -1653,8 +1653,23 @@ def status_of(record: dict) -> dict:
             "failed": {name: state.get("message") for name, state in record.get("stages", {}).items() if state.get("state") == "failed"}}
 
 
+def drive_trigger_file_id(record: dict) -> str | None:
+    """The Drive file a weekly production was started from, or None for a record this driver did not make.
+
+    The store is shared with the podcast flow, whose production records carry no `trigger`. `pending` has
+    to leave those alone: keying every record by its trigger stopped the timer for three days once a
+    podcast record appeared in the same folder."""
+    trigger = record.get("trigger")
+    file = trigger.get("file") if isinstance(trigger, dict) else None
+    return file.get("id") if isinstance(file, dict) else None
+
+
 def cmd_pending(driver: Driver, args) -> int:
-    known = {driver.store.production(name)["trigger"]["file"]["id"]: name for name in driver.store.productions()}
+    known = {}
+    for name in driver.store.productions():
+        file_id = drive_trigger_file_id(driver.store.production(name))
+        if file_id:
+            known[file_id] = name
     triggers = sorted(Path(args.triggers).glob("*.json")) if Path(args.triggers).is_dir() else []
     for path in triggers:
         trigger = json.loads(path.read_text(encoding="utf-8"))
@@ -1663,6 +1678,8 @@ def cmd_pending(driver: Driver, args) -> int:
             known[trigger["file"]["id"]] = record["production"]
     for name in driver.store.productions():
         record = driver.store.production(name)
+        if not drive_trigger_file_id(record):
+            continue                                      # a podcast production: the podcast flow moves it on
         if record.get("state") in ("running", "blocked"):
             print(json.dumps(status_of(driver.advance(name)), ensure_ascii=False))
     return 0
