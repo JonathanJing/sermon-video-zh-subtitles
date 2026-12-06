@@ -612,8 +612,11 @@ final class ListeningFlowUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["published-page-title"].label, "测试完整视频证道")
         XCTAssertEqual(series.label, "启示录：耶稣带来的安慰与盼望")
         XCTAssertEqual(app.staticTexts["published-page-details"].label, "2026-09-27 · Eric Geiger")
-        XCTAssertLessThan(app.staticTexts["published-page-title"].frame.minY, series.frame.minY)
-        XCTAssertLessThan(series.frame.minY, app.staticTexts["published-page-details"].frame.minY)
+        // Series, title, details: the order listening-web and the static page
+        // share since the header lines were aligned across the three surfaces.
+        XCTAssertLessThan(series.frame.minY, app.staticTexts["published-page-title"].frame.minY)
+        XCTAssertLessThan(app.staticTexts["published-page-title"].frame.minY,
+                          app.staticTexts["published-page-details"].frame.minY)
         screenshot(largeText ? "sermon-heading-large" : "sermon-heading", app: app)
         let play = app.buttons["playback-toggle"]
         try waitFor(play, "exists == true AND enabled == true AND hittable == true")
