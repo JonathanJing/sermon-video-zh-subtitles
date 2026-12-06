@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "review-decision-receipt-v1",
+  "intentId": "01JQ8Z6K4S8Y2W3V5X7Z9A1B2C",
+  "production": "20261128-sermon",
+  "gateId": "l1.english-review",
+  "gateRevision": 1,
+  "kind": "applied",
+  "reason": null,
+  "receiptSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "appliedAt": "2026-11-29T04:02:03+00:00",
+  "identity": { "uid": "uid-reviewer-01", "display": "Jonathan", "source": "firebase-uid" }
+}

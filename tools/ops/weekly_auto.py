@@ -1,0 +1,1851 @@
+#!/usr/bin/env python3
+"""Drive the weekly sermon from a new Drive file to an approved English table (Layer 1).
+
+    weekly_auto.py pending                         what launchd runs: start new triggers, move productions on
+    weekly_auto.py start --trigger FILE [--rehearsal]
+    weekly_auto.py run --production NAME [--retry] move one production on (apply decisions first)
+    weekly_auto.py status [--production NAME]
+    weekly_auto.py reconcile --production NAME --outcome charged|not_charged
+    weekly_auto.py rebuild-english --production NAME [--fixes FILE]
+    weekly_auto.py agents print|install|uninstall|status
+    weekly_auto.py url
+
+What runs by itself, from the trigger the Drive watcher writes (tools/ops/drive_upload_watch.py):
+download and hash the file, cut the audio, transcribe (paid, inside the weekly cap), align the
+timing-pass segments with WhisperX, build the sentence table, and open two review steps: the
+kickoff decisions and the English table. Then it
+waits. A decision from the review page (tools/ops/review_gate_server.py) is checked against the
+files once more; only then are the kickoff record, the revised sentence table, the English
+source package and its receipt written. Translation, dubbing and publishing are not driven
+from here yet: after the English table the run continues by the runbook
+(experiments/sentence-first-agent/AGENTS.md).
+
+Rules it keeps:
+  - Every step is skipped when its output is already there; a stopped run resumes.
+  - A failed step is not retried by the timer. `run --retry` retries it once, by a person.
+  - Before a paid request the weekly ledger reserves its cost; over the cap nothing is sent.
+    A paid step that ends without a clear result stops all paid work until `reconcile`.
+  - A rehearsal writes the same files but approves nothing (humanApproval false, not eligible
+    for translation) and says "演练" in every notice.
+
+The standing authorizations (source folder, weekly cap, page decisions) are in
+config/weekly-sermon-auto.json. This Mac's own settings (where the artifacts live, the review
+port and address) are in ~/Library/Application Support/org.sermonvideo.weekly-auto/local.json.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+from dataclasses import replace
+import fcntl
+import hashlib
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "development"))
+import notify  # noqa: E402
+import run_journal  # noqa: E402
+import production_notices as notices  # noqa: E402
+import review_gates  # noqa: E402
+from review_gates import T  # noqa: E402  (text a reviewer reads: Chinese that carries its English)
+from review_gate_server import tailnet_name  # noqa: E402
+import weekly_auto_publish  # noqa: E402
+sys.path.append(str(Path(__file__).resolve().parents[2] / "experiments" / "sentence-first-agent"))
+import l1_scripture  # noqa: E402
+import l2_scripture  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+EXP = ROOT / "experiments" / "sentence-first-agent"
+CONFIG = ROOT / "config" / "weekly-sermon-auto.json"
+SUPPORT = Path.home() / "Library" / "Application Support" / "org.sermonvideo.weekly-auto"
+TRIGGERS = Path.home() / "Library" / "Application Support" / "org.sermonvideo.drive-upload-watch" / "triggers"
+LABEL_REVIEW = "org.sermonvideo.weekly-auto.review"
+LABEL_DRIVER = "org.sermonvideo.weekly-auto.driver"
+AGENT_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+TZ = notices.TZ
+STAGES = ("source.accept", "source.download", "source.derive", "gate.decisions", "l1.prompt", "l1.transcribe",
+          "l1.whisperx", "l1.anchor", "l1.scripture", "l1.rows", "gate.english", "wait.review", "handoff")
+DELIVERABLES = (T("页面 + 三语 assets（page/content/audio/captions）", "Page + assets in three languages (page/content/audio/captions)"),
+                T("release 包", "Release package"), T("目录（multilingual-v5/v4/v3）", "Catalog (multilingual-v5/v4/v3)"),
+                T("英文对照 /english-reference/<pageId>.json", "English reference /english-reference/<pageId>.json"),
+                T("现场对齐（sidecar + 每语指纹索引）", "Live alignment (sidecar + per-language fingerprint index)"),
+                T("研读手册条目", "Study guide entry"), T("统计目录", "Statistics catalog"))
+MAX_NOTICE_ATTEMPTS = 6
+NEXT_AFTER_ENGLISH = T("翻译和配音（还没有自动化，按 runbook 从 sfa.py start 继续）", "translation and dubbing (not automated yet; continued by hand from sfa.py start in the runbook)")
+NEXT_AFTER_TRACKS = T("发布授权（还没有自动化，按 runbook 第 10 步继续）", "publish authorization (not automated yet; continued by hand from step 10 of the runbook)")
+
+
+def locale_name(locale: str) -> T:
+    return T(notices.LOCALE_NAMES.get(locale, locale), review_gates.LOCALE_NAMES_EN.get(locale, locale))
+SUFFIX = {"zh-Hans": "zh", "ko": "ko", "es": "es"}
+LOCALE_STAGES = ("l3.tts.", "l3.repair.", "l3.finish.", "l3.sync.", "gate.track.")   # one of each per language, in kickoff order
+LAG_THRESHOLD = 8.0
+
+
+class StageError(Exception):
+    """A stage stopped. `message` is what the person reads; `fields` fill the notice for `event`."""
+
+    def __init__(self, error_class: str, message: str, *, event: str = "stage.failed", **fields):
+        super().__init__(message)
+        self.error_class, self.message, self.event, self.fields = error_class, message, event, fields
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def json_sha(value) -> str:
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def read_json(path: Path, default=None):
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
+
+
+def clock_text(seconds: float) -> str:
+    return T(f"{int(seconds // 60)} 分 {int(seconds % 60)} 秒", f"{int(seconds // 60)} min {int(seconds % 60)} s")
+
+
+# ---------------------------------------------------------------- weekly budget ledger
+
+class Budget:
+    """One file per ISO week: what paid work was reserved, what it cost, what is still unknown.
+
+    The week is the week the money is spent in (Pacific time), not the week the sermon belongs to:
+    a rehearsal or a late rerun of an older file counts against this week's cap."""
+
+    def __init__(self, work_root: Path, cap_usd: float, when: dt.date):
+        year, week, _ = when.isocalendar()
+        self.path = work_root / review_gates.ROOT_NAME / "budget" / f"openai-{year}-W{week:02d}.json"
+        self.cap = float(cap_usd)
+
+    def _load(self) -> dict:
+        return read_json(self.path, {"schemaVersion": "weekly-auto-budget-v1", "capUsd": self.cap, "entries": []})
+
+    def committed(self, ledger: dict | None = None) -> float:
+        entries = (ledger or self._load())["entries"]
+        return round(sum(e["actualUsd"] if e["state"] == "settled" else e["reservedUsd"] for e in entries
+                         if e["state"] in ("settled", "reserved", "unknown")), 4)
+
+    def unknown(self) -> list[dict]:
+        return [e for e in self._load()["entries"] if e["state"] in ("reserved", "unknown")]
+
+    def reserve(self, production: str, stage: str, usd: float) -> str:
+        ledger = self._load()
+        spent = self.committed(ledger)
+        if spent + usd > self.cap + 1e-9:
+            raise StageError("budget", "超过每周预算上限", event="budget.blocked",
+                             spent=f"{spent:.2f}", reserve=f"{usd:.2f}", cap=f"{self.cap:g}")
+        entry_id = f"{production}:{stage}:{len(ledger['entries']) + 1}"
+        ledger["entries"].append({"id": entry_id, "production": production, "stage": stage, "state": "reserved",
+                                  "reservedUsd": round(usd, 4), "actualUsd": None, "at": review_gates.now_iso()})
+        review_gates.write_json(self.path, ledger)
+        return entry_id
+
+    def close(self, entry_id: str, state: str, actual_usd: float | None = None) -> None:
+        ledger = self._load()
+        for entry in ledger["entries"]:
+            if entry["id"] == entry_id:
+                entry.update(state=state, actualUsd=None if actual_usd is None else round(actual_usd, 4), closedAt=review_gates.now_iso())
+        review_gates.write_json(self.path, ledger)
+
+
+# ---------------------------------------------------------------- the driver
+
+class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages):
+    Error = StageError                                      # what the publish stages raise
+    DELIVERABLE_LABELS = DELIVERABLES
+    LOCALE_NAMES = notices.LOCALE_NAMES
+    now = staticmethod(review_gates.now_iso)
+
+    def __init__(self, work_root: Path, *, config_path: Path = CONFIG, push: bool = True, local: dict | None = None,
+                 run=subprocess.run, opener=urllib.request.urlopen, notifier=None, python: str | None = None,
+                 sleep=time.sleep, today=lambda: dt.datetime.now(TZ).date()):
+        self.work_root = Path(work_root).resolve()
+        self.config_path = Path(config_path)
+        self.config = json.loads(self.config_path.read_text(encoding="utf-8"))
+        self.local = local if local is not None else read_json(SUPPORT / "local.json", {})
+        self.store = review_gates.Store(self.work_root)
+        self.run_command, self.opener, self.push, self.sleep, self.today = run, opener, push, sleep, today
+        self.python = python or self.local.get("python") or sys.executable
+        self.code_root = ROOT
+        self._notifier = notifier
+
+    # ---- small helpers
+    def log(self, production: str, event: str, **fields) -> None:
+        path = self.store.production_dir(production) / "events.ndjson"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"at": review_gates.now_iso(), "event": event, **fields}, ensure_ascii=False) + "\n")
+
+    def save(self, record: dict) -> None:
+        self.store.write_production(record)
+
+    def journal(self, production: str, stage: str, event: str, waiting_on: str | None = None) -> None:
+        """Stage transitions for the run report (compute, waiting, rework). Never fails the production."""
+        try:
+            run_journal.append(self.store.production_dir(production), stage, event, waiting_on=waiting_on)
+        except Exception as exc:  # noqa: BLE001
+            self.log(production, "journal.failed", stage=stage, error=type(exc).__name__)
+
+    def write_outcome(self, record: dict) -> None:
+        failed = {name: state.get("errorClass") for name, state in record["stages"].items() if state.get("state") == "failed"}
+        review_gates.write_json(self.store.production_dir(record["production"]) / "outcome.json", {
+            "schemaVersion": "weekly-auto-outcome-v1", "production": record["production"], "status": record.get("state"),
+            "exitCode": 1 if failed else 0, "rehearsal": bool(record.get("rehearsal")),
+            "deliveryType": "test (rehearsal)" if record.get("rehearsal") else "four_layer_release, " + {
+                "layer1": "Layer 1 only", "tracks": "Layers 1 to 3 (to the track reviews)", "publish": "Layers 1 to 4 (to the published page)"}[self.through(record)],
+            # true only once every review this production asked for has an applied human decision
+            "humanApproval": record.get("state") in ("layer1_ready", "tracks_ready", "published"),
+            "page": record.get("page"),
+            "stages": {name: state.get("state") for name, state in record["stages"].items()}, "failedStages": failed,
+            "notices": {"sent": len(record.get("notices", {})), "undelivered": len(record.get("outbox", {}))},
+            "at": review_gates.now_iso()})
+
+    def worker(self, record: dict, stage: str, detail: str, state: str = T("在线", "Online")) -> None:
+        """What the overview shows under "production progress". Every reviewer reads it, so stage, detail and
+        state are T pairs wherever the driver wrote the words; a file name or a child's error stays as it is."""
+        record["worker"] = review_gates.with_english({"lastSeenAt": review_gates.now_iso(), "state": state, "stage": stage, "detail": detail})
+        self.save(record)
+
+    def source_run(self, record: dict) -> Path:
+        return self.work_root / record["sourceRun"]
+
+    def step(self, record: dict, name: str, command: list[str], *, cwd: Path | None = None, env: dict | None = None) -> str:
+        """Run one child step from the code checkout; a non-zero exit is a failed stage."""
+        self.log(record["production"], "step.started", step=name)
+        done = self.run_command([str(part) for part in command], cwd=str(cwd or ROOT), capture_output=True, text=True, check=False,
+                                env={**os.environ, "PATH": f"{AGENT_PATH}:{os.environ.get('PATH', '')}",
+                                     "PYTHONPATH": f"{ROOT / 'packages' / 'production' / 'src'}:{ROOT}", **(env or {})})
+        self.log(record["production"], "step.finished", step=name, exit=done.returncode)
+        if done.returncode != 0:
+            tail = (done.stderr or done.stdout or "").strip().splitlines()[-1:] or [""]
+            raise StageError("process", f"{name} 退出码 {done.returncode}：{tail[0][:160]}", stageName=name)
+        return done.stdout
+
+    def review_base(self) -> str | None:
+        if self.local.get("cloudReviewBaseUrl"):            # the hosted pages (review_cloud_sync.py agent install)
+            return str(self.local["cloudReviewBaseUrl"]).rstrip("/")
+        if self.local.get("reviewBaseUrl"):
+            return str(self.local["reviewBaseUrl"]).rstrip("/")
+        name = tailnet_name()
+        return f"https://{name}:{self.local.get('port', self.config['review']['port'])}" if name else None
+
+    def page_url(self, record: dict, kind: str | None = None, gate_id: str | None = None) -> str | None:
+        base = self.review_base()
+        if not base:
+            return None
+        if kind is None:
+            return f"{base}/index.html?production={record['production']}"
+        return f"{base}/{notices.GATES[kind]['page']}?production={record['production']}&gate={gate_id}"
+
+    def notifier(self):
+        if self._notifier is None:
+            self._notifier = (notify.Notifier(notify.keychain_keys(), mail=notify.configured_mail()) if self.push
+                              else notify.Notifier({}, push=False))
+        return self._notifier
+
+    def notice(self, record: dict, event: str, *, kind: str | None = None, gate_id: str | None = None,
+               locale: str | None = None, once: str | None = None, **fields) -> None:
+        """Send one catalog notice, once per key. A notice never fails the production."""
+        try:
+            built = notices.build(event, production=record["production"], kind=kind, locale=locale,
+                                  url=self.page_url(record, kind, gate_id), rehearsal=bool(record.get("rehearsal")), **fields)
+            key = once or built["key"]
+            if key in record.setdefault("notices", {}):
+                return
+            if built["linkMissing"]:
+                built["body"] += " 审核页地址暂时拿不到，请在生产机上查看。"
+            if record.get("quiet"):                         # an agent's own rehearsal: nothing goes to anyone's phone
+                record["notices"][key] = {"at": review_gates.now_iso(), "event": event, "level": built["level"], "delivered": False,
+                                          "channels": [], "attempts": 0, "quiet": True, "title": built["title"]}
+                self.log(record["production"], "notice.quiet", key=key, title=built["title"])
+                return
+            self.deliver(record, key, built, 1)
+        except Exception as exc:  # noqa: BLE001
+            self.log(record["production"], "notice.failed", noticeEvent=event, error=type(exc).__name__)
+
+    def mail_thread(self, record: dict) -> dict:
+        """One email conversation per production (user decision 2026-11-30).
+
+        The first email names the week; every later one is a reply to the previous one, so a
+        reviewer's mailbox holds one thread per production instead of one per step. Only message
+        ids the server accepted are kept: a failed send is retried with the same parent."""
+        thread = record.get("mailThread")
+        if not thread:
+            prefix = "[同行·演练]" if record.get("rehearsal") else "[同行]"
+            thread = {"subject": f"{prefix} {record.get('sunday') or record['production']} 主日 · 本期审核", "ids": []}
+            record["mailThread"] = thread
+        return thread
+
+    def threaded(self, record: dict, built: dict):
+        """The Message to send, plus the Message-ID when it goes by email."""
+        message = notices.to_message(built)
+        if not built.get("email", built["level"] != "passive"):
+            return message, None
+        thread = self.mail_thread(record)
+        identifier = notify.message_id()
+        message = replace(message, subject=(f"Re: {thread['subject']}" if thread["ids"] else thread["subject"]),
+                          email_body=notices.email_body(built, rehearsal=bool(record.get("rehearsal"))),
+                          message_id=identifier, in_reply_to=thread["ids"][-1] if thread["ids"] else None,
+                          references=" ".join(thread["ids"][-20:]) or None)
+        return message, identifier
+
+    def deliver(self, record: dict, key: str, built: dict, attempt: int) -> None:
+        """Send; a notice no channel took stays in the outbox and is tried again on the next run."""
+        message, identifier = self.threaded(record, built)
+        results = self.notifier().send(message)
+        delivered = notify.delivered(results) or bool(results.get("printed"))
+        if identifier and results.get("email") is True:     # only an accepted email extends the thread
+            ids = self.mail_thread(record)["ids"]
+            ids.append(identifier)
+            del ids[:-50]                                  # keep the record small on a long wait
+        record["notices"][key] = {"at": review_gates.now_iso(), "event": built["event"], "level": built["level"], "delivered": delivered,
+                                  "channels": sorted(name for name, ok in results.items() if ok), "attempts": attempt}
+        outbox = record.setdefault("outbox", {})
+        if delivered or attempt >= MAX_NOTICE_ATTEMPTS:
+            outbox.pop(key, None)
+        else:
+            outbox[key] = {**{name: built[name] for name in ("event", "level", "title", "body", "url", "email")}, "attempts": attempt}
+        self.log(record["production"], "notice", key=key, level=built["level"], delivered=delivered,
+                 channels=record["notices"][key]["channels"], attempt=attempt)
+
+    def flush_outbox(self, record: dict) -> None:
+        for key, item in list(record.get("outbox", {}).items()):
+            try:
+                self.deliver(record, key, item, item["attempts"] + 1)
+            except Exception as exc:  # noqa: BLE001
+                self.log(record["production"], "notice.failed", noticeEvent=item.get("event"), error=type(exc).__name__)
+
+    # ---- starting
+    def start(self, trigger: dict, *, rehearsal: bool = False, production: str | None = None,
+              through: str | None = None, limit_units: int | None = None, quiet: bool = False) -> dict:
+        file = trigger["file"]
+        saturday = dt.date.fromisoformat(trigger["window"])
+        name = production or (f"rehearsal-{dt.datetime.now(TZ):%Y%m%d-%H%M}" if rehearsal else f"{saturday:%Y%m%d}-sermon")
+        folder = self.store.production_dir(name)
+        if (folder / "production.json").is_file():
+            return self.store.production(name)
+        record = {"schemaVersion": "weekly-auto-production-v1", "production": name, "rehearsal": rehearsal,
+                  "saturday": saturday.isoformat(), "sunday": trigger["sunday"], "createdAt": review_gates.now_iso(),
+                  "trigger": trigger, "sourceRun": str(Path("artifacts") / "sentence-first-agent" / f"{name}-source"),
+                  "episode": {"sunday": trigger["sunday"], "title": None, "speaker": None},
+                  "source": {"fileId": file["id"], "name": file["name"], "sizeBytes": file.get("sizeBytes"),
+                             "mime": file.get("mime"), "url": file.get("url"), "folderUrl": trigger.get("folderUrl"),
+                             "uploadedAt": file.get("latestTimePT")},
+                  "stages": {}, "notices": {}, "reminders": {}, "state": "running", "worker": {}}
+        if quiet:
+            if not rehearsal:
+                raise SystemExit("--quiet is for rehearsals only")
+            record["quiet"] = True
+        if through:
+            record["through"] = through
+        if limit_units:
+            if not rehearsal:
+                raise SystemExit("--limit-units is for rehearsals only")
+            record["limitUnits"] = int(limit_units)
+        self.save(record)
+        self.log(name, "production.created", fileId=file["id"], rehearsal=rehearsal)
+        return record
+
+    # ---- stages
+    def stage_source_accept(self, record: dict) -> str:
+        source, rules = record["source"], self.config["source"]
+        if record["trigger"].get("folderId") != rules["folderId"]:
+            raise StageError("source", "不在授权的来源文件夹里", event="source.rejected", fileName=source["name"],
+                             reason="不在授权的来源文件夹里")
+        if not any(str(source.get("mime") or "").startswith(prefix) for prefix in rules["acceptMimePrefixes"]):
+            raise StageError("source", "不是视频文件", event="source.rejected", fileName=source["name"], reason="不是视频文件")
+        if source.get("sizeBytes") and source["sizeBytes"] < rules["minBytes"]:
+            raise StageError("source", "文件太小", event="source.rejected", fileName=source["name"],
+                             reason=f"只有 {source['sizeBytes'] / 1e6:.0f} MB，不像一场证道")
+        self.notice(record, "production.started", sunday=record["sunday"], fileName=source["name"],
+                    sizeGb=f"{(source.get('sizeBytes') or 0) / 1e9:.2f}", eta="转写完成后（通常 15–20 分钟）")
+        return "done"
+
+    def download(self, record: dict, target: Path) -> None:
+        """Public Drive file by id, resumable; an HTML answer means Drive refused the file."""
+        source = record["source"]
+        url = f"https://drive.usercontent.google.com/download?id={source['fileId']}&export=download&confirm=t"
+        part = target.with_name(target.name + ".part")
+        expected = source.get("sizeBytes")
+        last_error = "没有开始"
+        for attempt in range(1, 4):
+            have = part.stat().st_size if part.exists() else 0
+            if expected and have >= expected:
+                break
+            request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", **({"Range": f"bytes={have}-"} if have else {})})
+            try:
+                with self.opener(request, timeout=120) as response:
+                    if str(response.headers.get("Content-Type", "")).startswith("text/html"):
+                        raise StageError("download", "Drive 返回了网页而不是文件", event="source.download_failed",
+                                         fileName=source["name"], reason="Drive 返回了网页而不是文件（可能超过下载配额或已取消公开）", attempts=attempt)
+                    resumed = getattr(response, "status", 200) == 206
+                    with part.open("ab" if resumed else "wb") as handle:
+                        written = have if resumed else 0
+                        mark = written
+                        for block in iter(lambda: response.read(1 << 20), b""):
+                            handle.write(block)
+                            written += len(block)
+                            if written - mark >= 100 * (1 << 20):
+                                mark = written
+                                self.worker(record, T("下载", "Downloading"), f"{written / 1e6:.0f} MB" + (f" / {expected / 1e6:.0f} MB" if expected else ""))
+                if not expected or part.stat().st_size >= expected:
+                    break
+                last_error = f"只下到 {part.stat().st_size} / {expected} 字节"
+            except (urllib.error.URLError, OSError) as exc:
+                last_error = f"{type(exc).__name__}"
+                self.sleep(min(30, 5 * attempt))
+        size = part.stat().st_size if part.exists() else 0
+        if not size or (expected and size != expected):
+            raise StageError("download", last_error, event="source.download_failed", fileName=source["name"],
+                             reason=f"{last_error}；大小 {size}，应为 {expected}", attempts=3)
+        os.replace(part, target)
+
+    def stage_source_download(self, record: dict) -> str:
+        folder = self.source_run(record) / "source"
+        folder.mkdir(parents=True, exist_ok=True)
+        media = folder / "episode.mp4"
+        identity = folder / "source.json"
+        if not identity.is_file():
+            if not media.is_file():
+                self.worker(record, T("下载", "Downloading"), record["source"]["name"])
+                self.download(record, media)
+            self.worker(record, T("核对文件", "Checking the file"), T("计算哈希和时长", "working out its checksum and length"))
+            probe = self.step(record, "ffprobe", ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(media)])
+            review_gates.write_json(identity, {
+                "schemaVersion": "weekly-auto-source-v1", "fileId": record["source"]["fileId"], "name": record["source"]["name"],
+                "url": record["source"].get("url"), "folderUrl": self.config["source"]["folderUrl"],
+                "sizeBytes": media.stat().st_size, "sha256": sha256_file(media), "durationSeconds": float(probe.strip()),
+                "attribution": self.config["source"]["attribution"], "downloadedAt": review_gates.now_iso(),
+                "authorization": self.config["authorizations"]["sourceAutoStart"]})
+        record["source"].update({k: v for k, v in read_json(identity).items() if k in ("sha256", "durationSeconds", "sizeBytes")})
+        return "done"
+
+    def stage_source_derive(self, record: dict) -> str:
+        folder = self.source_run(record) / "source"
+        media, wav, mp3 = folder / "episode.mp4", folder / "source.wav", folder / "sermon-upload.mp3"
+        if not wav.is_file():
+            self.worker(record, T("切音频", "Extracting the audio"), T("16 kHz 单声道", "16 kHz mono"))
+            self.step(record, "ffmpeg wav", ["ffmpeg", "-v", "error", "-y", "-i", str(media), "-vn", "-ac", "1", "-ar", "16000",
+                                             "-c:a", "pcm_s16le", str(wav) + ".tmp.wav"])
+            os.replace(str(wav) + ".tmp.wav", wav)
+        if not mp3.is_file():
+            limits = self.config["transcription"]
+            duration = record["source"]["durationSeconds"]
+            rate = next((k for k in limits["uploadBitratesKbps"] if k * 125 * duration <= limits["uploadMaxBytes"]), None)
+            if rate is None:
+                raise StageError("source", f"{clock_text(duration)} 的音频放不进一次上传", stageName="切音频")
+            self.step(record, "ffmpeg mp3", ["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ac", "1", "-b:a", f"{rate}k", str(mp3) + ".tmp.mp3"])
+            os.replace(str(mp3) + ".tmp.mp3", mp3)
+        return "done"
+
+    def title_row(self, sunday: str) -> dict | None:
+        table = ROOT / self.config["defaults"]["titleTable"]
+        series = None
+        for line in table.read_text(encoding="utf-8").splitlines():
+            heading = re.match(r"##\s+(.+?)（`", line)
+            if heading:
+                series = heading.group(1).strip()
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if line.startswith("|") and len(cells) >= 8 and cells[1].startswith(sunday) and cells[0].isdigit():
+                return {"week": int(cells[0]), "english": cells[2], "scripture": cells[3], "speaker": cells[4],
+                        "titles": {"zh-Hans": cells[5], "ko": cells[6], "es": cells[7]}, "series": series}
+        return None
+
+    def speaker_options(self) -> list[dict]:
+        registry = json.loads((ROOT / "config" / "speaker-voice-registry.json").read_text(encoding="utf-8"))
+        folders = [Path.home() / "tts-runtime", self.work_root / "artifacts" / "model-routing" / "macbook-tts"]
+        present = [path.name.removeprefix("checkpoint-") for folder in folders if folder.is_dir() for path in folder.glob("checkpoint-*")]
+        options = []
+        for speaker in registry["speakers"]:
+            if speaker["authorization"]["status"] != "authorized" or "multilingual_dubbing" not in speaker["authorization"]["purposes"]:
+                continue
+            sha = speaker["checkpoint"]["checkpointSha256"]
+            options.append({"value": speaker["speakerId"], "label": speaker["displayName"],
+                            "locales": [c["targetLocale"] for c in speaker["localeCapabilities"] if c.get("status") == "human_reviewed"],
+                            "checkpointReady": any(prefix and sha.startswith(prefix) for prefix in present)})
+        return options
+
+    def kickoff_bindings(self, record: dict) -> dict:
+        """What a kickoff decision is about: this media file and the choices the page offered. Only those
+        parts of the configuration are hashed: a decision is not about the rest of the file (2026-11-25: a
+        deployment that changed another setting made a reviewer's submitted approval stale)."""
+        offered = {"defaults": self.config["defaults"], "titleRow": self.title_row(record["sunday"]), "speakers": self.speaker_options()}
+        return {"sourceMediaSha256": record["source"]["sha256"], "defaultsConfigSha256": json_sha(offered)}
+
+    def stage_gate_decisions(self, record: dict) -> str:
+        source, defaults = record["source"], self.config["defaults"]
+        row = self.title_row(record["sunday"])
+        speakers = self.speaker_options()
+        named = next((o["value"] for o in speakers if row and o["label"] == row["speaker"]), None)
+        speaker_id = named or defaults["speakerId"]
+        assets = self.source_run(record) / "review" / "decisions"
+        (assets / "window").mkdir(parents=True, exist_ok=True)
+        wav, duration = self.source_run(record) / "source" / "source.wav", source["durationSeconds"]
+        for name, start in (("head", 0.0), ("tail", max(0.0, duration - 15.0))):
+            clip = assets / "window" / f"{name}.mp3"
+            if not clip.is_file():
+                self.step(record, f"ffmpeg {name}", ["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.2f}", "-t", "15", "-i", str(wav),
+                                                    "-ac", "1", "-b:a", "64k", str(clip)])
+        minutes = round(duration * 1.28 / 60)
+        # The week's reading starts as what the title table says, so the scripture marks do not wait for
+        # this page; what the reviewer declares here replaces it (apply_kickoff).
+        offered = l1_scripture.read_passages([row["scripture"]] if row and row.get("scripture") else [])
+        if (record.get("scripture") or {}).get("source") != "kickoff_page":
+            record["scripture"] = {"passages": offered["understood"], "source": "title_table" if offered["understood"] else "none"}
+        granted = self.config["authorizations"]["sourceAutoStart"]["grantedAt"]
+        data = {
+            "source": {"fileName": source["name"], "sizeBytes": source["sizeBytes"], "durationSeconds": duration,
+                       "video": "source/episode.mp4" if (self.source_run(record) / "source" / "episode.mp4").is_file() else None,
+                       "uploadedAt": source.get("uploadedAt"), "sha256": source["sha256"], "fileUrl": source.get("url"),
+                       "attribution": self.config["source"]["attribution"],
+                       "authorization": T(f"默认配置里的来源自动开工授权（{granted} 用户决定）", f"The source auto-start authorization in the default configuration (the owner's decision of {granted})")},
+            "choices": [
+                {"key": "form", "label": T("形态", "Format"), "multi": False, "value": defaults["form"],
+                 "options": [{"value": "full", "label": T("整期", "Full sermon")},
+                             {"value": "clip", "label": T("10 分钟片段", "10-minute clip"),
+                              "help": T("片段目前不能自动处理，选它会停下来等人工处理。", "Clips can't be processed automatically yet; choosing this pauses for manual work.")}]},
+                {"key": "locales", "label": T("语言", "Languages"), "multi": True, "value": defaults["locales"],
+                 "options": [{"value": code, "label": locale_name(code)} for code in ("zh-Hans", "ko", "es")]},
+                {"key": "sync", "label": T("同步", "Sync"), "multi": False, "value": "synced" if defaults["sync"] else "independent", "options": [
+                    {"value": "synced", "label": T("跟视频同步", "Synced to the video"),
+                     "help": T("每句放在英文的时间点上。放不下时先去静音，再逐句加速到 1.15 倍以内，最后才做最小删字。",
+                               "Each sentence is placed at the time of its English original. When it does not fit, silences are trimmed first, then the "
+                               "sentence is sped up to at most 1.15×, and only as a last resort are a few words cut.")},
+                    {"value": "independent", "label": T("独立音轨", "Stand-alone audio"),
+                     "help": T("自然语速，不精简；配音比原片长，不跟画面。", "Natural pace with nothing condensed; the dub runs longer than the original and does not follow the picture.")}]},
+                {"key": "publish", "label": T("发布", "Publishing"), "multi": False, "value": defaults["publish"], "options": [
+                    {"value": "production_page", "label": T("正式页", "Public page"),
+                     "help": T("以 human_reviewed 发布：每条整轨都需要有人听完，并审过译文。", "Published as human_reviewed: someone has to listen to every full track and review its translation.")},
+                    {"value": "dev_review", "label": T("只出 Dev 审核", "Dev review only")}, {"value": "none", "label": T("不出页面", "No page")}]},
+                {"key": "speakerId", "label": T("讲员", "Speaker"), "multi": False, "value": speaker_id, "options": speakers,
+                 "evidence": (T(f"标题表这一周登记的讲员是 {row['speaker']}。", f"The title table lists {row['speaker']} as this week's speaker.") if named
+                              else T("标题表没有登记这一周的讲员，先按默认值；请听开头 15 秒确认。", "The title table has no speaker for this week, so the default is used; please listen to the first 15 seconds to confirm."))}],
+            "title": {"basis": "title_table" if row else "missing", "week": row["week"] if row else None,
+                      "english": row["english"] if row else None, "scripture": row["scripture"] if row else None,
+                      "series": {"zh-Hans": row["series"]} if row and row["series"] else {}, "format": "title_only",
+                      "titles": row["titles"] if row else {}},
+            "passages": {"basis": "title_table" if offered["understood"] else "unparsed" if offered["unparsed"] else "missing",
+                         "value": offered["understood"], "unparsed": offered["unparsed"], "chapters": offered["chapters"],
+                         "detect": self.scripture_enabled(), "books": l1_scripture.book_table()},
+            "window": {"start": 0.0, "end": duration, "mediaDuration": duration, "head": "window/head.mp3", "tail": "window/tail.mp3"},
+            "deliverables": [{"n": n + 1, "label": label, "deliver": True, "reason": None} for n, label in enumerate(DELIVERABLES)],
+            "plan": [{"label": T("英文表", "English transcript"), "when": T("转写和拆句完成后", "once transcription and sentence splitting are done"),
+                      "effort": T("审 10–20 分钟", "10–20 minutes to review")},
+                     {"label": T("每种语言的整轨", "The full track in each language"), "when": T("英文表批准后逐条配好", "one at a time after the English transcript is approved"),
+                      "effort": T(f"每条整轨约 {minutes} 分钟，只跟标记约 {max(10, minutes // 2)} 分钟",
+                                  f"about {minutes} minutes for a full track, about {max(10, minutes // 2)} minutes for the flagged sentences only")},
+                     {"label": T("发布授权", "Publish authorization"), "when": T("每条音轨都有结论之后", "once every track has a decision"), "effort": T("约 5 分钟", "about 5 minutes")},
+                     {"label": T("发布后确认", "After-publish check"), "when": T("发布之后", "after publishing"), "effort": T("约 10 分钟", "about 10 minutes")}]}
+        summary = T("整期 · 三语 · 同步 · 正式页" + ("" if row else " · 标题表里没有这一周"),
+                    "Full sermon · three languages · synced · public page" + ("" if row else " · this week is not in the title table"))
+        gate = self.store.open_gate(record["production"], gate_id="l0.decisions", kind="decisions", title=T("开工确认", "Kickoff decisions"), summary=summary,
+                                    bindings=self.kickoff_bindings(record), data=data, assets_root=assets)
+        record["episode"].update(title=(row or {}).get("titles", {}).get("zh-Hans"),
+                                 speaker=next((o["label"] for o in speakers if o["value"] == speaker_id), speaker_id))
+        self.notice(record, "gate.opened", kind="decisions", gate_id="l0.decisions", revision=gate["revision"],     # each version is announced
+                    summary="默认值已填好：" + summary + ("，需要你填讲题" if not row else ""))
+        return "done"
+
+    def stage_l1_prompt(self, record: dict) -> str:
+        layer1 = self.source_run(record) / "layer1"
+        layer1.mkdir(parents=True, exist_ok=True)
+        row = self.title_row(record["sunday"])
+        prompt = self.config["transcription"]["basePrompt"]
+        if row:
+            prompt += f' Episode: "{row["english"]}".'
+        (layer1 / "prompt.txt").write_text(prompt + "\n", encoding="utf-8")
+        return "done"
+
+    def budget(self, record: dict) -> Budget:
+        return Budget(self.work_root, self.config["budget"]["weeklyCapUsd"], self.today())
+
+    def stage_l1_transcribe(self, record: dict) -> str:
+        layer1 = self.source_run(record) / "layer1"
+        outputs = [layer1 / name for name in ("raw-whisper.json", "words.json", "gpt-4o-chunks.json", "raw-gpt-4o-transcribe.txt")]
+        if all(path.is_file() for path in outputs):
+            return "done"
+        budget, limits = self.budget(record), self.config["transcription"]
+        if budget.unknown():
+            raise StageError("unknown_outcome", "之前有一次付费请求结果未知，先对账", event="paid.unknown_outcome", stageName="英文转写")
+        minutes = record["source"]["durationSeconds"] / 60
+        rates = limits["estimatedUsdPerAudioMinute"]
+        usage_path = layer1 / "transcribe-usage.json"
+        before = read_json(usage_path, {"models": {}})["models"]
+        cost = lambda usage: sum(rates.get(model, 0.0) * row["audioSeconds"] / 60 for model, row in usage.items())
+        estimate = minutes * (rates[limits["timingModel"]] + rates[limits["textModel"]] * limits["textMaxAttempts"])
+        entry = budget.reserve(record["production"], "l1.transcribe", estimate)
+        length = clock_text(record["source"]["durationSeconds"])
+        self.worker(record, T("英文转写", "English transcription"), T(f"{length} 的音频，两遍", f"{length.en} of audio, two passes"))
+        env_file = Path(self.local.get("envFile") or self.work_root / ".env.openai")
+        command = [self.python, str(ROOT / "tools" / "ops" / "run_with_openai_environment.py"), "--environment", limits["environment"],
+                   "--env-file", str(env_file), "--",
+                   self.python, str(EXP / "l1_transcribe.py"), "--audio", str(self.source_run(record) / "source" / "sermon-upload.mp3"),
+                   "--out", str(layer1), "--prompt-file", str(layer1 / "prompt.txt"), "--timing-model", limits["timingModel"],
+                   "--text-model", limits["textModel"], "--chunk-seconds", str(limits["chunkSeconds"]), "--max-attempts", str(limits["textMaxAttempts"])]
+        try:
+            self.step(record, "英文转写", command, cwd=self.work_root)
+        except StageError as exc:
+            budget.close(entry, "unknown")
+            raise StageError("unknown_outcome", exc.message, event="paid.unknown_outcome", stageName="英文转写") from exc
+        budget.close(entry, "settled", cost(read_json(usage_path, {"models": {}})["models"]) - cost(before))
+        if not all(path.is_file() for path in outputs):
+            raise StageError("process", "转写结束了但缺少输出文件", stageName="英文转写")
+        return "done"
+
+    def timeline_backend(self) -> str:
+        return str(self.config["transcription"].get("timelineBackend") or "whisperx")
+
+    def stage_l1_whisperx(self, record: dict) -> str:
+        """Align the timing-pass segments with WhisperX before the English review."""
+        if self.timeline_backend() != "whisperx":
+            return "done"
+        layer1 = self.source_run(record) / "layer1"
+        output = layer1 / "raw-whisperx.json"
+        if output.is_file():
+            return "done"
+        if record.get("stages", {}).get("l1.anchor", {}).get("state") == "done":
+            # A production created before this stage existed already has an approved
+            # L1 table. Never replace that table while resuming an old run.
+            return "done"
+        runtime = self.local.get("whisperxPython") or os.environ.get("WHISPERX_PYTHON")
+        if not runtime or not Path(runtime).is_file():
+            raise StageError("config", "WhisperX runtime 未配置：在 local.json 写 whisperxPython，或设 WHISPERX_PYTHON",
+                             stageName="WhisperX 对齐")
+        adapter = ROOT / "tools" / "ops" / "whisperx_align_runtime.py"
+        audio = self.source_run(record) / "source" / "source.wav"
+        self.worker(record, T("WhisperX 对齐", "WhisperX alignment"), T("用批准文本前的词级时间替换 whisper-1", "replacing the whisper-1 word timings before the text is approved"))
+        command = [self.python, str(EXP / "l1_whisperx.py"),
+                   "--raw-whisper", str(layer1 / "raw-whisper.json"), "--audio", str(audio),
+                   "--out", str(output), "--words-out", str(layer1 / "words.json"),
+                   "--runtime-python", str(runtime), "--adapter", str(adapter)]
+        self.step(record, "WhisperX 对齐", command, cwd=self.work_root)
+        if not output.is_file() or not (layer1 / "words.json").is_file():
+            raise StageError("process", "WhisperX 结束了但缺少输出文件", stageName="WhisperX 对齐")
+        return "done"
+
+    def sync_words(self, manifest_path: Path, words_path: Path) -> None:
+        manifest = read_json(manifest_path)
+        words = [{"text": word["text"], "start": word["start"], "end": word["end"]}
+                 for unit in manifest["sourceUnits"] for word in unit["words"]]
+        review_gates.write_json(words_path, words)
+
+    def build_candidate(self, record: dict) -> dict:
+        run, source = self.source_run(record), record["source"]
+        layer1, candidate = run / "layer1", run / "layer1" / "candidate"
+        raw = layer1 / ("raw-whisperx.json" if self.timeline_backend() == "whisperx" else "raw-whisper.json")
+        command = [self.python, str(EXP / "l1_anchor.py"), "build", "--raw", str(raw),
+                   "--media-sha256", source["sha256"], "--media-duration", repr(source["durationSeconds"]), "--out", str(candidate),
+                   "--source-url", self.config["source"]["folderUrl"], "--date", record["sunday"],
+                   "--speaker-source", "single speaker; identity confirmed by the reviewer on the kickoff page; no diarization pass",
+                   "--text-chunks", str(layer1 / "gpt-4o-chunks.json")]
+        if self.timeline_backend() == "whisperx":
+            command += ["--timing-basis", "WhisperX wav2vec2 forced alignment of the whisper-1 timing-pass segments",
+                        "--timing-source", "raw-whisperx.json"]
+        if (layer1 / "english-fixes.json").is_file():
+            command += ["--fixes", str(layer1 / "english-fixes.json")]
+        return json.loads(self.step(record, "拆句", command).strip().splitlines()[-1])
+
+    def stage_l1_anchor(self, record: dict) -> str:
+        run = self.source_run(record)
+        if not (run / "layer1" / "candidate" / "anchor-manifest.json").is_file():
+            self.worker(record, T("拆句", "Splitting into sentences"), T("按词时间切成句子", "cutting sentences at the word timings"))
+            self.build_candidate(record)
+        if self.timeline_backend() == "whisperx":
+            self.sync_words(run / "layer1" / "candidate" / "anchor-manifest.json", run / "layer1" / "words.json")
+        return "done"
+
+    def scripture_enabled(self) -> bool:
+        return bool((self.config.get("scripture") or {}).get("detect", True))
+
+    def declared_passages(self, record: dict) -> list[str]:
+        """The week's reading as declared so far: the reviewer's from the kickoff page, else the title table's."""
+        return list((record.get("scripture") or {}).get("passages") or [])
+
+    def stage_l1_scripture(self, record: dict) -> str:
+        """Mark scripture readings in the candidate table (machine evidence; text and times unchanged)."""
+        candidate = self.source_run(record) / "layer1" / "candidate"
+        out = candidate / "scripture.json"
+        if not self.scripture_enabled():
+            out.unlink(missing_ok=True)
+            return "done"
+        self.worker(record, T("读经标记", "Marking Scripture readings"), T("找直接读经的句子，对到节", "finding sentences read straight from Scripture and matching them to verses"))
+        command = [self.python, str(EXP / "l1_scripture.py"), "--manifest", str(candidate / "anchor-manifest.json"), "--out", str(out)]
+        for passage in self.declared_passages(record):
+            command += ["--passage", passage]
+        self.step(record, "读经标记", command)
+        return "done"
+
+    def english_bindings(self, record: dict, manifest: dict) -> dict:
+        """What an English decision is bound to: the table, the media and, when marked, the scripture spans."""
+        bindings = {"anchorManifestJsonSha256": json_sha(manifest), "sourceMediaSha256": record["source"]["sha256"]}
+        scripture = read_json(self.source_run(record) / "layer1" / "candidate" / "scripture.json")
+        if scripture is not None:
+            bindings["scriptureJsonSha256"] = json_sha(scripture)
+        return bindings
+
+    def stage_l1_rows(self, record: dict) -> str:
+        run = self.source_run(record)
+        candidate, out = run / "layer1" / "candidate", run / "review" / "english"
+        self.worker(record, T("准备英文审核页", "Preparing the English review page"), T("切每句的原声", "cutting the original audio for each sentence"))
+        command = [self.python, str(EXP / "l1_review_rows.py"), "--manifest", str(candidate / "anchor-manifest.json"),
+                   "--audio", str(run / "source" / "source.wav"), "--out", str(out), "--file-name", record["source"]["name"],
+                   "--crosscheck", str(candidate / "english-crosscheck.json"), "--fixes-applied", str(candidate / "english-fixes-applied.json"),
+                   "--reviewer-edits", str(candidate / "english-edits-applied.json")]
+        if (candidate / "scripture.json").is_file():
+            command += ["--scripture", str(candidate / "scripture.json")]
+            if (run / "layer1" / "scripture-carry.json").is_file():
+                command += ["--scripture-carry", str(run / "layer1" / "scripture-carry.json")]
+        self.step(record, "英文审核数据", command)
+        return "done"
+
+    def stage_gate_english(self, record: dict) -> str:
+        run = self.source_run(record)
+        manifest = read_json(run / "layer1" / "candidate" / "anchor-manifest.json")
+        data = read_json(run / "review" / "english" / "rows.json")
+        data["video"] = "source/episode.mp4" if (run / "source" / "episode.mp4").is_file() else None
+        flagged = sum(1 for row in data["rows"] if row["flags"])
+        gate = self.store.open_gate(record["production"], gate_id="l1.english-review", kind="english", title=T("英文表批准", "English transcript approval"),
+                                    bindings=self.english_bindings(record, manifest),
+                                    data=data, assets_root=run / "review" / "english", summary=T(f"{len(data['rows'])} 句 · {flagged} 句有标记", f"{len(data['rows'])} sentences · {flagged} flagged"))
+        self.notice(record, "gate.opened", kind="english", gate_id="l1.english-review", revision=gate["revision"],
+                    units=len(data["rows"]), flagged=flagged, minutes=max(10, min(30, round(flagged * 0.3))))
+        self.worker(record, T("等待审核", "Waiting for review"), T("开工确认和英文表", "kickoff decisions and the English transcript"), state=T("等待", "Waiting"))
+        return "done"
+
+    def stage_wait_review(self, record: dict) -> str:
+        return self.wait_for(record, ["l0.decisions", "l1.english-review"])
+
+    def wait_for(self, record: dict, gate_ids: list[str]) -> str:
+        """Done when every named step has an applied approval; otherwise remind once per step and wait."""
+        gates = {gate["gateId"]: gate for gate in self.store.gates(record["production"])}
+        waiting = [gates[gate_id] for gate_id in gate_ids if gate_id in gates and gates[gate_id]["state"] != "applied"]
+        if not waiting and all(gate_id in gates for gate_id in gate_ids):
+            return "done"
+        now = dt.datetime.now(dt.timezone.utc)
+        for gate in waiting:
+            if gate["state"] != "open" or not gate.get("openedAt"):
+                continue
+            opened = dt.datetime.fromisoformat(gate["openedAt"])
+            key = gate["gateId"] if gate["revision"] == 1 else f"{gate['gateId']}#r{gate['revision']}"      # a new version waits anew
+            sent = record.setdefault("reminders", {}).get(key, 0)
+            if notices.reminder_due(gate["kind"], opened, now, sent):
+                waited = int((now - opened).total_seconds() // 60)
+                self.notice(record, "gate.reminder", kind=gate["kind"], gate_id=gate["gateId"], locale=gate.get("locale"),
+                            once=f"reminder:{gate['gateId']}:{gate['revision']}:{sent + 1}",   # every half hour is a new reply
+                            waited=f"{waited} 分钟" if waited < 120 else f"{waited // 60} 小时")
+                record["reminders"][key] = sent + 1
+        reworking = [gate["title"] for gate in waiting if gate["state"] in ("changes_requested", "stale")]
+        self.worker(record, T("等修改后重出", "Waiting for the revised version") if reworking and len(reworking) == len(waiting) else T("等待审核", "Waiting for review"),
+                    T("、".join(gate["title"] + (f"（{locale_name(gate['locale'])}）" if gate.get("locale") else "") for gate in waiting),
+                      ", ".join((gate.get("titleEn") or gate["title"]) + (f" ({locale_name(gate['locale']).en})" if gate.get("locale") else "") for gate in waiting)),
+                    state=T("等待", "Waiting"))
+        return "waiting"
+
+    def stage_handoff(self, record: dict) -> str:
+        run = self.source_run(record)
+        package = read_json(run / "layer1" / "english-source.json")
+        kickoff = read_json(self.store.production_dir(record["production"]) / "kickoff.json")
+        if not package or not kickoff:
+            raise StageError("process", "审核已通过但缺少开工记录或英文包", stageName="交接")
+        locales = kickoff["decisions"]["locales"]
+        review_gates.write_json(self.store.production_dir(record["production"]) / "next-step.json", {
+            "schemaVersion": "weekly-auto-next-step-v1", "rehearsal": bool(record.get("rehearsal")),
+            "note": ("演练结束。这些文件没有人工批准，不能用于翻译或发布。" if record.get("rehearsal")
+                     else "页面已发布，并经审核人在设备上确认。研读手册条目、统计目录和海报不在这条自动流程里，见 publish-intent.json。" if self.publishes(record)
+                     else "三种语言的整轨已有听审结论。发布没有交给自动流程，按 runbook 第 10 步继续。" if self.to_tracks(record)
+                     else "Layer 1 完成。翻译、配音和发布还没有自动化，按 runbook 继续。"),
+            "through": self.through(record),
+            "runs": {locale: str(self.locale_run(record, locale).relative_to(self.work_root)) for locale in locales} if self.to_tracks(record) else None,
+            "verdict": (str(Path("artifacts") / "sentence-first-agent" / f"{record['production']}-review" / "human-review-verdict.json")
+                        if self.to_tracks(record) else None),
+            "englishSource": str((run / "layer1" / "english-source.json").relative_to(self.work_root)),
+            "anchorManifest": str((run / "layer1" / "anchor-manifest.json").relative_to(self.work_root)),
+            "media": str((run / "source" / "episode.mp4").relative_to(self.work_root)),
+            "kickoff": kickoff["decisions"], "title": kickoff["title"],
+            "sfaStart": {"locales": locales, "units": f"0:{len(package['units']) - 1}", "windowStart": 0.0,
+                         "sync": kickoff["decisions"]["sync"] == "synced", "publish": kickoff["decisions"]["publish"] == "production_page"}})
+        tracks, published = self.to_tracks(record), self.publishes(record)
+        record["state"] = "rehearsal_complete" if record.get("rehearsal") else "published" if published else ("tracks_ready" if tracks else "layer1_ready")
+        self.worker(record, T("已发布", "Published") if published else T("整轨听审完成", "Track reviews done") if tracks else T("Layer 1 完成", "Layer 1 done"),
+                    T("演练结束", "Rehearsal finished") if record.get("rehearsal")
+                    else T("页面已上线，并已在设备上确认", "The page is live and was confirmed on a device") if published
+                    else (T("等待按 runbook 发布", "Waiting to be published by hand from the runbook") if tracks
+                          else T("等待按 runbook 继续翻译", "Waiting for translation to continue by hand from the runbook")), state=T("空闲", "Idle"))
+        if published:
+            page = self.page(record)
+            self.notice(record, "production.completed", once=f"completed:{page['pageId']}", title=page["title"],
+                        wall=self.elapsed(record["createdAt"]), waiting="见运行报告")
+        return "done"
+
+    def elapsed(self, since: str) -> str:
+        minutes = int((dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(since)).total_seconds() // 60)
+        return f"{minutes // 60} 小时 {minutes % 60} 分"
+
+
+    # ---- translation, dubbing and track review
+    # The route's scripts find run directories, the render lock and credentials relative to the
+    # checkout they are in, so from here on the code checkout must also hold the artifacts.
+    def kickoff(self, record: dict) -> dict:
+        return read_json(self.store.production_dir(record["production"]) / "kickoff.json")
+
+    def through(self, record: dict) -> str:
+        return record.get("through") or (self.config.get("automation") or {}).get("through") or "layer1"
+
+    def to_tracks(self, record: dict) -> bool:
+        return self.through(record) in ("tracks", "publish")
+
+    def publishes(self, record: dict) -> bool:
+        """The page is published by this driver: asked for at the start, a real run, and a page was chosen at kickoff.
+        A rehearsal never reaches here: its verdict and its English package approve nothing, and the publish driver refuses both."""
+        kickoff = self.kickoff(record) or {}
+        return (self.through(record) == "publish" and not record.get("rehearsal")
+                and (kickoff.get("decisions") or {}).get("publish") in weekly_auto_publish.ENVIRONMENT)
+
+    def stage_list(self, record: dict) -> list[str]:
+        stages = list(STAGES[:-1])
+        if self.to_tracks(record) and self.kickoff(record):
+            stages += ["l2.start", "l2.brief", "l2.translate", "l2.audit", "l2.scripture", "l2.speech"]
+            for locale in self.kickoff(record)["decisions"]["locales"]:
+                stages += [prefix + locale for prefix in LOCALE_STAGES]
+            stages += ["wait.tracks", "l3.verdict"]
+            if self.publishes(record):
+                stages += list(weekly_auto_publish.PUBLISH_STAGES)
+                if (self.config.get("automation") or {}).get("poster"):     # posters come after the page is live and before the last wait
+                    at = stages.index("wait.confirm")
+                    stages[at:at] = list(weekly_auto_publish.POSTER_STAGES)
+        return stages + ["handoff"]
+
+    def run_stage(self, record: dict, stage: str) -> str:
+        for prefix in LOCALE_STAGES:
+            if stage.startswith(prefix):
+                return getattr(self, "stage_" + prefix.rstrip(".").replace(".", "_"))(record, stage[len(prefix):])
+        return getattr(self, "stage_" + stage.replace(".", "_").replace("-", "_"))(record)
+
+    def locale_run(self, record: dict, locale: str) -> Path:
+        return self.work_root / "artifacts" / "sentence-first-agent" / f"{record['production']}-{SUFFIX[locale]}"
+
+    def synced(self, record: dict) -> bool:
+        return self.kickoff(record)["decisions"]["sync"] == "synced"
+
+    def script(self, record: dict, name: str, script: str, *args) -> str:
+        return self.step(record, name, [self.python, EXP / script, *args], cwd=self.work_root)
+
+    def speaker(self, record: dict) -> dict:
+        registry = json.loads((ROOT / "config" / "speaker-voice-registry.json").read_text(encoding="utf-8"))
+        wanted = self.kickoff(record)["decisions"]["speakerId"]
+        entry = next(item for item in registry["speakers"] if item["speakerId"] == wanted)
+        return {"id": wanted, "key": entry["speakerKey"], "name": entry["displayName"], "sha": entry["checkpoint"]["checkpointSha256"]}
+
+    def checkpoint_dir(self, sha: str) -> Path | None:
+        folders = [Path(self.local.get("ttsRuntime") or Path.home() / "tts-runtime"),
+                   self.work_root / "artifacts" / "model-routing" / "macbook-tts"]
+        for folder in folders:
+            for path in sorted(folder.glob("checkpoint-*")) if folder.is_dir() else []:
+                prefix = path.name.removeprefix("checkpoint-")
+                if prefix and sha.startswith(prefix):
+                    return path
+        return None
+
+    def series_names(self, zh_series: str | None) -> dict:
+        """The series name per language, from the newest published page config of the same series."""
+        for path in sorted((EXP / "pages").glob("*.json"), reverse=True):
+            meta = (read_json(path) or {}).get("meta") or {}
+            if zh_series and (meta.get("zh-Hans") or {}).get("series") == zh_series:
+                return {locale: value["series"] for locale, value in meta.items() if value.get("series")}
+        return {"zh-Hans": zh_series} if zh_series else {}
+
+    @contextmanager
+    def heartbeat(self, record: dict, stage: str, detail):
+        """Keep the hub's 'last report' fresh while one long child step runs."""
+        stop = threading.Event()
+
+        def beat():
+            while not stop.wait(30):
+                try:
+                    self.worker(record, stage, detail())
+                except Exception:  # noqa: BLE001 - a status write must not stop the render
+                    pass
+        thread = threading.Thread(target=beat, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join(timeout=5)
+
+    def stage_l2_start(self, record: dict) -> str:
+        if self.work_root != self.code_root:
+            raise StageError("layout", "翻译和配音的脚本按代码所在的检出找运行目录：代码和产物必须在同一个检出里", stageName="建运行目录")
+        kickoff, run = self.kickoff(record), self.source_run(record)
+        locales = kickoff["decisions"]["locales"]
+        primary = self.locale_run(record, locales[0])
+        if (primary / "setup.json").is_file():
+            return "done"
+        package = read_json(run / "layer1" / "english-source.json")
+        units = package["units"]
+        count = min(len(units), int(record.get("limitUnits") or len(units)))
+        title = kickoff["title"]["titles"].get(locales[0]) or kickoff["title"].get("english") or record["production"]
+        command = ["start", "--run", primary.name, "--locale", locales[0]]
+        for locale in locales[1:]:
+            command += ["--share-to", f"{locale}={self.locale_run(record, locale).name}"]
+        command += ["--anchor", run / "layer1" / "anchor-manifest.json", "--media", run / "source" / "episode.mp4",
+                    "--window-start", "0", "--units", f"0:{count - 1}", "--title", title, "--form", "full",
+                    "--margin-before", f"{min(1.0, float(units[0]['start'])):.2f}",
+                    "--sync" if self.synced(record) else "--no-sync"]
+        rehearsal = bool(record.get("rehearsal"))
+        command.append("--publish" if kickoff["decisions"]["publish"] == "production_page" and not rehearsal else "--no-publish")
+        package_model = (package.get("transcript") or {}).get("model")
+        if not rehearsal:                                   # a rehearsal package is not approved and would be refused, as it should be
+            command += ["--english-package", run / "layer1" / "english-source.json"]
+            if package_model != "whisperx":
+                command += ["--allow-parent-timeline"]
+        else:
+            command += ["--allow-parent-timeline"]
+        self.worker(record, T("建运行目录", "Setting up the run"), T(f"{count} 句 · {len(locales)} 种语言", f"{count} sentences · {len(locales)} languages"))
+        self.script(record, "建运行目录", "sfa.py", *command)
+        return "done"
+
+    def stage_l2_brief(self, record: dict) -> str:
+        folder, kickoff = self.store.production_dir(record["production"]), self.kickoff(record)
+        row = self.title_row(record["sunday"]) or {}
+        review_gates.write_json(folder / "episode.json", {
+            "speaker": self.speaker(record)["name"], "englishTitle": kickoff["title"].get("english") or row.get("english"),
+            "titles": kickoff["title"]["titles"], "series": self.series_names(row.get("series"))})
+        if not (folder / "episode-brief.json").is_file():
+            self.worker(record, T("本篇用词约定", "Terminology for this sermon"), T("Opus 通读英文表", "Opus reads through the English transcript"))
+            self.script(record, "本篇用词约定", "opus_tasks.py", "brief", "--run", self.locale_run(record, kickoff["decisions"]["locales"][0]),
+                        "--episode", folder / "episode.json", "--out", folder / "episode-brief.json")
+        return "done"
+
+    def each_locale(self, record: dict, work, workers: int) -> None:
+        """Run `work(locale)` for every language; the first failure is the stage's failure."""
+        locales = self.kickoff(record)["decisions"]["locales"]
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for future in [pool.submit(work, locale) for locale in locales]:
+                future.result()
+
+    def stage_l2_translate(self, record: dict) -> str:
+        folder = self.store.production_dir(record["production"])
+
+        def one(locale: str) -> None:
+            run = self.locale_run(record, locale)
+            if (run / "translations.jsonl").is_file():
+                return
+            if not list((run / "translate").glob("input-*.jsonl")):
+                self.script(record, f"翻译分片 {locale}", "translate_parts.py", "split", "--run", run, "--parts", "4")
+            self.script(record, f"翻译 {locale}", "opus_tasks.py", "translate", "--run", run, "--locale", locale,
+                        "--episode", folder / "episode.json", "--brief", folder / "episode-brief.json", "--workers", "3")
+            self.script(record, f"合并译文 {locale}", "translate_parts.py", "merge", "--run", run, "--locale", locale)
+
+        self.worker(record, T("翻译", "Translation"), T("Opus 逐句翻译，每种语言 4 片", "Opus translates sentence by sentence, four parts per language"))
+        with self.heartbeat(record, T("翻译", "Translation"), lambda: T("Opus 逐句翻译中", "Opus is translating sentence by sentence")):
+            self.each_locale(record, one, workers=2)
+        return "done"
+
+    def stage_l2_audit(self, record: dict) -> str:
+        folder, key = self.store.production_dir(record["production"]), self.speaker(record)["key"]
+
+        def one(locale: str) -> None:
+            run = self.locale_run(record, locale)
+            if not (run / "review.json").is_file():
+                review_gates.write_json(run / "review.json", {"locale": locale, "speaker": key, "revisions": {}, "notes": {}, "spokenForms": {}})
+            if not (run / "audit" / f"audit-{locale}.applied.json").is_file():
+                self.script(record, f"独立审计 {locale}", "opus_tasks.py", "audit", "--run", run, "--locale", locale,
+                            "--episode", folder / "episode.json", "--brief", folder / "episode-brief.json", "--apply")
+
+        self.worker(record, T("独立审计", "Independent audit"), T("另一个 Opus 逐句对照英文", "a second Opus checks each sentence against the English"))
+        with self.heartbeat(record, T("独立审计", "Independent audit"), lambda: T("审计中", "auditing")):
+            self.each_locale(record, one, workers=3)
+        return "done"
+
+    def stage_l2_scripture(self, record: dict) -> str:
+        """Confirmed whole-verse readings take the locale's pinned edition (zh-Hans: CUV), before the speech rows."""
+        layer1 = self.source_run(record) / "layer1"
+        receipt = layer1 / "scripture-review.json"
+        if not receipt.is_file() or record.get("rehearsal"):    # a rehearsal approves nothing, so nothing is replaced
+            return "done"
+        for locale in self.kickoff(record)["decisions"]["locales"]:
+            run = self.locale_run(record, locale)
+            out = run / f"scripture-{locale}.json"
+            if out.is_file():
+                continue
+            self.script(record, f"经文替换 {locale}", "l2_scripture.py", "--alignment", layer1 / "scripture.json",
+                        "--span-review", receipt, "--run", run, "--locale", locale, "--out", out,
+                        "--review", run / "review.json", "--review-out", run / "review.json")
+        return "done"
+
+    def build_speech(self, record: dict, run: Path, locale: str) -> None:
+        """Revisions into the translation, reading forms for numbers, then the speech rows (the order the runbook fixes)."""
+        review = read_json(run / "review.json")
+        review["spokenForms"] = l2_scripture.spoken_forms_for(run)   # rebuilt below; a form left from an earlier wording would be refused
+        review_gates.write_json(run / "review.json", review)
+        self.script(record, f"口播稿 {locale}", "build_speech.py", "--run", run, "--review", run / "review.json")
+        self.script(record, f"口播读法 {locale}", "spoken_forms.py", "--run", run, "--locale", locale)
+        self.script(record, f"口播稿 {locale}", "build_speech.py", "--run", run, "--review", run / "review.json")
+
+    def rewrite(self, record: dict, run: Path, locale: str, mode: str, select: str, *extra) -> int:
+        out = self.script(record, f"{'口语化' if mode == 'colloquial' else '精简'} {locale}", "opus_tasks.py", "rewrite", "--run", run,
+                          "--locale", locale, "--mode", mode, "--select", select, *extra)
+        return int(json.loads(out.strip().splitlines()[-1])["accepted"])
+
+    def stage_l2_speech(self, record: dict) -> str:
+        rehearsal = bool(record.get("rehearsal"))
+        package = self.source_run(record) / "layer1" / "english-source.json"
+        for locale in self.kickoff(record)["decisions"]["locales"]:
+            run = self.locale_run(record, locale)
+            if (run / "speech-ready.json").is_file():
+                continue
+            self.worker(record, T("口播稿", "Spoken script"), locale_name(locale))
+            self.script(record, f"一致性检查 {locale}", "consistency_check.py", "--run", run, "--locale", locale)
+            self.build_speech(record, run, locale)
+            accepted = 0
+            if self.synced(record):                         # before any rendering: sentences that will not fit, said the way one would say them
+                # every sentence estimated not to fit, not only the worst ones: a sentence left out here would be
+                # condensed later without ever having been said more simply first (the order the user fixed)
+                accepted = self.rewrite(record, run, locale, "colloquial", "estimate", "--margin", "0.5", "--limit", "1000")
+                if accepted:
+                    self.build_speech(record, run, locale)
+            self.script(record, f"预检 {locale}", "preflight.py", "--stage", "full", "--run", run, "--locale", locale,
+                        *([] if rehearsal else ["--english-package", package]))
+            review_gates.write_json(run / "speech-ready.json", {"at": review_gates.now_iso(), "colloquialBeforeRender": accepted})
+        return "done"
+
+    def clear_render(self, run: Path) -> None:
+        """Everything a render and its merge produce, so a changed script is rendered and merged from nothing."""
+        for name in ("tts", "tts-before-speed", "tts-raw-before-trim"):
+            shutil.rmtree(run / name, ignore_errors=True)
+        for name in ("speed-fit.json", "tts-silence-trim.json", "track.wav", "schedule.json", "review.mp3", "dub.mp4", "dub-preview-640.mp4"):
+            (run / name).unlink(missing_ok=True)
+
+    def tts_command(self, record: dict, locale: str) -> list:
+        run, speaker = self.locale_run(record, locale), self.speaker(record)
+        checkpoint = self.checkpoint_dir(speaker["sha"])
+        if checkpoint is None:
+            raise StageError("voice", f"{speaker['name']} 的声音文件不在这台机器上", stageName=f"{notices.LOCALE_NAMES.get(locale, locale)}配音")
+        python = self.local.get("ttsPython") or str(Path.home() / "tts-runtime" / "venv" / "bin" / "python")
+        return [python, EXP / "tts_sentences.py", "--speech", run / "speech.jsonl", "--checkpoint", checkpoint, "--out", run / "tts",
+                "--device", "mps", "--dtype", "float32", "--seed", "7", "--batch-size", "8",
+                "--expect-checkpoint-sha256", speaker["sha"], "--min-available-gib", "15"]
+
+    def memory_admitted(self, record: dict, locale: str, base: list) -> bool:
+        """The renderer's own dry run says whether the model may be loaded. Too little memory is not a failure:
+        a notice goes out and the timer tries again."""
+        name = locale_name(locale)
+        probe = self.run_command([str(part) for part in base] + ["--dry-run"], cwd=str(self.work_root), capture_output=True, text=True, check=False)
+        admission = next((json.loads(line)["memoryAdmission"] for line in (probe.stdout or "").splitlines()
+                          if line.startswith("{") and "memoryAdmission" in line), None)
+        if admission and not admission.get("pass"):
+            self.notice(record, "resource.blocked", once=f"memory:{locale}:{review_gates.now_iso()[:13]}",
+                        available=f"{admission.get('availableGiB', 0):.1f}", required=f"{admission.get('requiredGiB', 15):g}")
+            self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), T("内存不够，等内存空出来再试", "not enough memory; it will try again when some is free"), state=T("等待", "Waiting"))
+            return False
+        if probe.returncode != 0 and "another TTS renderer is running" in (probe.stderr or ""):
+            # one model copy at a time on this machine (render_lock.py): the other render ends by itself
+            self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), T("这台机器上另一条配音还在跑，等它结束再开始", "another dub is still running on this machine; this one starts when it ends"), state=T("等待", "Waiting"))
+            return False
+        if probe.returncode != 0:
+            raise StageError("process", f"配音预检没过：{(probe.stderr or probe.stdout or '').strip().splitlines()[-1][:160]}", stageName=f"{name}配音")
+        return True
+
+    def stage_l3_tts(self, record: dict, locale: str) -> str:
+        run, name = self.locale_run(record, locale), locale_name(locale)
+        total = sum(1 for line in (run / "speech.jsonl").read_text(encoding="utf-8").splitlines() if line.strip())
+        rendered = lambda: len([p for p in (run / "tts").glob("s*.wav") if not p.name.endswith(".partial.wav")]) if (run / "tts").is_dir() else 0
+        if total and rendered() >= total:
+            return "done"
+        base = self.tts_command(record, locale)
+        if not self.memory_admitted(record, locale, base):
+            return "waiting"
+        progress = lambda count: T(f"{count} / {total} 句", f"{count} / {total} sentences")
+        self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), progress(0))
+        with self.heartbeat(record, T(f"{name}配音", f"{name.en} dubbing"), lambda: progress(rendered())):
+            out = self.step(record, f"配音 {locale}", base, cwd=self.work_root)
+        with (run / "tts-run.log").open("a", encoding="utf-8") as handle:
+            handle.write(out)
+        return "done"
+
+    def restore_raw(self, run: Path) -> None:
+        """Put every sentence back to the audio the renderer wrote, and drop what trimming and speed fitting
+        recorded, so the next merge trims and fits the whole track again. Both steps are deterministic: a
+        sentence that was not rendered again comes out as it was."""
+        for name in ("tts-raw-before-trim", "tts-before-speed"):       # the earliest copy wins
+            for backup in sorted((run / name).glob("s*.wav")) if (run / name).is_dir() else []:
+                if (run / "tts" / backup.name).is_file():
+                    shutil.copyfile(backup, run / "tts" / backup.name)
+                backup.unlink()
+                (run / "tts-before-speed" / backup.name).unlink(missing_ok=True)
+        for name in ("speed-fit.json", "tts-silence-trim.json"):
+            (run / name).unlink(missing_ok=True)
+
+    def stage_l3_repair(self, record: dict, locale: str) -> str:
+        """A track review that asked for changes. Opus rewords the marked sentences the way the reviewer
+        said, the batches they sit in are rendered again, and the following stages merge the track and
+        put it in front of the reviewer again. Nothing here approves anything."""
+        todo = next((item for item in (record.get("repairs") or {}).get(locale) or [] if item["state"] != "done"), None)
+        if todo is None:
+            return "done"
+        run, name = self.locale_run(record, locale), locale_name(locale)
+        folder, tag = self.store.production_dir(record["production"]), todo["round"]
+        base = self.tts_command(record, locale)
+        if "worded" not in todo:
+            self.worker(record, T(f"{name}改句", f"{name.en} fixes"), T(f"Opus 按听审意见改 {todo['issues']} 句", f"Opus rewords {todo['issues']} sentences from the review"))
+            out = self.script(record, f"改句 {locale}", "opus_tasks.py", "repair", "--run", run, "--locale", locale,
+                              "--issues", run / "repair" / f"issues-{tag}.json", "--episode", folder / "episode.json",
+                              "--brief", folder / "episode-brief.json", "--apply")
+            todo["worded"] = json.loads(out.strip().splitlines()[-1])
+            self.save(record)
+        worded = todo["worded"]
+        if worded["retranslate"] and not todo.get("speech"):
+            self.build_speech(record, run, locale)
+            todo["speech"] = True
+            self.save(record)
+        changed = worded["retranslate"] + worded["rerender"]
+        if changed:
+            batches = [json.loads(line) for line in (run / "tts" / "tts-batches.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+            windows = []
+            for unit in changed:                            # the batch a sentence was first rendered in, as repair_sentence.py finds it
+                window = next((batch["ids"] for batch in batches if unit in batch["ids"]), None)
+                if window is None:
+                    raise StageError("process", f"{unit} 不在配音批次记录里", stageName=f"{name}重配")
+                if window not in windows:
+                    windows.append(window)
+            if not self.memory_admitted(record, locale, base):
+                return "waiting"
+            self.restore_raw(run)
+            speaker, done = self.speaker(record), todo.setdefault("rendered", [])
+            for index, window in enumerate(windows):
+                if window[0] in done:
+                    continue
+                self.worker(record, T(f"{name}重配", f"{name.en} re-dub"), T(f"第 {index + 1} / {len(windows)} 批，共 {sum(map(len, windows))} 句",
+                                                                            f"batch {index + 1} of {len(windows)}, {sum(map(len, windows))} sentences in all"))
+                self.step(record, f"重配 {locale} {window[0]}", [base[0], EXP / "repair_sentence.py", "--run", run, "--id", window[0], "--local",
+                                                                "--locale", locale, "--voice", f"{speaker['key']}={base[base.index('--checkpoint') + 1]}", "--apply"],
+                          cwd=self.work_root)
+                for unit in window:                         # the copies kept from before this render no longer belong to this audio
+                    for stale in ("tts-raw-before-trim", "tts-before-speed"):
+                        (run / stale / f"{unit}.wav").unlink(missing_ok=True)
+                done.append(window[0])
+                self.save(record)
+            todo["rerenderedIds"] = sorted({unit for window in windows for unit in window})
+        todo["state"] = "done"
+        self.save(record)
+        return "done"
+
+    def stage_l3_finish(self, record: dict, locale: str) -> str:
+        run, name = self.locale_run(record, locale), locale_name(locale)
+        for stale in ("dub.mp4", "dub-preview-640.mp4"):    # finish_run keeps an existing video even after a new render
+            (run / stale).unlink(missing_ok=True)
+        self.worker(record, T(f"{name}合轨", f"{name.en} track assembly"), T("去静音、逐句对齐、合并、出审听文件", "trimming silence, aligning each sentence, merging, writing the review files"))
+        with self.heartbeat(record, T(f"{name}合轨", f"{name.en} track assembly"), lambda: T("合并与编码中", "merging and encoding")):
+            self.script(record, f"合轨 {locale}", "finish_run.py", "--run", run, *(["--gap", "0.05"] if self.synced(record) else []))
+        return "done"
+
+    def stage_l3_sync(self, record: dict, locale: str) -> str:
+        """Silence trim and per-sentence speed-up are in finish_run. If the track still lags: Opus says it
+        more colloquially, and only then Opus condenses. Each accepted rewrite means a full new render."""
+        run, name = self.locale_run(record, locale), locale_name(locale)
+        summary = read_json(run / "schedule.json")["summary"]
+        gate = {"clean": summary["sentencesOverLag8s"] == 0 and summary["maxLagSeconds"] <= LAG_THRESHOLD,
+                "maxLagSeconds": summary["maxLagSeconds"], "sentencesOverLag8s": summary["sentencesOverLag8s"]}
+        tiers = record.setdefault("sync", {}).setdefault(locale, [])
+        if not self.synced(record):
+            return "done"
+        if not tiers and (read_json(run / "speech-ready.json") or {}).get("colloquialBeforeRender"):
+            tiers.append("colloquial")                      # already said colloquially before the first render
+        if not gate["clean"] and (record.get("repairs") or {}).get(locale):
+            # the reviewer has heard this track: rewriting other sentences and rendering all of it again is not ours to decide
+            raise StageError("sync", f"按听审意见改句之后这条音轨跟不上视频：最大落后 {gate['maxLagSeconds']:.1f} 秒，"
+                                     f"{gate['sentencesOverLag8s']} 句超过 {LAG_THRESHOLD:g} 秒", stageName=f"{name}同步")
+        while not gate["clean"]:
+            mode = next((m for m in ("colloquial", "condense") if m not in tiers), None)
+            if mode is None:
+                raise StageError("sync", f"口语化和精简之后配音仍然跟不上视频：最大落后 {gate['maxLagSeconds']:.1f} 秒，"
+                                         f"{gate['sentencesOverLag8s']} 句超过 {LAG_THRESHOLD:g} 秒", stageName=f"{name}同步")
+            self.worker(record, T(f"{name}同步", f"{name.en} sync"), T("Opus 口语化落后的句子", "Opus makes the lagging sentences more colloquial") if mode == "colloquial"
+                        else T("Opus 精简仍然落后的句子", "Opus condenses the sentences that still lag"))
+            accepted = self.rewrite(record, run, locale, mode, "measured")
+            tiers.append(mode)
+            if accepted:
+                self.build_speech(record, run, locale)
+                self.clear_render(run)
+                for prefix in ("l3.tts.", "l3.finish."):
+                    record["stages"].pop(prefix + locale, None)
+                return "redo"
+        review_gates.write_json(run / "lag-loop-report.json", {
+            "schemaVersion": "sentence-first-sync-ladder-v1", "threshold": LAG_THRESHOLD, "gate": gate,
+            "method": "trim silence, per-sentence speed fit, then Opus colloquial rewrite, then Opus condensing", "rewriteTiers": tiers})
+        return "done"
+
+    def track_hashes(self, run: Path) -> dict:
+        return {"trackWavSha256": sha256_file(run / "track.wav"), "reviewMp3Sha256": sha256_file(run / "review.mp3"),
+                "sentencesJsonlSha256": sha256_file(run / "sentences.jsonl"), "translationsJsonlSha256": sha256_file(run / "translations.jsonl")}
+
+    def stage_gate_track(self, record: dict, locale: str) -> str:
+        if str(EXP) not in sys.path:
+            sys.path.insert(0, str(EXP))
+        import review_player
+        run = self.locale_run(record, locale)
+        speaker, summary = self.speaker(record), read_json(run / "schedule.json")["summary"]
+        review = read_json(run / "review.json")
+        spoken = {json.loads(line)["id"]: json.loads(line)["spokenText"] for line in (run / "speech.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()}
+        last = next((item for item in reversed((record.get("repairs") or {}).get(locale) or []) if item["state"] == "done"), None)
+        asked = {row["id"]: row for row in read_json(run / "repair" / f"repair-{last['round']}-report.json")["rows"]} if last else {}
+        again = set(last.get("rerenderedIds") or []) if last else set()
+        rows = []
+        for row in review_player.build_rows(run, {speaker["id"]: speaker["name"]}):
+            note = (review.get("revisions") or {}).get(row["id"], {}).get("note") or ""
+            flags = [flag for flag in row["flags"] if flag in ("revised", "note", "speaker")]
+            if "sync condense" in note:
+                flags.insert(0, "condensed")
+            if row["lag"] is not None and row["lag"] > 2.0:
+                flags.append("lag")
+            fix = asked.get(row["id"])
+            if fix or row["id"] in again:                   # what the last request for changes did to this sentence, first
+                flags.insert(0, {"retranslate": "fixed", "unclear": "unclear"}.get((fix or {}).get("action"), "rerendered"))
+            rows.append({"id": row["id"], "speaker": row["speaker"] or speaker["name"], "start": row["start"], "dur": row["dur"], "src": row["src"],
+                         "lag": row["lag"], "english": row["english"], "target": row["target"],
+                         "spoken": spoken.get(row["id"]) if "sync " in note else None, "flags": flags,
+                         "note": row["note"] or (note if note.startswith("audit") else ""), "dub": row["dubWav"], "source": row["srcWav"],
+                         **({"fix": {"asked": fix["reviewerNote"], "tags": fix["tags"], "did": fix["note"], "action": fix["action"],
+                                     "before": fix["before"] if fix["action"] == "retranslate" else None}} if fix else {})})
+        data = {"locale": locale,
+                "track": {"audio": "review.mp3", "seconds": summary["trackSeconds"], **{k: v for k, v in self.track_hashes(run).items() if k.startswith(("track", "review"))},
+                          "video": "dub-preview-640.mp4" if (run / "dub-preview-640.mp4").is_file() else None,
+                          "voice": T(f"{speaker['name']} 的授权声音，本机逐句合成", f"{speaker['name']}'s authorized voice, synthesized sentence by sentence on the production machine")},
+                "sync": {"mode": "synced" if self.synced(record) else "independent", "maxLagSeconds": summary["maxLagSeconds"],
+                         "over8s": summary["sentencesOverLag8s"]},
+                "previous": ({"revision": int(last["round"][1:]), "issues": last["issues"],
+                              "listeningMode": ((read_json(run / "repair" / f"issues-{last['round']}.json") or {}).get("listening") or {}).get("mode"),
+                              **{key: [row["id"] for row in rows if row["flags"][:1] == [key]] for key in ("fixed", "rerendered", "unclear")}}
+                             if last else None),
+                "rows": rows}
+        flagged = sum(1 for row in rows if row["flags"])
+        gate_id = f"l3.review.{locale}"
+        gate = self.store.open_gate(record["production"], gate_id=gate_id, kind="track", locale=locale, title=T("整轨听审", "Audio track review"),
+                                    bindings=self.track_hashes(run), data=data, assets_root=run,
+                                    summary=T(f"{clock_text(summary['trackSeconds'])} · {flagged} 句有标记 · 最大落后 {summary['maxLagSeconds']:.1f} 秒",
+                                              f"{clock_text(summary['trackSeconds']).en} · {flagged} flagged · largest lag {summary['maxLagSeconds']:.1f} s"))
+        self.notice(record, "gate.opened", kind="track", locale=locale, gate_id=gate_id, revision=gate["revision"],
+                    trackMinutes=round(summary["trackSeconds"] / 60), flagged=flagged, maxLag=f"{summary['maxLagSeconds']:.1f}")
+        return "done"
+
+    def stage_wait_tracks(self, record: dict) -> str:
+        return self.wait_for(record, [f"l3.review.{locale}" for locale in self.kickoff(record)["decisions"]["locales"]])
+
+    def apply_track(self, record: dict, item: dict) -> tuple[str, str]:
+        decision = item["decision"]
+        locale = decision["locale"]
+        run = self.locale_run(record, locale)
+        if decision["bindings"] != self.track_hashes(run):
+            raise StageError("stale", T("音轨或译文在提交后变了", "The track or its translation changed after the decision was submitted"))
+        listening = decision["payload"].get("listening") or {}
+        rounds = [{"round": entry["round"], "decisionId": entry["decisionId"], "issues": entry["issues"], "rerenderedIds": entry.get("rerenderedIds") or [],
+                   "listening": (read_json(run / "repair" / f"issues-{entry['round']}.json") or {}).get("listening") or {}}
+                  for entry in (record.get("repairs") or {}).get(locale) or []]
+        # Only problems are marked on the track page (2026-11-29): the receipt says how many sentences
+        # passed without a mark, apart from the listening that was measured.
+        scope = decision["payload"].get("approval") or {}
+        counted = all(isinstance(scope.get(name), int) and not isinstance(scope.get(name), bool) for name in ("units", "issueUnits"))
+        mode = listening.get("mode")
+        if mode == "changed_only":
+            # only what changed was heard this time: the track as a whole was reviewed the way the version before the repair was heard
+            before = (rounds[-1]["listening"].get("mode") if rounds else None)
+            mode = before if before in ("whole_track", "flagged_only") else "partial"
+        path = self.store.production_dir(record["production"]) / "reviews" / f"{locale}.json"
+        review_gates.write_json(path, {
+            "schemaVersion": "weekly-auto-track-review-v1", "locale": locale, "humanApproval": not record.get("rehearsal"),
+            "rehearsal": bool(record.get("rehearsal")), **self.track_hashes(run),
+            "trackSeconds": read_json(run / "schedule.json")["summary"]["trackSeconds"],
+            "reviewMode": mode, "reviewModeBasis": listening.get("basis"), "listening": listening,
+            "reviewScope": {"mode": scope.get("mode") or "page_checks", "units": scope.get("units"), "issueUnits": scope.get("issueUnits"),
+                            "heardUnits": scope.get("heardUnits"),
+                            "approvedByDefaultUnits": max(0, scope["units"] - scope["issueUnits"])
+                            if counted and scope.get("mode") == "default_approve_unmarked" else 0},
+            "perSentence": decision["payload"].get("rows") or {}, "decisionId": item["decisionId"],
+            "earlierRounds": rounds,
+            "reviewer": item["reviewer"], "approvedAt": item["receivedAt"],
+            "authority": self.config["authorizations"]["pageDecisions"]})
+        locales = self.kickoff(record)["decisions"]["locales"]
+        left = [l for l in locales if l != locale and not (path.parent / f"{l}.json").is_file()]
+        return sha256_file(path), (T("其余语言的整轨听审", "the track reviews for the other languages") if left
+                                   else T("演练到此结束", "the rehearsal ends here") if record.get("rehearsal")
+                                   else T("准备发布，之后需要授权", "preparing to publish; an authorization is needed after that") if self.publishes(record) else NEXT_AFTER_TRACKS)
+
+    def queue_repair(self, record: dict, item: dict) -> None:
+        """Keep the reviewer's marked sentences with the track they heard, and send this language back to the repair stage."""
+        decision = item["decision"]
+        locale = decision["locale"]
+        run = self.locale_run(record, locale)
+        if decision["bindings"] != self.track_hashes(run):
+            raise StageError("stale", T("音轨或译文在提交后变了", "The track or its translation changed after the decision was submitted"))
+        marks, tag = decision["payload"].get("rows") or {}, f"r{decision['revision']}"
+        rows = {unit: {"tags": (marks.get(unit) or {}).get("tags") or [], "note": (marks.get(unit) or {}).get("note") or ""}
+                for unit in decision["payload"]["issueIds"]}
+        (run / "repair").mkdir(exist_ok=True)
+        review_gates.write_json(run / "repair" / f"issues-{tag}.json", {
+            "schemaVersion": "weekly-auto-track-issues-v1", "locale": locale, "revision": decision["revision"], "decisionId": item["decisionId"],
+            "receivedAt": item["receivedAt"], "reviewer": item["reviewer"], "trackHashes": decision["bindings"],
+            "listening": decision["payload"].get("listening") or {}, "note": decision.get("note"), "rows": rows})
+        record.setdefault("repairs", {}).setdefault(locale, []).append({"round": tag, "decisionId": item["decisionId"], "state": "queued", "issues": len(rows)})
+        for stage in [prefix + locale for prefix in LOCALE_STAGES[1:]] + ["wait.tracks", "l3.verdict", "handoff"]:
+            record["stages"].pop(stage, None)
+
+    def stage_l3_verdict(self, record: dict) -> str:
+        folder = self.store.production_dir(record["production"]) / "reviews"
+        reviews = {locale: read_json(folder / f"{locale}.json") for locale in self.kickoff(record)["decisions"]["locales"]}
+        modes = [review["reviewMode"] for review in reviews.values()]
+        rehearsal = bool(record.get("rehearsal"))
+        out = self.work_root / "artifacts" / "sentence-first-agent" / f"{record['production']}-review" / "human-review-verdict.json"
+        first = next(iter(reviews.values()))
+        review_gates.write_json(out, {
+            "schemaVersion": "sentence-first-human-review-verdict-v1", "pageId": None,
+            "verdict": "rehearsal" if rehearsal else "approved",
+            "reviewer": f"{first['reviewer'].get('name') or first['reviewer']['login']} ({first['reviewer']['source']}, review page)",
+            "reviewedAt": max(review["approvedAt"] for review in reviews.values()),
+            "note": ("演练，不是人工听审，不能用于发布。" if rehearsal else "每种语言的结论在审核页提交；听审方式按页面实测记录，见各语言。"),
+            "reviewMode": "whole_track" if all(mode == "whole_track" for mode in modes) else "flagged_only" if all(mode in ("whole_track", "flagged_only") for mode in modes) else "partial",
+            "locales": {locale: {key: review[key] for key in ("trackWavSha256", "trackSeconds", "reviewMp3Sha256", "reviewMode", "reviewModeBasis", "approvedAt", "decisionId")}
+                        for locale, review in reviews.items()}})
+        return "done"
+
+    # ---- decisions
+    def apply_decisions(self, record: dict) -> None:
+        for item in self.store.pending(record["production"]):
+            decision, gate_id = item["decision"], item["decision"]["gateId"]
+            kind = decision["kind"]
+            done = lambda outcome, **kw: self.store.record_outcome(record["production"], gate_id, item["decisionId"], outcome, **kw)
+            try:
+                if kind not in ("decisions", "english", "track", "publish", "confirm", "poster"):
+                    raise StageError("unsupported", T("这一步还没有接到自动流程", "This step is not handled by the automatic flow yet"))
+                if decision["verdict"] == "changes_requested":
+                    edits = (decision["payload"].get("edits") or {}) if kind == "english" else {}
+                    count = sum(len(edits.get(name) or []) for name in ("replace", "splitBefore", "mergeWithPrevious", "drop"))
+                    if count:
+                        self.rebuild_english(record, item)        # the reviewer's own edits: apply them and show the next version
+                    if kind == "track":
+                        count = len(decision["payload"].get("issueIds") or [])
+                        if count:
+                            self.queue_repair(record, item)       # the marked sentences: reword, render again, show the next version
+                    following = self.poster_next(record, item) if kind == "poster" else None
+                    done("applied", next_stage=following or ((T("按提交的修改重出一版，届时再请批准", "a new version with the submitted edits, which then comes back for approval") if kind == "english"
+                                                              else T("按标出的句子改字重配，届时再请听审", "the marked sentences are reworded and re-dubbed, and the track then comes back for review")) if count else None))
+                    self.notice(record, "decision.changes_requested", kind=kind, gate_id=gate_id, locale=decision.get("locale"),
+                                once=f"changes:{item['decisionId']}", count=count or 1)
+                    continue
+                if kind == "english" and self.scripture_recut(record, item):
+                    # confirmed readings whose verses are not one per sentence: cut the table at the verses, then ask again
+                    done("applied", next_stage=T("按节重切之后，再请批准英文表", "the transcript is re-split at the verses and then comes back for approval"))
+                    self.notice(record, "decision.changes_requested", kind=kind, gate_id=gate_id, locale=None,
+                                once=f"recut:{item['decisionId']}", count=1)
+                    continue
+                receipt, following = {"decisions": self.apply_kickoff, "english": self.apply_english, "track": self.apply_track,
+                                      "publish": self.apply_publish, "confirm": self.apply_confirm, "poster": self.apply_poster}[kind](record, item)
+                done("applied", receipt_sha256=receipt, next_stage=following)
+                self.notice(record, "decision.applied", kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"applied:{item['decisionId']}", verdict="批准",
+                            reviewer=item["reviewer"].get("name") or item["reviewer"]["login"], next=following)
+            except StageError as exc:
+                if exc.error_class == "stale":
+                    done("rejected_stale", message=exc.message)
+                    self.notice(record, "decision.rejected_stale", kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"stale:{item['decisionId']}")
+                    # the notice says "open the new version": build that version from what the files are now
+                    again = {"decisions": ["gate.decisions", "wait.review"], "english": ["l1.scripture", "l1.rows", "gate.english", "wait.review"],
+                             "track": [f"gate.track.{decision.get('locale')}", "wait.tracks"],
+                             "publish": ["gate.publish", "wait.publish"], "confirm": ["gate.confirm", "wait.confirm"],
+                             "poster": ["gate.poster", "wait.poster"]}[kind]
+                    for stage in again + ["l3.verdict", "handoff"]:
+                        record["stages"].pop(stage, None)
+                else:
+                    done("failed", message=exc.message)
+                    self.notice(record, "decision.failed", kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"failed:{item['decisionId']}", reason=exc.message)
+            self.log(record["production"], "decision.handled", decisionId=item["decisionId"], gate=gate_id,
+                     outcome=self.store.outcome(record["production"], gate_id, item["decisionId"])["outcome"])
+
+    def rebuild_english(self, record: dict, item: dict, edits: dict | None = None) -> None:
+        """Apply the edits of a request for changes to the candidate it was about, and queue the next review round."""
+        run, decision = self.source_run(record), item["decision"]
+        layer1, candidate = run / "layer1", run / "layer1" / "candidate"
+        manifest = read_json(candidate / "anchor-manifest.json")
+        if decision["bindings"] != self.english_bindings(record, manifest):
+            raise StageError("stale", T("句表在提交后变了", "The transcript changed after the decision was submitted"))
+        folder = self.store.gate_dir(record["production"], decision["gateId"])
+        edits_path = folder / f"edits-{item['decisionId']}.json"
+        review_gates.write_json(edits_path, edits if edits is not None else (decision["payload"].get("edits") or {}))
+        earlier = layer1 / "candidates" / f"r{decision['revision']}"
+        earlier.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(candidate / "anchor-manifest.json", earlier / "anchor-manifest.json")
+        if (candidate / "scripture.json").is_file():
+            shutil.copyfile(candidate / "scripture.json", earlier / "scripture.json")
+        try:
+            self.step(record, "应用修改", [self.python, str(EXP / "l1_anchor.py"), "revise", "--candidate", str(earlier / "anchor-manifest.json"),
+                                       "--edits", str(edits_path), "--out", str(candidate), "--text-chunks", str(layer1 / "gpt-4o-chunks.json")])
+            if self.timeline_backend() == "whisperx":
+                self.sync_words(candidate / "anchor-manifest.json", layer1 / "words.json")
+        except StageError as exc:
+            raise StageError("process", exc.message) from exc
+        applied = read_json(candidate / "english-edits-applied.json")
+        with (layer1 / "reviewer-edits-history.ndjson").open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"decisionId": item["decisionId"], "receivedAt": item["receivedAt"], **applied}, ensure_ascii=False) + "\n")
+        for stage in ("l1.scripture", "l1.rows", "gate.english", "wait.review", "handoff"):
+            record["stages"].pop(stage, None)
+
+    def scripture_recut(self, record: dict, item: dict) -> bool:
+        """The reviewer's answer on each scripture span of an approved English table.
+
+        A confirmed reading whose verses are not one per sentence is cut at the verses first (the
+        reviewer's choice of 2026-11-29): the table is rebuilt with the cut, the confirmations follow
+        the verses into the next round, and the approval is asked again (True). Otherwise the span
+        review receipt is written for Layer 2 and the approval goes ahead (False)."""
+        run, decision = self.source_run(record), item["decision"]
+        layer1, candidate = run / "layer1", run / "layer1" / "candidate"
+        scripture = read_json(candidate / "scripture.json")
+        if scripture is None:
+            return False
+        if decision["bindings"].get("scriptureJsonSha256") != json_sha(scripture):
+            raise StageError("stale", T("读经标记在提交后变了", "The Scripture marks changed after the decision was submitted"))
+        answers = ((decision["payload"].get("scripture") or {}).get("spans")) or {}
+        spans = {span["spanId"]: span for span in scripture["spans"]}
+        if set(answers) - set(spans) or any(value not in ("confirmed", "as_spoken") for value in answers.values()):
+            raise StageError("process", T("读经结论里有不认识的段落或取值", "The Scripture answers name a reading or a value that is not known"))
+        undecided = [span_id for span_id, span in spans.items() if span["decision"]["status"] == "pending" and span_id not in answers]
+        if undecided:
+            raise StageError("process", T(f"还有 {len(undecided)} 段读经没有给结论：{'、'.join(undecided)}", f"{len(undecided)} Scripture reading(s) still have no answer: {', '.join(undecided)}"))
+        confirmed = [spans[span_id] for span_id, value in answers.items() if value == "confirmed"]
+        cuts = [span for span in confirmed if span["kind"] == "direct_quote" and span["recut"]["needed"]]
+        reviewer = dict(decision["payload"].get("edits") or {})
+        # Merges and drops renumber the table, so the spans would point at other units: mark and ask again.
+        regrouped = any(reviewer.get(name) for name in ("splitBefore", "mergeWithPrevious", "drop"))
+        if cuts or (confirmed and regrouped):
+            edits = {"replace": reviewer.get("replace") or {}, "drop": reviewer.get("drop") or [],
+                     "splitBefore": [cut for span in cuts for cut in span["recut"]["splitBefore"]],
+                     "mergeWithPrevious": sorted({*reviewer.get("mergeWithPrevious", []),
+                                                  *(unit for span in cuts for unit in span["recut"]["mergeWithPrevious"])})}
+            review_gates.write_json(layer1 / "scripture-carry.json",
+                                    {spans[span_id]["canonicalRef"]: value for span_id, value in answers.items()})
+            self.rebuild_english(record, item, edits=edits)
+            return True
+        review_gates.write_json(layer1 / "scripture.json", scripture)
+        review_gates.write_json(layer1 / "scripture-review.json", {
+            "schemaVersion": "sermon-scripture-span-review-v1", "scriptureJsonSha256": json_sha(scripture),
+            "humanApproval": not record.get("rehearsal"),
+            "reviewedBy": item["reviewer"].get("name") or item["reviewer"]["login"], "reviewedAt": item["receivedAt"],
+            "spans": [{"spanId": span_id, "decision": answers.get(span_id, "as_spoken")} for span_id in sorted(spans)]})
+        return False
+
+    def apply_kickoff(self, record: dict, item: dict) -> tuple[str, str]:
+        decision, source = item["decision"], record["source"]
+        if decision["bindings"] != self.kickoff_bindings(record):
+            raise StageError("stale", T("来源文件或页面给出的默认选项在提交后变了", "The source file, or the defaults the page offered, changed after the decision was submitted"))
+        payload = decision["payload"]
+        chosen, window = payload["decisions"], payload["window"]
+        if chosen.get("form") != "full":
+            raise StageError("unsupported", T("片段形态还不能自动处理，请在生产机上按 runbook 手工开工", "Clips can't be processed automatically yet; please start by hand on the production machine, following the runbook"))
+        if abs(window["start"]) > 0.01 or abs(window["end"] - source["durationSeconds"]) > 0.01:
+            raise StageError("unsupported", T("目前只能自动处理整段媒体；改了起止时间就要在生产机上手工处理", "Only the whole file can be processed automatically for now; a changed start or end has to be handled by hand on the production machine"))
+        speaker = next((o for o in self.speaker_options() if o["value"] == chosen.get("speakerId")), None)
+        if not speaker or any(locale not in speaker["locales"] for locale in chosen["locales"]) or not speaker["checkpointReady"]:
+            raise StageError("unsupported", T("所选讲员的声音不支持某种语言，或声音文件还没有就位", "The chosen speaker's voice does not support one of the languages, or the voice file is not in place"))
+        passages = self.kickoff_passages(record, payload)
+        path = self.store.production_dir(record["production"]) / "kickoff.json"
+        review_gates.write_json(path, {
+            "schemaVersion": "weekly-auto-kickoff-v1", "production": record["production"], "humanApproval": not record.get("rehearsal"),
+            "rehearsal": bool(record.get("rehearsal")), "decisions": chosen, "title": payload["title"], "window": window,
+            "passages": passages,
+            "deliverables": payload["deliverables"], "changedFromDefaults": payload.get("changedFromDefaults", []),
+            "sourceMediaSha256": source["sha256"], "decidedBy": item["reviewer"], "decidedAt": item["receivedAt"],
+            "decisionId": item["decisionId"], "authority": self.config["authorizations"]["pageDecisions"]})
+        record["episode"].update(speaker=speaker["label"], title=payload["title"]["titles"].get("zh-Hans") or record["episode"].get("title"))
+        following = {"rerun": T("按填写的经文段重做读经标记，英文表出新一版后再请批准", "the Scripture marks are redone for the passages entered, and a new version of the English transcript then comes for approval"),
+                     "not_applied_english_already_approved": T("英文表已经批准，读经标记没有按新填的经文段重做", "the English transcript was already approved, so the Scripture marks were not redone for the newly entered passages"),
+                     }.get(passages["detection"], T("英文表批准", "English transcript approval"))
+        if passages["unparsed"]:
+            following = T(f"{following}；经文段「{'、'.join(passages['unparsed'])}」没有认出来，没有用它",
+                          f"{following.en}; the passage “{', '.join(passages['unparsed'])}” could not be read and was not used")
+        return sha256_file(path), following
+
+    def kickoff_passages(self, record: dict, payload: dict) -> dict:
+        """The reading declared on the kickoff page, and what it did to the scripture marks.
+
+        A declared passage only widens where readings are looked for (its chapters become candidate
+        chapters), so one that cannot be read never fails the kickoff: it is recorded as not understood.
+        A changed list re-marks the candidate table right away, so an English decision made on the
+        earlier marks no longer matches its hashes and is asked again. Once the English table is
+        approved the marks are part of it and stay as they are; the record says so."""
+        current, source = self.declared_passages(record), (record.get("scripture") or {}).get("source") or "none"
+        if "passages" not in payload:                       # a page from before this field: the title table's reading stays
+            return {"declared": current, "unparsed": [], "source": source, "detection": "unchanged"}
+        texts = payload["passages"]
+        if not isinstance(texts, list) or len(texts) > 12 or any(not isinstance(text, str) or len(text) > 200 for text in texts):
+            raise StageError("process", T("开工决定里的经文段格式不对", "The passages in the kickoff decision are not in a readable form"))
+        read = l1_scripture.read_passages(texts)
+        result = {"declared": read["understood"], "unparsed": read["unparsed"], "source": "kickoff_page"}
+        layer1 = self.source_run(record) / "layer1"
+        marked = read_json(layer1 / "candidate" / "scripture.json")
+        # what the marks on disk were made with, which is what a change is measured against
+        used = list(dict.fromkeys(entry["declared"] for entry in marked["declaredPassages"])) if marked else current
+        if not self.scripture_enabled() or read["understood"] == used:
+            record["scripture"] = {"passages": read["understood"], "source": "kickoff_page"}
+            return {**result, "detection": "unchanged" if self.scripture_enabled() else "disabled"}
+        if (layer1 / "english-source.json").is_file():
+            return {**result, "detection": "not_applied_english_already_approved", "detectionUsed": used}
+        record["scripture"] = {"passages": read["understood"], "source": "kickoff_page"}
+        if marked is None:
+            return {**result, "detection": "pending"}        # the marks have not been made yet: they will use this list
+        self.stage_l1_scripture(record)
+        for stage in ("l1.rows", "gate.english", "wait.review", "handoff"):
+            record["stages"].pop(stage, None)
+        return {**result, "detection": "rerun"}
+
+    def apply_english(self, record: dict, item: dict) -> tuple[str, str]:
+        run, decision = self.source_run(record), item["decision"]
+        layer1, candidate = run / "layer1", run / "layer1" / "candidate"
+        manifest = read_json(candidate / "anchor-manifest.json")
+        if decision["bindings"] != self.english_bindings(record, manifest):
+            raise StageError("stale", T("句表在提交后变了", "The transcript changed after the decision was submitted"))
+        folder = self.store.gate_dir(record["production"], decision["gateId"])
+        edits_path = folder / f"edits-{item['decisionId']}.json"
+        review_gates.write_json(edits_path, decision["payload"].get("edits") or {})
+        record_path = folder / "decisions" / f"{item['decisionId']}.json"
+        try:
+            self.step(record, "应用修改", [self.python, str(EXP / "l1_anchor.py"), "revise", "--candidate", str(candidate / "anchor-manifest.json"),
+                                       "--edits", str(edits_path), "--out", str(layer1)])
+            if self.timeline_backend() == "whisperx":
+                self.sync_words(layer1 / "anchor-manifest.json", layer1 / "words.json")
+            timing_model = "whisperx" if self.timeline_backend() == "whisperx" else self.config["transcription"]["timingModel"]
+            timing_note = ("WhisperX wav2vec2 强制对齐提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。"
+                           if timing_model == "whisperx" else
+                           "whisper-1 提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。")
+            command = [self.python, str(EXP / "l1_english_source.py"), "--anchor", str(layer1 / "anchor-manifest.json"),
+                       "--words", str(layer1 / "words.json"), "--raw-text", str(layer1 / "raw-gpt-4o-transcribe.txt"),
+                       "--upload", str(run / "source" / "sermon-upload.mp3"), "--media", str(run / "source" / "episode.mp4"),
+                       "--review-csv", str(layer1 / "english-review.csv"), "--decision", str(record_path),
+                       "--authority", "config/weekly-sermon-auto.json#authorizations.pageDecisions",
+                       "--root", str(self.work_root), "--out", str(layer1 / "english-source.json"),
+                       "--timing-model", timing_model, "--timing-note", timing_note,
+                       "--text-model", self.config["transcription"]["textModel"]]
+            summary = json.loads(self.step(record, "英文来源包", command + (["--rehearsal"] if record.get("rehearsal") else [])).strip().splitlines()[-1])
+        except StageError as exc:
+            raise StageError("process", exc.message) from exc
+        if self.to_tracks(record):
+            return summary["receiptSha256"], T("翻译、配音，然后逐条请审核者听审", "translation and dubbing, then each track comes to its reviewer")
+        return summary["receiptSha256"], NEXT_AFTER_ENGLISH if not record.get("rehearsal") else T("演练到此结束", "the rehearsal ends here")
+
+    # ---- the loop
+    def advance(self, production: str, *, retry: bool = False) -> dict:
+        folder = self.store.production_dir(production)
+        with open(folder / "driver.lock", "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return self.store.production(production)          # another run of the driver has it
+            record = self.store.production(production)
+            self.flush_outbox(record)
+            while True:
+                self.apply_decisions(record)                        # decisions may arrive while a long stage runs
+                stage = next((name for name in self.stage_list(record) if record["stages"].get(name, {}).get("state") != "done"), None)
+                if stage is None:
+                    break
+                state = record["stages"].get(stage, {})
+                if state.get("state") == "failed" and not retry:
+                    break
+                retry = False                                       # a retry covers the one failed stage
+                was_waiting = state.get("state") == "waiting"
+                if not was_waiting:
+                    self.journal(production, stage, "started")
+                record["stages"][stage] = {"state": "running", "startedAt": review_gates.now_iso()}
+                self.save(record)
+                try:
+                    result = self.run_stage(record, stage)
+                except StageError as exc:
+                    self.journal(production, stage, "failed")
+                    record["stages"][stage] = {"state": "failed", "at": review_gates.now_iso(), "errorClass": exc.error_class, "message": exc.message}
+                    record["state"] = "blocked"
+                    self.worker(record, stage, exc.message, state=T("停下了", "Stopped"))
+                    fields = {"stageName": stage, "errorClass": exc.error_class, "message": exc.message, **exc.fields}
+                    fields = {name: value for name, value in fields.items() if "{" + name + "}" in "".join(filter(None, notices.EVENTS[exc.event][3:5]))}
+                    self.notice(record, exc.event, once=f"{exc.event}:{stage}:{record['stages'][stage]['at']}", **fields)
+                    break
+                if result == "redo":                                # earlier stages were reset; this one runs again after them
+                    self.journal(production, stage, "finished")
+                    record["stages"].pop(stage, None)
+                    self.save(record)
+                    self.log(production, "stage", stage=stage, result=result)
+                    continue
+                record["stages"][stage] = {"state": "done" if result == "done" else "waiting", "at": review_gates.now_iso()}
+                if result == "done":
+                    self.journal(production, stage, "finished")
+                elif not was_waiting:
+                    self.journal(production, stage, "waiting", "memory" if stage.startswith(("l3.tts.", "l3.repair.")) else "human review on the review page")
+                if record.get("state") == "blocked":
+                    record["state"] = "running"
+                self.save(record)
+                if result != "done":
+                    break
+                self.log(production, "stage", stage=stage, result=result)
+            self.save(record)
+            self.write_outcome(record)
+            return record
+
+
+    def archive(self, production: str, *, reason: str | None = None) -> dict:
+        """Mark a stopped production failed and move it out of the active list (the operator's decision).
+
+        The files stay under artifacts/weekly-auto/archive/<production> for audit; the driver, the review
+        hub and the cloud sync no longer list it. A published production, a production with a review page
+        still open, and one already archived are refused."""
+        try:
+            record = self.store.production(production)
+        except review_gates.GateError as exc:
+            raise SystemExit(getattr(exc, "message", str(exc))) from exc
+        if record.get("state") == "published":
+            raise SystemExit("已发布的生产不能归档")
+        if record.get("archived"):
+            raise SystemExit(f"{production} 已经归档")
+        open_gates = [gate["gateId"] for gate in self.store.gates(production) if gate["state"] in ("open", "submitted")]
+        if open_gates:
+            raise SystemExit(f"还有审核任务在等人：{'、'.join(open_gates)}；先在页面上处理，别归档")
+        failed = {name: state for name, state in record["stages"].items() if state.get("state") == "failed"}
+        record["state"] = "failed"
+        record["archived"] = {"at": review_gates.now_iso(), "by": "operator",
+                              "reason": reason or "operator archived a stopped production"}
+        self.save(record)
+        self.write_outcome(record)
+        self.log(production, "production.archived", reason=record["archived"]["reason"], failedStages=sorted(failed))
+        target = self.store.root / "archive" / production
+        if target.exists():
+            raise SystemExit(f"归档目录已存在：{target}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(self.store.production_dir(production)), str(target))
+        return {"production": production, "state": "failed", "archived": str(target.relative_to(self.work_root)),
+                "reason": record["archived"]["reason"],
+                "failedStages": {name: state.get("message") or state.get("errorClass") for name, state in failed.items()}}
+
+
+# ---------------------------------------------------------------- commands
+
+def load_trigger(args) -> dict:
+    if args.trigger:
+        return json.loads(Path(args.trigger).read_text(encoding="utf-8"))
+    raise SystemExit("start needs --trigger")
+
+
+def status_of(record: dict) -> dict:
+    return {"production": record["production"], "state": record.get("state"), "rehearsal": record.get("rehearsal"),
+            "worker": record.get("worker"), "stages": {name: state.get("state") for name, state in record.get("stages", {}).items()},
+            "failed": {name: state.get("message") for name, state in record.get("stages", {}).items() if state.get("state") == "failed"}}
+
+
+def drive_trigger_file_id(record: dict) -> str | None:
+    """The Drive file a weekly production was started from, or None for a record this driver did not make.
+
+    The store is shared with the podcast flow, whose production records carry no `trigger`. `pending` has
+    to leave those alone: keying every record by its trigger stopped the timer for three days once a
+    podcast record appeared in the same folder."""
+    trigger = record.get("trigger")
+    file = trigger.get("file") if isinstance(trigger, dict) else None
+    return file.get("id") if isinstance(file, dict) else None
+
+
+def cmd_pending(driver: Driver, args) -> int:
+    known = {}
+    for name in driver.store.productions():
+        file_id = drive_trigger_file_id(driver.store.production(name))
+        if file_id:
+            known[file_id] = name
+    triggers = sorted(Path(args.triggers).glob("*.json")) if Path(args.triggers).is_dir() else []
+    for path in triggers:
+        trigger = json.loads(path.read_text(encoding="utf-8"))
+        if trigger.get("schemaVersion") == "sermon-drive-upload-trigger-v1" and trigger["file"]["id"] not in known:
+            record = driver.start(trigger)
+            known[trigger["file"]["id"]] = record["production"]
+    for name in driver.store.productions():
+        record = driver.store.production(name)
+        if not drive_trigger_file_id(record):
+            continue                                      # a podcast production: the podcast flow moves it on
+        if record.get("state") in ("running", "blocked"):
+            print(json.dumps(status_of(driver.advance(name)), ensure_ascii=False))
+    return 0
+
+
+def agent_plists(work_root: Path, port: int, python: str, allow_host: str | None = None) -> dict[str, dict]:
+    common = {"RunAtLoad": True, "EnvironmentVariables": {"PATH": AGENT_PATH}, "WorkingDirectory": str(ROOT)}
+    here = Path(__file__).resolve().parent
+    return {
+        LABEL_REVIEW: {**common, "Label": LABEL_REVIEW, "KeepAlive": True,
+                       "ProgramArguments": [python, str(here / "review_gate_server.py"), "serve", "--work-root", str(work_root), "--port", str(port),
+                                            *(["--allow-host", allow_host] if allow_host else [])],
+                       "StandardOutPath": str(SUPPORT / "review.log"), "StandardErrorPath": str(SUPPORT / "review.log")},
+        LABEL_DRIVER: {**common, "Label": LABEL_DRIVER, "WatchPaths": [str(TRIGGERS)], "StartInterval": 300,
+                       "ProgramArguments": ["/usr/bin/caffeinate", "-i", python, str(here / "weekly_auto.py"), "--work-root", str(work_root), "pending"],
+                       "StandardOutPath": str(SUPPORT / "driver.log"), "StandardErrorPath": str(SUPPORT / "driver.log")},
+    }
+
+
+def cmd_agents(driver: Driver, args) -> int:
+    port = args.port or driver.local.get("port") or driver.config["review"]["port"]
+    # The tailnet name is read here, by the person installing, and written into this Mac's own files:
+    # a LaunchAgent cannot always ask Tailscale for it at start.
+    host = tailnet_name() or driver.local.get("reviewHost")
+    plists = agent_plists(driver.work_root, port, driver.python, host)
+    domain = f"gui/{os.getuid()}"
+    launch = lambda *a: subprocess.run(["/bin/launchctl", *a], capture_output=True, text=True, check=False)
+    folder = Path.home() / "Library" / "LaunchAgents"
+    if args.action == "print":
+        print(json.dumps(plists, ensure_ascii=False, indent=1))
+    elif args.action == "install":
+        SUPPORT.mkdir(parents=True, exist_ok=True)
+        TRIGGERS.mkdir(parents=True, exist_ok=True)
+        driver.local = {**driver.local, "workRoot": str(driver.work_root), "port": port, "python": driver.python,
+                        **({"reviewHost": host, "reviewBaseUrl": f"https://{host}:{port}"} if host else {})}
+        review_gates.write_json(SUPPORT / "local.json", driver.local)
+        for label, plist in plists.items():
+            path = folder / f"{label}.plist"
+            path.write_bytes(plistlib.dumps(plist))
+            launch("bootout", f"{domain}/{label}")
+            for _ in range(20):                                 # the old instance must be gone before the new one loads
+                if launch("print", f"{domain}/{label}").returncode != 0:
+                    break
+                time.sleep(0.25)
+            for attempt in range(3):
+                result = launch("bootstrap", domain, str(path))
+                if result.returncode == 0:
+                    break
+                time.sleep(1)
+            if result.returncode != 0:
+                print(f"{label}: {result.stderr.strip()}", file=sys.stderr)
+                return 1
+        print(json.dumps({"installed": sorted(plists), "port": port, "workRoot": str(driver.work_root), "reviewUrl": driver.review_base(),
+                          "tailscaleServe": f"tailscale serve --bg --https={port} http://127.0.0.1:{port}"}, ensure_ascii=False, indent=1))
+    elif args.action == "uninstall":
+        for label in plists:
+            launch("bootout", f"{domain}/{label}")
+            (folder / f"{label}.plist").unlink(missing_ok=True)
+        print(json.dumps({"removed": sorted(plists)}))
+    else:
+        out = {}
+        for label in plists:
+            text = launch("print", f"{domain}/{label}").stdout
+            state = re.search(r"^\s*state = (.+)$", text, re.M)
+            out[label] = {"loaded": bool(text), "state": state.group(1) if state else None}
+        print(json.dumps({"agents": out, "local": driver.local, "reviewUrl": driver.review_base()}, ensure_ascii=False, indent=1))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--work-root", type=Path, help="the checkout whose artifacts/ holds the productions (default: local.json, else this checkout)")
+    parser.add_argument("--config", type=Path, default=CONFIG)
+    parser.add_argument("--no-push", action="store_true", help="print notices instead of sending them")
+    commands = parser.add_subparsers(dest="command", required=True)
+    pending = commands.add_parser("pending", help="start new triggers and move every unfinished production on")
+    pending.add_argument("--triggers", type=Path, default=TRIGGERS)
+    archive = commands.add_parser("archive", help="mark a stopped production failed and move it out of the active list")
+    archive.add_argument("--production", required=True)
+    archive.add_argument("--reason", help="why it is archived; kept in the record and its outcome")
+    start = commands.add_parser("start", help="start a production from one trigger file")
+    start.add_argument("--trigger", type=Path)
+    start.add_argument("--rehearsal", action="store_true", help="write everything, approve nothing")
+    start.add_argument("--production")
+    start.add_argument("--through", choices=("layer1", "tracks", "publish"), help="how far this production runs by itself (default: the config)")
+    start.add_argument("--limit-units", type=int, help="rehearsal only: translate and dub just the first N sentences")
+    start.add_argument("--quiet", action="store_true", help="rehearsal only: record the notices but send none")
+    start.add_argument("--no-run", action="store_true")
+    run = commands.add_parser("run", help="move one production on")
+    run.add_argument("--production", required=True)
+    run.add_argument("--retry", action="store_true", help="retry the stage that failed, once")
+    apply = commands.add_parser("apply", help="apply stored decisions, then move on (what the review service calls)")
+    apply.add_argument("--production", required=True)
+    status = commands.add_parser("status")
+    status.add_argument("--production")
+    reconcile = commands.add_parser("reconcile", help="settle a paid request whose result was unknown")
+    reconcile.add_argument("--production", required=True)
+    reconcile.add_argument("--outcome", choices=("charged", "not_charged"), required=True)
+    rebuild = commands.add_parser("rebuild-english", help="rebuild the sentence table (with machine fixes) and reopen its review")
+    rebuild.add_argument("--production", required=True)
+    rebuild.add_argument("--fixes", type=Path, help="machine fixes: global / text / merge / drop")
+    rebuild.add_argument("--from-last-request", action="store_true",
+                         help="apply the edits of the latest request for changes instead of rebuilding from the transcript")
+    agents = commands.add_parser("agents", help="the two LaunchAgents: review service and driver")
+    agents.add_argument("action", choices=("print", "install", "uninstall", "status"))
+    agents.add_argument("--port", type=int)
+    commands.add_parser("url", help="print the address of the review pages")
+    return parser
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    local = read_json(SUPPORT / "local.json", {})
+    driver = Driver(args.work_root or local.get("workRoot") or ROOT, config_path=args.config, push=not args.no_push, local=local)
+    if args.command == "pending":
+        return cmd_pending(driver, args)
+    if args.command == "agents":
+        return cmd_agents(driver, args)
+    if args.command == "url":
+        print(driver.review_base() or "")
+        return 0 if driver.review_base() else 1
+    if args.command == "status":
+        names = [args.production] if args.production else driver.store.productions()
+        print(json.dumps([status_of(driver.store.production(name)) for name in names], ensure_ascii=False, indent=1))
+        return 0
+    if args.command == "archive":
+        print(json.dumps(driver.archive(args.production, reason=args.reason), ensure_ascii=False, indent=1))
+        return 0
+    if args.command == "start":
+        record = driver.start(load_trigger(args), rehearsal=args.rehearsal, production=args.production,
+                              through=args.through, limit_units=args.limit_units, quiet=args.quiet)
+        if not args.no_run:
+            record = driver.advance(record["production"])
+    elif args.command in ("run", "apply"):
+        record = driver.advance(args.production, retry=getattr(args, "retry", False))
+    elif args.command == "reconcile":
+        record = driver.store.production(args.production)
+        budget = driver.budget(record)
+        for entry in budget.unknown():
+            if entry["production"] == args.production:
+                budget.close(entry["id"], "settled" if args.outcome == "charged" else "released",
+                             entry["reservedUsd"] if args.outcome == "charged" else None)
+        driver.log(args.production, "budget.reconciled", outcome=args.outcome)
+    elif args.from_last_request:
+        record = driver.store.production(args.production)
+        folder = driver.store.gate_dir(args.production, "l1.english-review") / "decisions"
+        requests = [read_json(path) for path in sorted(folder.glob("*.json"))]
+        requests = [item for item in requests if item["decision"]["verdict"] == "changes_requested"]
+        if not requests:
+            raise SystemExit("no request for changes on the English table")
+        driver.rebuild_english(record, requests[-1])
+        driver.save(record)
+        record = driver.advance(args.production)
+    else:  # rebuild-english
+        record = driver.store.production(args.production)
+        layer1 = driver.source_run(record) / "layer1"
+        if args.fixes:
+            shutil.copyfile(args.fixes, layer1 / "english-fixes.json")
+        shutil.rmtree(layer1 / "candidate", ignore_errors=True)
+        for stage in ("l1.anchor", "l1.rows", "gate.english", "wait.review", "handoff"):
+            record["stages"].pop(stage, None)
+        driver.save(record)
+        record = driver.advance(args.production)
+    print(json.dumps(status_of(record), ensure_ascii=False, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

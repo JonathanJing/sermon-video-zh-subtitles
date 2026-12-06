@@ -1,0 +1,278 @@
+{
+ "schemaVersion": "sermon-review-gate-v1",
+ "gateId": "l4.publish.authorization",
+ "kind": "publish",
+ "production": "demo-20261129-sample",
+ "locale": null,
+ "title": "发布授权",
+ "titleEn": "Publish authorization",
+ "state": "open",
+ "revision": 1,
+ "openedAt": "2026-11-29T03:40:00+00:00",
+ "bindings": {
+  "publishIntentId": "20261129-week12-01",
+  "stage1SealSha256": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+  "release.zh-Hans": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+  "release.ko": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e",
+  "release.es": "8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f",
+  "humanReviewVerdictSha256": "9090909090909090909090909090909090909090909090909090909090909090"
+ },
+ "labels": {
+  "machineGenerated": true,
+  "humanApproval": false
+ },
+ "episode": {
+  "sunday": "2026-11-29",
+  "title": "演示讲题",
+  "speaker": "示例讲员"
+ },
+ "viewer": {
+  "login": "reviewer@example.com",
+  "name": "演示审核者",
+  "source": "demo"
+ },
+ "assetsBase": "files/",
+ "data": {
+  "intent": {
+   "id": "20261129-week12-01",
+   "pageId": "demo-sample-20261129",
+   "environment": "production",
+   "origin": "https://example.invalid",
+   "kindLabel": "首次发布",
+   "kindLabelEn": "First release",
+   "preparedAt": "2026-11-29T05:40:00+00:00"
+  },
+  "page": {
+   "date": "2026-11-29",
+   "speaker": "示例讲员",
+   "reviewLabel": "AI 合成配音 · 已人工审核（human_reviewed）",
+   "reviewLabelEn": "AI-synthesized dub · human reviewed (human_reviewed)",
+   "titleCheck": {
+    "mode": "table",
+    "ok": true,
+    "detail": "三语标题与标题表一致",
+    "detailEn": "The titles in all three languages match the title table"
+   },
+   "locales": [
+    {
+     "locale": "zh-Hans",
+     "category": "周日证道",
+     "title": "演示讲题",
+     "series": "示例系列",
+     "scripture": "示例书 1:1–10",
+     "badge": "周日证道 · AI 合成配音 · 已人工审核",
+     "note": "AI 合成配音，与原视频同步。本项目与来源教会无隶属关系。",
+     "url": "https://example.invalid/pages/demo-sample-20261129/zh-Hans/index.html"
+    },
+    {
+     "locale": "ko",
+     "category": "주일 설교",
+     "title": "예시 제목",
+     "series": "예시 시리즈",
+     "scripture": "예시서 1:1-10",
+     "badge": "주일 설교 · AI 합성 음성 · 검토 완료",
+     "note": "AI 합성 음성 더빙으로 원본 영상과 동기화됩니다.",
+     "url": "https://example.invalid/pages/demo-sample-20261129/ko/index.html"
+    },
+    {
+     "locale": "es",
+     "category": "Sermón del domingo",
+     "title": "Título de ejemplo",
+     "series": "Serie de ejemplo",
+     "scripture": "Libro de ejemplo 1:1-10",
+     "badge": "Sermón del domingo · Voz sintetizada por IA · Revisado",
+     "note": "Doblaje con voz sintetizada por IA, sincronizado con el video original.",
+     "url": "https://example.invalid/pages/demo-sample-20261129/es/index.html"
+    }
+   ]
+  },
+  "preconditions": [
+   {
+    "key": "english",
+    "label": "英文来源包已人工批准",
+    "labelEn": "English source package approved by a person",
+    "ok": true,
+    "detail": "机器核对：收据覆盖全部句子，哈希一致",
+    "detailEn": "Machine check: the approval record covers every sentence, and the file versions match"
+   },
+   {
+    "key": "reviews",
+    "label": "三语听审收据为通过，音轨哈希与当前文件一致",
+    "labelEn": "Every language's track review is approved, and the track files match",
+    "ok": true,
+    "detail": "机器核对：中文整轨、韩语只听标记、西班牙语整轨",
+    "detailEn": "Machine check: Chinese full track, Korean flagged only, Spanish full track"
+   },
+   {
+    "key": "preflight",
+    "label": "发布 preflight 通过",
+    "labelEn": "Publish preflight passed",
+    "ok": true,
+    "detail": "机器核对：标题表、决策文件、journal 门禁",
+    "detailEn": "Machine check: title table, decision file, journal checks"
+   },
+   {
+    "key": "publishCheck",
+    "label": "发布前哈希绑定检查通过",
+    "labelEn": "Pre-publish file-version check passed",
+    "ok": true,
+    "detail": "机器核对：目录、release、文稿、字幕、英文对照没有旧哈希",
+    "detailEn": "Machine check: no stale file versions in the catalog, release, transcript, captions or English reference"
+   },
+   {
+    "key": "devGate",
+    "label": "候选快照在 dev 过了发布完整性门禁",
+    "labelEn": "Candidate snapshot passed the release integrity checks on dev",
+    "ok": true,
+    "detail": "机器核对：--require-guide --require-alignment",
+    "detailEn": "Machine check: --require-guide --require-alignment"
+   },
+   {
+    "key": "concurrency",
+    "label": "同一页面没有其他代理在改",
+    "labelEn": "No other agent is changing this page",
+    "ok": true,
+    "detail": "机器核对：登记表里没有进行中的任务",
+    "detailEn": "Machine check: the register has no task in progress"
+   }
+  ],
+  "deliverables": [
+   {
+    "n": 1,
+    "label": "页面 + 三语 assets（page/content/audio/captions）",
+    "labelEn": "Page + assets in three languages (page/content/audio/captions)",
+    "deliver": true,
+    "state": "ready",
+    "evidence": "assets 目录 + HTTP 逐文件 SHA",
+    "evidenceEn": "assets folder + per-file checksum check over HTTP",
+    "reason": null
+   },
+   {
+    "n": 2,
+    "label": "release 包",
+    "labelEn": "Release package",
+    "deliver": true,
+    "state": "ready",
+    "evidence": "assets/releases/*.json",
+    "reason": null
+   },
+   {
+    "n": 3,
+    "label": "目录（multilingual-v5/v4/v3）",
+    "labelEn": "Catalog (multilingual-v5/v4/v3)",
+    "deliver": true,
+    "state": "ready",
+    "evidence": "stage2 快照 + readback",
+    "evidenceEn": "stage2 snapshot + read back",
+    "reason": null
+   },
+   {
+    "n": 4,
+    "label": "英文对照 /english-reference/<pageId>.json",
+    "labelEn": "English reference /english-reference/<pageId>.json",
+    "deliver": true,
+    "state": "ready",
+    "evidence": "stage-english-reference + readback",
+    "reason": null
+   },
+   {
+    "n": 5,
+    "label": "现场对齐（sidecar + 每语指纹索引）",
+    "labelEn": "Live alignment (sidecar + per-language fingerprint index)",
+    "deliver": true,
+    "state": "ready",
+    "evidence": "/alignment/<pageId>.json + gate --require-alignment",
+    "reason": null
+   },
+   {
+    "n": 6,
+    "label": "研读手册条目",
+    "labelEn": "Study guide entry",
+    "deliver": true,
+    "state": "ready",
+    "evidence": "candidate 快照 + gate --require-guide",
+    "evidenceEn": "candidate snapshot + release checks with --require-guide",
+    "reason": null
+   },
+   {
+    "n": 7,
+    "label": "统计目录",
+    "labelEn": "Statistics catalog",
+    "deliver": false,
+    "state": "ready",
+    "evidence": "函数 updateTime + 三语 /api/session 200",
+    "evidenceEn": "function update time + /api/session 200 in three languages",
+    "reason": "统计目录函数本周在迁移，下一次发布意图补"
+   }
+  ],
+  "deployments": [
+   {
+    "n": 1,
+    "label": "页面与三语资产",
+    "labelEn": "The page and its assets in three languages",
+    "changes": [
+     "/pages/demo-sample-20261129/…",
+     "/content/demo-sample-20261129/…",
+     "/captions/demo-sample-20261129/…",
+     "三语 MP3"
+    ],
+    "changesEn": [
+     "/pages/demo-sample-20261129/…",
+     "/content/demo-sample-20261129/…",
+     "/captions/demo-sample-20261129/…",
+     "MP3s in three languages"
+    ],
+    "touchesOtherPages": false,
+    "otherPagesNote": null,
+    "verify": "逐文件 HTTP 核对 SHA，MP3 支持 Range",
+    "verifyEn": "per-file checksum check over HTTP; the MP3s support range requests"
+   },
+   {
+    "n": 2,
+    "label": "release 与目录 v5/v4/v3",
+    "labelEn": "Release and catalogs v5/v4/v3",
+    "changes": [
+     "三语 release",
+     "multilingual-v5/v4/v3 目录"
+    ],
+    "changesEn": [
+     "releases in three languages",
+     "multilingual-v5/v4/v3 catalogs"
+    ],
+    "touchesOtherPages": true,
+    "otherPagesNote": "目录是所有页面共用的：这次会把默认打开的页面改成本页，并把上一期排到第二位。其他页面自己的内容不变。",
+    "otherPagesNoteEn": "The catalog is shared by every page: this makes this page the one opened by default and moves last week's to second place. Other pages' own content does not change.",
+    "verify": "回读线上目录，核对 v4/v3 与 v5 投影一致",
+    "verifyEn": "reading the live catalog back and checking that v4/v3 match the v5 projection"
+   },
+   {
+    "n": 3,
+    "label": "英文对照、现场对齐与研读手册条目",
+    "labelEn": "English reference, live alignment and study guide entry",
+    "changes": [
+     "/english-reference/demo-sample-20261129.json",
+     "/alignment/demo-sample-20261129.json",
+     "/weekly-guides/manifest-v1.json"
+    ],
+    "touchesOtherPages": true,
+    "otherPagesNote": "研读手册清单是共用文件：这次只追加本期一条，不改已有条目。",
+    "otherPagesNoteEn": "The study guide list is a shared file: this only adds this week's entry and changes no existing one.",
+    "verify": "发布完整性门禁 --require-guide --require-alignment",
+    "verifyEn": "release integrity checks with --require-guide --require-alignment"
+   }
+  ],
+  "afterPublish": [
+   "过发布完整性门禁；不过就停下并通知",
+   "三种语言的浏览器自动检查",
+   "推送「发布后确认」，请审核者在手机上查看",
+   "导出运行报告并开 docs PR"
+  ],
+  "afterPublishEn": [
+   "The release integrity checks; if they fail, everything stops and a notice is sent",
+   "An automated browser check in three languages",
+   "A notice for the “After-publish check”, asking a reviewer to look on a phone",
+   "Exporting the run report and opening a docs PR"
+  ]
+ },
+ "lastDecision": null
+}

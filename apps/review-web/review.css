@@ -1,0 +1,267 @@
+/* Review pages. Dark first; light is the reviewer's override (data-theme), not the system's.
+   No inline styles anywhere: the pages are served with style-src 'self'. Tokens match listening-web. */
+:root {
+  color-scheme: dark;
+  --bg:#141b1a; --surface:#1b2423; --surface-soft:#222e2b; --input:#17201e;
+  --ink:#e2e5db; --muted:#a6b6ad; --line:#344447; --control-line:#657a78; --focus:#b7cbb2;
+  --accent:#a6beb3; --accent-ink:#141b1a; --accent-hover:#bbd0c5;
+  --selected:#2b403b; --selected-ink:#d1e4d6;
+  --warning:#d7b485; --warning-bg:#382f22; --success:#a0c6af; --success-bg:#263b31;
+  --danger:#e3a08f; --danger-bg:#3d2824; --backdrop:#050b0ddd;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg:#f5f3eb; --surface:#fffef8; --surface-soft:#edf2eb; --input:#fffef8;
+  --ink:#173238; --muted:#586d66; --line:#dde5e1; --control-line:#85978e; --focus:#287a83;
+  --accent:#197474; --accent-ink:#fffef8; --accent-hover:#105d5e;
+  --selected:#e1ece2; --selected-ink:#125b57;
+  --warning:#8d5035; --warning-bg:#f5ead2; --success:#276149; --success-bg:#e1eee6;
+  --danger:#9c3b2b; --danger-bg:#f6e2dc; --backdrop:#102f2cd0;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+  padding-bottom: calc(118px + env(safe-area-inset-bottom));
+}
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 19px; line-height: 1.3; }
+h2 { font-size: 16px; }
+h3 { font-size: 14px; color: var(--muted); font-weight: 600; }
+a { color: var(--accent); }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+
+/* Header */
+.top {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.top .back { text-decoration: none; white-space: nowrap; font-size: 14px; }
+.top button.ghost { flex: none; white-space: nowrap; }
+.top #theme-toggle { margin-left: -6px; }
+/* English is filled in by i18n.mjs; until it has run, the Chinese in the HTML stays out of sight (theme.js fails open). */
+html[data-lang="en"]:not([data-i18n="ready"]) body { visibility: hidden; }
+html[data-lang="en"] body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+.top-title { flex: 1; min-width: 0; }
+.top-title .sub { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-title .who { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* State strip: says plainly what the reader is looking at */
+.label-strip { margin: 0; padding: 9px 16px; font-size: 14px; border-bottom: 1px solid var(--line); background: var(--surface-soft); }
+.label-strip strong { margin-right: 8px; }
+.label-strip[data-state="open"] { background: var(--warning-bg); color: var(--warning); }
+.label-strip[data-state="applied"] { background: var(--success-bg); color: var(--success); }
+.label-strip[data-state="stale"], .label-strip[data-state="error"] { background: var(--danger-bg); color: var(--danger); }
+/* A step is waiting for a person: a reminder, and the way to the decision, at the top of the page. */
+.label-strip.needs-review { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.label-strip.needs-review strong { font-size: 15px; }
+.label-strip .strip-go { margin-left: auto; color: inherit; font-weight: 600; white-space: nowrap; }
+
+main { max-width: 960px; margin: 0 auto; padding: 14px 16px; display: grid; gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
+.card > header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.lead { color: var(--muted); font-size: 14px; }
+
+/* Key/value facts */
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 14px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+details.bindings summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+details.bindings .kv { margin-top: 8px; }
+
+/* Buttons and inputs */
+button, .button {
+  font: inherit; color: var(--ink); background: var(--surface-soft); border: 1px solid var(--control-line);
+  border-radius: 10px; padding: 9px 14px; min-height: 44px; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+button:not(:disabled):active { transform: scale(.97); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button.primary:not(:disabled):hover { background: var(--accent-hover); }
+button.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
+button.ghost { background: transparent; border-color: var(--line); min-height: 34px; padding: 5px 10px; font-size: 13px; }
+button.small { min-height: 38px; padding: 5px 11px; font-size: 14px; }
+button[aria-pressed="true"] { background: var(--selected); color: var(--selected-ink); border-color: var(--accent); }
+input[type="text"], input[type="number"], textarea, select {
+  font: inherit; color: var(--ink); background: var(--input); border: 1px solid var(--control-line);
+  border-radius: 9px; padding: 9px 10px; width: 100%;
+}
+textarea { min-height: 76px; resize: vertical; }
+label.field { display: grid; gap: 4px; font-size: 14px; }
+label.field > span { color: var(--muted); }
+
+/* Segmented choice and filter chips. Filter rows scroll sideways on a phone instead of stacking four lines high. */
+.seg, .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { min-height: 38px; padding: 4px 13px; font-size: 14px; border-radius: 999px; white-space: nowrap; }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px; padding: 2px 14px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.chips.scroll::-webkit-scrollbar { display: none; }
+.chips.scroll button { flex: none; scroll-snap-align: start; }
+
+/* Flags */
+.flag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.flag.warn { color: var(--warning); border-color: var(--warning); }
+.flag.bad { color: var(--danger); border-color: var(--danger); }
+.flag.good { color: var(--success); border-color: var(--success); }
+
+/* Rows (sentences, checks, deliverables) */
+.rows { display: grid; gap: 8px; }
+.posters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.posters figure { margin: 0; display: grid; gap: 4px; }
+.posters img { width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); }
+.posters figcaption { font-size: 13px; color: var(--muted); text-align: center; }
+.row { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 6px; background: var(--surface); }
+.row.flagged { border-left: 4px solid var(--warning); }
+.row.issue { border-left: 4px solid var(--danger); }
+.row.pass { border-left: 4px solid var(--success); }
+.row.dropped { opacity: .5; }
+.row.dropped .text { text-decoration: line-through; }
+.row.current { box-shadow: 0 0 0 2px var(--focus); }
+.row-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.row-head .id { font-family: ui-monospace, Menlo, monospace; }
+.row .text { font-size: 16px; overflow-wrap: anywhere; }
+.row .secondary { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.row .before { color: var(--muted); font-size: 13px; text-decoration: line-through; }
+.row-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.scripture-span { border: 1px dashed var(--warning); border-radius: 8px; padding: 8px; display: grid; gap: 4px; background: var(--warning-bg); }
+.scripture-span .scripture-title { font-weight: 600; }
+.play { min-width: 42px; }
+
+/* Checks */
+.checks { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.checks legend { padding: 0; font-weight: 600; margin-bottom: 6px; }
+.check { display: grid; grid-template-columns: 26px 1fr; gap: 8px; align-items: start; padding: 8px; border: 1px solid var(--line); border-radius: 9px; }
+.check input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--accent); }
+.check small { display: block; color: var(--muted); }
+
+/* Status list (preconditions, deliverables, timeline) */
+.status-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.status-list li { display: grid; grid-template-columns: 26px 1fr; gap: 8px; padding: 9px; border: 1px solid var(--line); border-radius: 9px; }
+.status-list .mark { font-weight: 700; text-align: center; }
+.status-list li[data-ok="true"] .mark { color: var(--success); }
+.status-list li[data-ok="false"] { border-color: var(--danger); }
+.status-list li[data-ok="false"] .mark { color: var(--danger); }
+.status-list small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Row actions: one problem toggle per row, pushed to the right edge */
+.row-tools .push { margin-left: auto; }
+button.link { min-height: 30px; padding: 2px 8px; font-size: 13px; background: transparent; border-color: var(--line); color: var(--accent); border-radius: 999px; }
+details.card:not([open]) { gap: 0; }
+button.issue-toggle[aria-pressed="true"] { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); font-weight: 600; }
+.row.issue .issue-box { display: grid; gap: 8px; padding: 8px; border-radius: 9px; background: var(--danger-bg); }
+
+.gate-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.gate-item { display: grid; grid-template-columns: 1fr max-content; gap: 4px 12px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; text-decoration: none; }
+.gate-item[data-state="open"] { border-color: var(--warning); background: var(--warning-bg); }
+.gate-item[data-state="applied"] .gate-state { color: var(--success); }
+.gate-item[data-state="pending"], .gate-item[data-state="skipped"] { opacity: .6; }
+.gate-item .gate-title { font-weight: 600; }
+.gate-item .gate-summary { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.gate-item[data-state="open"] .gate-title { font-size: 17px; }
+.gate-item[data-state="open"] .gate-state { color: var(--warning); font-weight: 600; }
+.gate-item[data-state="open"] .gate-go { grid-column: 1 / -1; justify-self: stretch; text-align: center; margin-top: 6px; padding: 11px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.gate-list.compact .gate-item { padding: 9px 12px; }
+.gate-list.compact .gate-summary { font-size: 12px; }
+.overall { display: grid; gap: 6px; }
+.overall .count { font-size: 14px; color: var(--muted); }
+.gate-state { font-size: 13px; white-space: nowrap; }
+
+/* Progress */
+progress { width: 100%; height: 10px; accent-color: var(--accent); }
+audio, video { width: 100%; }
+video { border-radius: 10px; background: #000; max-height: 46vh; }
+
+/* Sticky decision bar: within thumb reach. Approve is the wide button on the right. */
+.actions {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line);
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); display: grid; gap: 6px;
+  box-shadow: 0 -6px 18px #0000002a;
+}
+.actions .buttons { display: grid; grid-template-columns: 1fr 1.7fr; gap: 10px; max-width: 960px; width: 100%; margin: 0 auto; }
+.actions .buttons button { min-height: 50px; font-size: 16px; }
+.actions .hint { font-size: 13px; color: var(--muted); text-align: center; min-height: 18px; }
+.actions .hint[data-blocked="true"] { color: var(--warning); }
+#passages-read[data-blocked="true"] { color: var(--warning); }
+.actions[data-closed="true"] .buttons { display: none; }
+.actions .player { display: grid; gap: 4px; max-width: 960px; width: 100%; margin: 0 auto; }
+.actions .player audio { height: 40px; }
+.actions .player .player-line { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.actions .player .player-line progress { flex: 1; height: 6px; }
+body[data-kind="track"] { padding-bottom: calc(200px + env(safe-area-inset-bottom)); }
+
+/* What approving confirms: read, not ticked */
+.affirms { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.affirms li { display: grid; grid-template-columns: 22px 1fr; gap: 6px; padding: 6px 2px; font-size: 14px; }
+.affirms li::before { content: "✓"; color: var(--success); font-weight: 700; text-align: center; }
+.affirms small { display: block; color: var(--muted); font-size: 13px; }
+.default-note { font-size: 14px; padding: 10px 12px; border-radius: 9px; background: var(--success-bg); color: var(--success); }
+
+/* Long explanations fold away on a phone */
+details.explain > summary { cursor: pointer; color: var(--muted); font-size: 13px; list-style: none; }
+details.explain > summary::before { content: "ⓘ "; }
+details.explain[open] > summary { margin-bottom: 6px; }
+
+/* Confirm dialog */
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); padding: 18px; width: min(560px, calc(100vw - 32px)); }
+/* On a phone the confirm dialog is a bottom sheet, so "确认提交" lands where the thumb already is. */
+@media (max-width: 719px) {
+  dialog[open] { margin: auto 0 0; width: 100vw; max-width: 100vw; border-radius: 16px 16px 0 0; padding: 18px 16px calc(14px + env(safe-area-inset-bottom)); max-height: 85vh; overflow: auto; }
+  dialog .buttons button { min-height: 50px; }
+}
+dialog::backdrop { background: var(--backdrop); }
+dialog h2 { margin-bottom: 10px; }
+dialog ul { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 4px; }
+dialog .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.error { color: var(--danger); font-size: 14px; }
+
+/* Result after submit */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.steps li { padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); }
+.steps li[data-done="true"] { color: var(--success); border-color: var(--success); }
+.steps li[data-done="failed"] { color: var(--danger); border-color: var(--danger); }
+pre.json { margin: 0; padding: 10px; background: var(--input); border: 1px solid var(--line); border-radius: 9px; overflow: auto; max-height: 50vh; font-size: 12px; }
+
+/* Text blocks (study content, metadata preview) */
+.prose { display: grid; gap: 8px; }
+.prose p { white-space: pre-wrap; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.grid-2 { display: grid; gap: 10px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.toolbar input[type="text"] { flex: 1; min-width: 160px; }
+
+@media (min-width: 720px) {
+  .grid-2 { grid-template-columns: 1fr 1fr; }
+  .actions .hint { text-align: right; max-width: 960px; width: 100%; margin: 0 auto; }
+}
+
+/* The hub's layer strip: where the production is in the four-layer contract. */
+.layers { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.layers li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--line); font-size: 13px; color: var(--muted); white-space: nowrap; }
+.layers li .layer-id { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; opacity: .85; }
+.layers li .layer-mark { font-weight: 600; }
+.layers li[data-state="done"] { color: var(--success); border-color: var(--success); }
+.layers li[data-state="running"] { color: var(--ink); border-color: var(--warning); background: var(--warning-bg); }
+#locale-progress:empty { display: none; }
+
+/* Review rounds and the stage timeline: what ran, when, and what was sent back. */
+#eta:empty, #reviews:empty { display: none; }
+.history summary { cursor: pointer; font-size: 14px; color: var(--muted); }
+.rounds { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.rounds li { display: flex; gap: 8px; flex-wrap: wrap; }
+.rounds li[data-state="returned"] { color: var(--warning); }
+.rounds li[data-state="decided"] .round-id { color: var(--success); }
+.round-id { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.steps li { display: grid; grid-template-columns: 1fr max-content max-content; gap: 8px; align-items: baseline; color: var(--muted); }
+.steps li .stage { color: var(--ink); }
+.steps li[data-state="running"] .stage { color: var(--warning); }
+.steps li[data-state="failed"] .stage { color: var(--danger); }
+.steps .times { font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; }

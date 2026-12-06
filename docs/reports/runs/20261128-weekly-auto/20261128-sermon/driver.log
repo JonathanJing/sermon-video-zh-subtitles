@@ -1,0 +1,280 @@
+Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+{
+ "production": "20261128-sermon",
+ "state": "running",
+ "rehearsal": false,
+ "worker": {
+  "lastSeenAt": "2026-11-29T04:01:21+00:00",
+  "state": "等待",
+  "stage": "等你审核",
+  "detail": "开工确认"
+ },
+ "stages": {
+  "source.accept": "done",
+  "source.download": "done",
+  "source.derive": "done",
+  "gate.decisions": "done",
+  "l1.prompt": "done",
+  "l1.transcribe": "done",
+  "l1.whisperx": "done",
+  "l1.anchor": "done",
+  "l1.rows": "done",
+  "gate.english": "done",
+  "wait.review": "waiting"
+ },
+ "failed": {}
+}
+Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+{
+ "production": "20261128-sermon",
+ "state": "running",
+ "rehearsal": false,
+ "worker": {
+  "lastSeenAt": "2026-11-29T04:53:33+00:00",
+... 252 lines omitted; 38 error-like lines, 38 kept below ...
+[line 69]  "failed": {}
+[line 71] Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+[line 72] Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+[line 73] Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+[line 74] Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+[line 75] Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+[line 76] Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+[line 113]  "failed": {}
+[line 115] Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+[line 116] Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+[line 117] Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+[line 118] Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+[line 119] Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+[line 120] Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+[line 160]  "failed": {}
+[line 162] Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+[line 163] Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+[line 164] Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+[line 165] Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+[line 166] Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+[line 167] Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+[line 212]  "failed": {}
+[line 214] Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+[line 215] Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+[line 216] Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+[line 217] Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+[line 218] Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+[line 219] Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+[line 272]  "failed": {}
+[line 274] Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+[line 275] Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+[line 276] Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+[line 277] Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+[line 278] Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+[line 279] Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+[line 280] Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+[line 281] Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+[line 282] Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+... end of omitted section ...
+ "stages": {
+  "source.accept": "done",
+  "source.download": "done",
+  "source.derive": "done",
+  "gate.decisions": "done",
+  "l1.prompt": "done",
+  "l1.transcribe": "done",
+  "l1.whisperx": "done",
+  "l1.anchor": "done",
+  "l1.rows": "done",
+  "gate.english": "done",
+  "wait.review": "done",
+  "l2.start": "done",
+  "l2.brief": "done",
+  "l2.translate": "done",
+  "l2.audit": "done",
+  "l2.speech": "done",
+  "l3.tts.zh-Hans": "done",
+  "l3.repair.zh-Hans": "done",
+  "l3.finish.zh-Hans": "done",
+  "l3.sync.zh-Hans": "done",
+  "gate.track.zh-Hans": "done",
+  "l3.repair.ko": "done",
+  "l3.tts.ko": "done",
+  "l3.finish.ko": "done",
+  "l3.sync.ko": "done",
+  "gate.track.ko": "done",
+  "l3.repair.es": "done",
+  "l3.tts.es": "done",
+  "l3.finish.es": "done",
+  "l3.sync.es": "done",
+  "gate.track.es": "done",
+  "wait.tracks": "done",
+  "l3.verdict": "done",
+  "l4.config": "done",
+  "l4.preflight": "done",
+  "l4.assets": "done",
+  "l4.fingerprint": "done",
+  "l4.stage1": "done",
+  "gate.publish": "done",
+  "wait.publish": "done",
+  "l4.deploy1": "done",
+  "l4.verify": "done",
+  "l4.stage2": "done",
+  "l4.deploy2": "done",
+  "l4.readback": "done",
+  "l4.gate": "done",
+  "gate.confirm": "done",
+  "poster.design": "done",
+  "poster.artwork": "done",
+  "poster.compose": "done",
+  "gate.poster": "done",
+  "wait.poster": "waiting"
+ },
+ "failed": {}
+}
+Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+{
+ "production": "20261128-sermon",
+ "state": "running",
+ "rehearsal": false,
+ "worker": {
+  "lastSeenAt": "2026-11-29T07:17:06+00:00",
+  "state": "等待",
+  "stage": "等你审核",
+  "detail": "海报"
+ },
+ "stages": {
+  "source.accept": "done",
+  "source.download": "done",
+  "source.derive": "done",
+  "gate.decisions": "done",
+  "l1.prompt": "done",
+  "l1.transcribe": "done",
+  "l1.whisperx": "done",
+  "l1.anchor": "done",
+  "l1.rows": "done",
+  "gate.english": "done",
+  "wait.review": "done",
+  "l2.start": "done",
+  "l2.brief": "done",
+  "l2.translate": "done",
+  "l2.audit": "done",
+  "l2.speech": "done",
+  "l3.tts.zh-Hans": "done",
+  "l3.repair.zh-Hans": "done",
+  "l3.finish.zh-Hans": "done",
+  "l3.sync.zh-Hans": "done",
+  "gate.track.zh-Hans": "done",
+  "l3.repair.ko": "done",
+  "l3.tts.ko": "done",
+  "l3.finish.ko": "done",
+  "l3.sync.ko": "done",
+  "gate.track.ko": "done",
+  "l3.repair.es": "done",
+  "l3.tts.es": "done",
+  "l3.finish.es": "done",
+  "l3.sync.es": "done",
+  "gate.track.es": "done",
+  "wait.tracks": "done",
+  "l3.verdict": "done",
+  "l4.config": "done",
+  "l4.preflight": "done",
+  "l4.assets": "done",
+  "l4.fingerprint": "done",
+  "l4.stage1": "done",
+  "gate.publish": "done",
+  "wait.publish": "done",
+  "l4.deploy1": "done",
+  "l4.verify": "done",
+  "l4.stage2": "done",
+  "l4.deploy2": "done",
+  "l4.readback": "done",
+  "l4.gate": "done",
+  "gate.confirm": "done",
+  "poster.design": "done",
+  "poster.artwork": "done",
+  "poster.compose": "done",
+  "gate.poster": "done",
+  "wait.poster": "waiting"
+ },
+ "failed": {}
+}
+Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 1/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 2/3): HTTP Error 400: Bad Request
+Bark push to bark-mbp14 failed (attempt 3/3): HTTP Error 400: Bad Request
+{
+ "production": "20261128-sermon",
+ "state": "published",
+ "rehearsal": false,
+ "worker": {
+  "lastSeenAt": "2026-11-29T07:21:06+00:00",
+  "state": "空闲",
+  "stage": "已发布",
+  "detail": "页面已上线并经你确认"
+ },
+ "stages": {
+  "source.accept": "done",
+  "source.download": "done",
+  "source.derive": "done",
+  "gate.decisions": "done",
+  "l1.prompt": "done",
+  "l1.transcribe": "done",
+  "l1.whisperx": "done",
+  "l1.anchor": "done",
+  "l1.rows": "done",
+  "gate.english": "done",
+  "wait.review": "done",
+  "l2.start": "done",
+  "l2.brief": "done",
+  "l2.translate": "done",
+  "l2.audit": "done",
+  "l2.speech": "done",
+  "l3.tts.zh-Hans": "done",
+  "l3.repair.zh-Hans": "done",
+  "l3.finish.zh-Hans": "done",
+  "l3.sync.zh-Hans": "done",
+  "gate.track.zh-Hans": "done",
+  "l3.repair.ko": "done",
+  "l3.tts.ko": "done",
+  "l3.finish.ko": "done",
+  "l3.sync.ko": "done",
+  "gate.track.ko": "done",
+  "l3.repair.es": "done",
+  "l3.tts.es": "done",
+  "l3.finish.es": "done",
+  "l3.sync.es": "done",
+  "gate.track.es": "done",
+  "wait.tracks": "done",
+  "l3.verdict": "done",
+  "l4.config": "done",
+  "l4.preflight": "done",
+  "l4.assets": "done",
+  "l4.fingerprint": "done",
+  "l4.stage1": "done",
+  "gate.publish": "done",
+  "wait.publish": "done",
+  "l4.deploy1": "done",
+  "l4.verify": "done",
+  "l4.stage2": "done",
+  "l4.deploy2": "done",
+  "l4.readback": "done",
+  "l4.gate": "done",
+  "gate.confirm": "done",
+  "poster.design": "done",
+  "poster.artwork": "done",
+  "poster.compose": "done",
+  "gate.poster": "done",
+  "wait.poster": "done",
+  "poster.publish": "done",
+  "wait.confirm": "done",
+  "handoff": "done"
+ },
+ "failed": {}
+}

@@ -1,0 +1,409 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/schemas/sermon-scripture-alignment-v1.schema.json",
+  "title": "Layer 1 scripture spans aligned to verses (machine evidence; English text and timeline unchanged)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "implementation",
+    "anchorManifestJsonSha256",
+    "sourceMediaSha256",
+    "editions",
+    "declaredPassages",
+    "mentions",
+    "candidateChapters",
+    "humanApproval",
+    "spans",
+    "summary"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "sermon-scripture-alignment-v1"
+    },
+    "implementation": {
+      "$ref": "#/$defs/implementation"
+    },
+    "anchorManifestJsonSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "sourceMediaSha256": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/sha256"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "editions": {
+      "type": "object",
+      "required": [
+        "eng-web"
+      ],
+      "properties": {
+        "eng-web": {
+          "type": "object",
+          "required": [
+            "role",
+            "contentSha256",
+            "license"
+          ],
+          "properties": {
+            "role": {
+              "const": "boundary_reference_only"
+            },
+            "contentSha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "license": {
+              "type": "string"
+            },
+            "purpose": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "declaredPassages": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "mentions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "candidateChapters": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "humanApproval": {
+      "const": false
+    },
+    "spans": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/span"
+      }
+    },
+    "summary": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "implementation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "script",
+        "version",
+        "sha256"
+      ],
+      "properties": {
+        "script": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "verse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verse",
+        "startSeconds",
+        "endSeconds",
+        "sourceUnitIds",
+        "startsInsideUnit",
+        "endsInsideUnit",
+        "spokenEnglish",
+        "verseCoverage",
+        "lengthRatio",
+        "wholeVerse",
+        "negationMismatch",
+        "startWord",
+        "endWord"
+      ],
+      "properties": {
+        "verse": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "startSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "endSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sourceUnitIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "startsInsideUnit": {
+          "type": "boolean"
+        },
+        "endsInsideUnit": {
+          "type": "boolean"
+        },
+        "spokenEnglish": {
+          "type": "string"
+        },
+        "verseCoverage": {
+          "type": "number",
+          "minimum": 0
+        },
+        "lengthRatio": {
+          "type": "number",
+          "minimum": 0
+        },
+        "wholeVerse": {
+          "type": "boolean"
+        },
+        "negationMismatch": {
+          "type": "boolean"
+        },
+        "startWord": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "endWord": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "span": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "spanId",
+        "kind",
+        "reference",
+        "canonicalRef",
+        "displayRef",
+        "sourceUnitIds",
+        "startSeconds",
+        "endSeconds",
+        "verses",
+        "skippedVerses",
+        "evidence",
+        "decision",
+        "recut"
+      ],
+      "properties": {
+        "spanId": {
+          "type": "string",
+          "pattern": "^s[0-9]{2,}$"
+        },
+        "kind": {
+          "enum": [
+            "direct_quote",
+            "partial_quote"
+          ]
+        },
+        "reference": {
+          "$ref": "#/$defs/reference"
+        },
+        "canonicalRef": {
+          "type": "string"
+        },
+        "displayRef": {
+          "type": "string"
+        },
+        "sourceUnitIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "startSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "endSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "verses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/verse"
+          }
+        },
+        "skippedVerses": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "required": [
+            "method",
+            "matched",
+            "contentWords",
+            "unitPrecision",
+            "thresholds"
+          ],
+          "properties": {
+            "method": {
+              "const": "content_word_alignment"
+            },
+            "matched": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "contentWords": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unitPrecision": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "thresholds": {
+              "type": "object"
+            }
+          }
+        },
+        "decision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "by",
+            "humanApproval",
+            "reasons"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "proposed",
+                "pending"
+              ]
+            },
+            "by": {
+              "const": "machine"
+            },
+            "humanApproval": {
+              "const": false
+            },
+            "reasons": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "verse_not_read_whole",
+                  "verse_skipped_inside_span",
+                  "verse_across_units",
+                  "verse_boundary_inside_unit",
+                  "negation_mismatch"
+                ]
+              }
+            }
+          }
+        },
+        "recut": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "needed",
+            "splitBefore",
+            "mergeWithPrevious"
+          ],
+          "properties": {
+            "needed": {
+              "type": "boolean"
+            },
+            "splitBefore": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sourceUnitId",
+                  "word"
+                ],
+                "properties": {
+                  "sourceUnitId": {
+                    "type": "string"
+                  },
+                  "word": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            },
+            "mergeWithPrevious": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "book",
+        "chapter",
+        "verseStart",
+        "verseEnd"
+      ],
+      "properties": {
+        "book": {
+          "type": "string",
+          "pattern": "^[0-9A-Z]{3}$"
+        },
+        "chapter": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "verseStart": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "verseEnd": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

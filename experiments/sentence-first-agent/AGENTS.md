@@ -10,7 +10,7 @@
 
 1. 产物只写在忽略的 `artifacts/sentence-first-agent/<run>/`。原声切片是讲员原声，不出这个目录，不进 Git。
 2. 可以只读正式生产已有的产物（批准窗口、锚点清单、说话人区分与标签映射、已人工批准的译文），不写入正式生产的目录。
-3. 译文、配音、字幕在用户人工审核前都是机器产物。只有用户亲自听完整轨、审过译文，并要求发布时，才按[发布](#10-发布到正式页面)以 `human_reviewed` 发布；每一次正式部署都要用户在对话里授权。收据先于上线：第 10 步 `assets` 之前审核收据必须已是最终结论；发布包绑定过的收据文件不再改写，改结论就另存新版本并把新哈希记进 `run.md`（2026-10-24 重建版在听审前 84 分钟就以 `human_reviewed` 上线，随后收据被覆盖、原件无副本，绑定链断了）。
+3. 审核页上的提交算正式结论（用户 2026-11-25 决定），对已接到驱动器的步骤生效：周六自动周更是开工确认、英文表批准、每种语言的整轨听审、发布授权和发布后确认（[周六自动开工](../../docs/weekly-auto-production.zh.md)）；播客的讲员确认经 `tools/ops/sfa_review.py` 接到同一页面与收据合同（2026-12-01）。播客的英文表、整轨和发布授权仍在对话里给结论。自动流程里，发布授权页上的授权就是它列出的那几次部署的授权（用户 2026-11-26 决定）；不走自动流程的发布、页面没有列出的部署，以及研读手册、统计目录、海报的上线，仍在对话里授权。译文、配音、字幕在用户人工审核前都是机器产物。只有用户亲自听完整轨、审过译文，并要求发布时，才按[发布](#10-发布到正式页面)以 `human_reviewed` 发布；每一次正式部署都要用户授权（在对话里，或在自动流程的发布授权页上）。收据先于上线：第 10 步 `assets` 之前审核收据必须已是最终结论；发布包绑定过的收据文件不再改写，改结论就另存新版本并把新哈希记进 `run.md`（2026-10-24 重建版在听审前 84 分钟就以 `human_reviewed` 上线，随后收据被覆盖、原件无副本，绑定链断了）。
 4. 讲员声音只用 Registry 里已授权配音用途、且有本语言能力的 checkpoint；不下载、不换别人的声音。
 5. 同一页面还有别的代理在动（海报、统计目录、网页热修、重建）时，开工前在 `run.md` 登记对方的任务与预计时间，发布前再核对一次。2026-10-24 统计目录同步与官方录音重建并行，目录绑定的音频哈希上线 50 分钟就失效，又丢了约一个半小时的收听上报。
 
@@ -22,6 +22,8 @@
 
 | 脚本 | 在哪跑 | 做什么 |
 |---|---|---|
+| `l1_transcribe.py`、`l1_anchor.py`、`l1_review_rows.py`、`l1_english_source.py` | 本机 | 单讲员证道的 Layer 1：两遍 OpenAI 转写（付费，可续跑）、按词时间拆句并标出两遍不一致的句子、准备英文审核页的数据、在英文表有人工结论后生成英文来源包与收据。由 `tools/ops/weekly_auto.py` 调用，也可以单独运行；2026-11-25 之前这些脚本只存在于各期的运行目录里 |
+| `opus_tasks.py`、`established-terms.json` | 本机 | Claude Code CLI（Opus）的五种有界任务：本篇用词约定、逐句翻译派发、独立审计（`--apply` 把意见写进 `review.json`）、同步改写（先口语化、再精简）、听审退回句子的改写（`repair`：照听审人写的改，或只重配）。脚本自己检查产出，不合格的重发一次。用词约定必须沿用 `established-terms.json` 里已发布页面用过的写法。2026-11-25 之前翻译和审计的派发脚本只存在于各期的运行目录里，本篇术语写死在提示词中 |
 | `prepare_clip.py` | 本机 | 从锚点清单裁音频：clip.wav、clip.json、words.json、sentences.jsonl、原声切片、run.md 表头 |
 | `split_sentences.py`、`slice_sentences.py` | 本机 | 没有锚点清单时拆句、切原声；`slice_sentences.py` 默认在内存一次切完（`--method wave`，890 句约 0.2 s），不是 PCM16 mono 时才用 `--method ffmpeg` |
 | `assign_speakers.py` | 本机 | 双人：按说话人区分结果给每句定讲员 |
@@ -32,6 +34,8 @@
 | `run_status.py` | 本机 | 观察整条 run：`register`/`mark`/`wrap`/`handoff`/`resume`/`rebuild`/`status`/`production`/`check`/`notify`；写 `status/` 与 `.status-index.json`，只读派生、不改变门禁 |
 | `audit_deepseek.py`、`coherence_check.py`、`spoken_forms.py` | 本机 | 独立审计与 issue-bound 门（`--locale` 三语）、连贯性检查、数字读法与 TTS 专用读法（`spoken_forms.py --run --locale`） |
 | `lag_loop.py` | 本机 | 落后回环（同步 run 必跑）：读 `schedule.json` → 按 dub−source 精简推后句 → 重建 speech → 清 tts → `--local` 在本机重配该语 → `finish_run`，最多 `--iterations` 轮；`--require-clean` 把闸门变成退出码，`--check-only` 只判不配；`--remote/--session` 回到 Spark 队列 |
+| `l1_scripture.py` | 本机 | 读经识别与按节对齐：`anchor-manifest.json`（+ `--passage`，可跨章、可用标题表的写法如 `启 19:11–21:8`）→ `scripture.json`（机器证据，英文与时间轴不变）；设计见 [Layer 1 经文识别与按节对齐](../../docs/design/l1-scripture-alignment.zh.md)；周六流程在 `l1.scripture` 调用它，经文段默认取标题表、开工确认页可改 |
+| `l2_scripture.py` | 本机 | 英文审核确认过的整节引用按固定版本逐字替换（zh-Hans 用 CUV；ko/es 用 `scripts/scripture_editions.py` 登记的 NKRV-1998 / RVR60-1960，2026-11-29 起按 `config/scripture-edition-use.json` 的授权启用（版本文件要在 `artifacts/scripture-downloads/`））；`--review-out` 写进 `review.json` 的修订，在 `build_speech.py` 之前跑 |
 | `build_speech.py` | 本机 | 套用复核修订和口播读法，写 speech.jsonl |
 | `spark_queue.py` | 本机（Spark 回退） | 把所有语言、所有讲员的配音排成一条 Spark 任务队列（2026-10-28 起不再排回转写）；本机路径不需要它 |
 | `spark_session_job.py` | 本机（Spark 回退） | 在 Spark 独占会话里把一步登记成任务并等它结束（spark_queue 调用它） |
@@ -46,7 +50,9 @@
 | `tools/ops/build_alignment_sidecar.py` | 本机 | 从 Hosting 快照 + 三语索引生成现场对齐 sidecar（release 用文件字节哈希、窗口与 content 一致、`indexUrl` 按 sha 前 16 位）；默认 dry-run，`--write` 落盘 |
 | `tools/ops/reseal_snapshot.py` | 本机 | 目录重绑或新增文件后重算 `seal-report.json` 的目录哈希与文件清单，否则 guarded publisher 会以 `Baseline catalog differs`／`incomplete` 拒发 |
 | `tools/ops/sfa_publish_gate.py` | 本机 | 发布前/后完整性门禁（`sentence-first-publish-gate-v1`）：目录↔release↔资产、英文对照、对齐 sidecar/指纹/窗口、手册条目、页面标题渲染；任一必检失败退出码 1。规则见[发布门禁](../../docs/sentence-first-agent-publish-gate.zh.md) |
-| `tools/ops/notify.py` | 本机 | Bark 传输（P2）：`test-push` / `send`；keychain 服务 `org.sermonvideo.production-progress`，group `sermon-production`；不进任何门禁 |
+| `tools/ops/notify.py` | 本机 | Bark 与邮件传输（P2）：`test-push` / `send`；keychain 服务 `org.sermonvideo.production-progress`，group `sermon-production`；非 passive 的通知在配置了 `gmail-user`／`gmail-app` 时同时发邮件；不进任何门禁 |
+| `tools/ops/weekly_auto.py`、`tools/ops/review_gate_server.py` | 生产机 | 周六自动开工的驱动和接收审核页决定的本机服务：从 Drive 触发文件做到三种语言的整轨听审（含听审退回后的改句重配），再经发布授权页做本文第 10 步的两次部署和发布门禁（`tools/ops/weekly_auto_publish.py`；英文对照和现场对齐并进第二次部署）。研读手册条目、统计目录和学习内容仍按本文手工做；海报可以由同一个驱动在页面上线后自动做到海报审核页（`automation.poster`，2026-11-26 起打开），批准后上传。安装、规则和限制见[周六自动开工](../../docs/weekly-auto-production.zh.md) |
+| `tools/ops/production_notices.py` | 本机 | 全流程通知清单：每个状态的级别、渠道、链接和措辞；`list` 看全表，`preview`／`send` 生成或发送一条。规则见[人工审核页与通知](../../docs/design/review-gates-and-notifications.zh.md) |
 | `publish_podcast_page.py` | 本机 | 旧版按页复制驱动；未迁移页面与特殊修复路径（撤回、alignment、fix-content）仍可用 |
 | `build_study.py` | 本机 | 生成大纲与默想的 `sermon-study-artifact-v1`、审核收据、元数据/窗口批准与四产品清单 |
 | `publish_study.py` | 本机 | 把大纲与默想以 release v3 发布：页面学习段、`/study/<pageId>/<locale>/`、三语 release 与目录 |
@@ -59,6 +65,51 @@
 | `consistency_check.py` | 本机 | 合并后检查称呼、术语、数字一致性 |
 | `asr_triage.py` | 本机 | 把 ASR 差异分成同音/数字/变体与内容差异 |
 | `runlog.py` | 本机 | journal/outcome/timings 包装；导出器自动读 |
+
+### Layer 1 时间轴（WhisperX，2026-11-27 起默认）
+
+逐句优先新 run 的默认时间轴是已批准的 WhisperX 包。`sfa.py start` 传父 `--english-package` 时自动选同一期目录下的 `layer1-whisperx/english-source.approved.json`（也兼容 `<layer1>/layer1-whisperx/`）；没有批准包就 fail closed，不会静默用父 `whisper-1` 时间轴。`--allow-parent-timeline` 是明确的回滚/旧路径；`--timeline-package` 可显式指定批准包。周六的 Drive 自动流程也已在英文表审核前加入 `l1.whisperx`，见[周六自动开工](../../docs/weekly-auto-production.zh.md)。
+
+2026-11-08 的候选已由用户在 **2026-11-27 21:59 PST** 批准：批准包 `artifacts/sentence-first-agent/20261108-sermon-source/layer1-whisperx/english-source.approved.json`（SHA-256 `b51086be…`），收据 `timeline-approval-receipt.json`（`c00ec9e1…`）。这期批准只覆盖这一期；其他期次必须逐期生成、听审、批准，不能复用。
+
+不换文本、只换词级时间轴时，按[WhisperX Layer 1 时间轴生产手册](../../docs/whisperx-layer1-timeline-production.zh.md)执行：
+
+```bash
+# 1. 生成候选（独立 runtime；不要装进生产 .venv）
+WHISPERX_PYTHON=<isolated-python-3.11-with-whisperx-3.8.6> \
+PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
+  --english-source <layer1>/english-source.json --out <layer1-whisperx>
+
+# 2. 结构检查 + 听审页
+PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
+  --out <layer1-whisperx> --check
+open <layer1-whisperx>/timeline-review.html
+
+# 3. 用户亲口确认听审通过后才批准；机器检查不是人工批准
+PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
+  --out <layer1-whisperx> --approve "<reviewer>" --approved-at "<带时区 ISO-8601>"
+
+# 4. 默认自动选同目录批准包；先看 plan，再正式开工
+python3 experiments/sentence-first-agent/sfa.py start --run <run> --locale zh-Hans \
+  --english-package <layer1>/english-source.json \
+  --units <LO:HI> --title "<title>" --sync --publish --plan
+python3 experiments/sentence-first-agent/sfa.py start --run <run> --locale zh-Hans \
+  --english-package <layer1>/english-source.json \
+  --units <LO:HI> --title "<title>" --sync --publish
+```
+
+规则：
+
+- 默认路径：`sfa.py start --english-package <parent>` 自动选同一期目录的 `layer1-whisperx/english-source.approved.json`（也兼容 `<parent>/layer1-whisperx/`）；plan 里 `timelineSource=default_sibling`。
+- 没有批准包时 fail closed；自动选中前核对批准包 `evidence` 是否绑定当前父包 SHA-256。`--allow-parent-timeline` 才回父 `whisper-1` 时间轴，不要用它绕过批准。
+- 候选包固定 `translationEligible=false`、`review.humanApproval=false`；`sfa.py start --timeline-package` 会拒绝并报 `not translation-eligible`。
+- 批准包四项 `checks=approved`：`sourceIdentity`／`transcriptCompleteness`／`sentenceAndPauseBoundaries` 继承父包批准，`wordAlignment` 是听审后的新人工结论；收据的 `reviewFileSha256` 绑定 `timeline-review.csv`，事后改写 CSV 会使收据失效。
+- `--timeline-package` 自动填 `--anchor`、`--media`、`--window-start`、`--english-package`，并把 `--margin-before/--margin-after` 夹到批准窗口内；不要再手填与包冲突的 anchor/window。
+- 开工 preflight 必须带批准包：`preflight.py --stage setup --english-package <approved>` 要 pass；发布阶段 `sfa_publish.py` 仍要求 `status=ready_for_translation`、`translationEligible=true`、`review.humanApproval=true` 和四项 checks approved。
+- 时间轴变化就是新的 Layer 1 身份：所有 locale 的下游失效，按新 run 重做 L2/L3；旧 run、旧包不迁移，也不要用新时间改旧字幕。
+- 回滚：加 `--allow-parent-timeline`；给了父 `--english-package` 时会从父包填 anchor/media/window，继续用父 `whisper-1` 时间轴。`layer1-whisperx/` 在忽略目录，可保留或删除。
+- 运行时：独立 Python 3.11 + `whisperx==3.8.6` + torch 2.8；模型缓存约 3.3 GB。生产 `.venv` 不安装 torch。
+- 默认生产路径尚未切换；第一期真实周更完成后才讨论默认值。
 
 ## 目录
 
@@ -312,6 +363,19 @@ python3 $EXP/assign_speakers.py --run $RUN --segments <segments.json> --mapping 
 
 说话人区分结果和用户确认过的标签映射取正式生产已有的那一份，不重跑区分模型。每句写入 `speakerId`；`--use-text` 按转写逐词对齐投票，短附和不会落到对方名下。`speakers.json` 里一致度低于 0.8 的句子交给用户确认，确认后再翻译、再配音。
 
+也可以把这一步放到审核页上（与周六周更同一套页面、决定和收据）：
+
+```bash
+python3 tools/ops/sfa_review.py --work-root <checkout> register --production <run 前缀> --run $RUN [--rehearsal]
+python3 tools/ops/sfa_review.py --work-root <checkout> open speakers --production <run 前缀>
+python3 tools/ops/sfa_review.py --work-root <checkout> open english --production <run 前缀>
+python3 tools/ops/sfa_review.py --work-root <checkout> open track --production <run 前缀> --locale zh-Hans
+python3 tools/ops/sfa_review.py --work-root <checkout> open publish --production <run 前缀> --intent <publish-intent.json>
+python3 tools/ops/sfa_review.py --work-root <checkout> apply --production <run 前缀>   # 页面提交后由审核服务自动拉起
+```
+
+`register` 要在句表已复制到各语言 run 之后执行（runs 在登记时固定）并从 `setup.json` 读区分片段与映射；`open speakers` 把两个标签的样本和一致度低于 0.8 的句子放上审核页；批准后 `apply` 核对句表、区分片段、映射和逐句标签四个哈希，写回每种语言的 `sentences.jsonl`，并生成 `sentence-first-speaker-mapping-v1` 收据。演练加 `--rehearsal`，收据 `humanApproval=false`。页面与决定合同见[人工审核页与通知](../../docs/design/review-gates-and-notifications.zh.md)。
+
 没有正式 segments/mapping 时（例如 artifacts 已清理），不要重跑区分模型或换声音：按上一期已人工审核并发布的整期 `speech.jsonl` 逐单元复用讲员。先核对 `id ↔ sourceUnitId` 的偏移与英文/译文对齐，再写入 `speakerId`；`speakers.json` 记明“未重算置信度”，整轨听审时核对声音归属。这条回退不替代新句的独立审核。
 
 ### 4 逐句翻译与复核
@@ -369,11 +433,13 @@ python3 $EXP/run_status.py production --production <首个 run 名>
 
 不要 wrap 自己会写 journal 的脚本（`sfa.py start`、`preflight.py`、`finish_run.py`、`lag_loop.py`、`consistency_check.py`），否则同一 stage 会写两次迁移。P1 起：`finish_run.py` 自己写五个子步骤的 progress；`lag_loop.py` 写每轮 iterations、成功记 E2、不过闸门记 failed；`sfa_publish.py` 每个子命令自动写 `l4.<command>` 的 started/finished/failed（首个 locale 的 run 为观察点）。手工开工、没有经过 `sfa.py start` 的 run 先用 `run_status.py register --run $RUN --locale <locale> --production <首个 run 名> --sync/--no-sync --publish/--no-publish` 登记。
 
-**离开电脑时（P2）**：状态里的开工、可审、失败、停滞、完成可以推到 Bark。key 只放登录钥匙串，不进 URL/日志/仓库；先用 `test-push` 真机确认：
+**离开电脑时（P2）**：状态里的开工、可审、失败、停滞、完成可以推到 Bark；钥匙串里另存了 `gmail-user`（发件地址）和 `gmail-app`（应用专用密码）时，非 passive 的通知同时发一封邮件作为第二条路（`gmail-to` 可改收件人；邮件不能像 Bark 那样穿透静音）。key 和密码只放登录钥匙串，不进 URL/日志/仓库；先用 `test-push` 真机确认，邮件已配置却没送达时退出码为 1：
 
 ```bash
 security add-generic-password -s org.sermonvideo.production-progress -a bark-iphone -w
 security add-generic-password -s org.sermonvideo.production-progress -a bark-mac -w
+security add-generic-password -s org.sermonvideo.production-progress -a gmail-user -w   # 可选：邮件第二通道
+security add-generic-password -s org.sermonvideo.production-progress -a gmail-app -w
 python3 tools/ops/notify.py test-push --level timeSensitive
 python3 $EXP/run_status.py notify --run $RUN              # dry run，只打印计划
 python3 $EXP/run_status.py notify --run $RUN --execute    # 发一次
@@ -508,6 +574,8 @@ Qwen3-TTS 逐句 WAV 自带边缘静音：2026-11-21 第 11 周 zh 实测句首�
 仍不够，只能事后删 80 句）。语速常数已按 2026-11-21 实测校准（去静音后 zh 5.10、ko 6.00、es 14.67 字/秒）。**不要一上来就全局压缩译文**：
 2026-11-21 第一版让 DeepSeek 把 82 句压短，出现「可后靠，我不因失礼。」这类残句，整轮作废重渲。
 
+**2026-11-25 用户决定：落后时的改写只用 Opus，先口语化、不够再精简，不再调用 DeepSeek。** 工具是 `opus_tasks.py rewrite --mode colloquial|condense --select estimate|measured`；自动流程在配音前对估计放不下的句子先口语化一次，合轨后仍不过闸门时依次对实测落后的句子口语化、精简，每次采纳后整条重配。下面 `lag_loop.py` 的 `--check-only` 仍可用来看闸门，它的 DeepSeek 精简不再是默认做法。
+
 **落后的闸门（同步 run 的固定步骤）**：`finish_run.py` 之后、发「可审」之前，必须跑一次落后回环；它按「dubSeconds − sourceSeconds」挑出推后句，交 DeepSeek 精简、重建 speech、清 `tts/` 重配，再跑 `finish_run.py`，最多 `--iterations` 轮：
 
 ```bash
@@ -576,6 +644,8 @@ python3 -m http.server -d $RUN 8765
 python3 $EXP/repair_sentence.py --run $RUN --id s0123 --local --locale <locale> \
   --voice <speaker key>=<checkpoint> [--voice <第二位讲员>=<checkpoint>] [--single] --apply
 ```
+
+自动流程里这一步由 `tools/ops/weekly_auto.py` 的 `l3.repair.<locale>` 阶段执行：听审页提交的「要求修改」里标出的句子先交 `opus_tasks.py repair` 改字，再对每个批窗口调用一次下面的命令，然后重新合轨、重新打开听审（见[周六自动开工](../../docs/weekly-auto-production.zh.md)）。手工执行时：
 
 它从 `tts/tts-batches.jsonl` 找到该句所在的窗口（默认 8 句），删掉窗口的 wav，在本机用 `tts_sentences.py --only-ids-file` 重配整个窗口（`--remote`+`--session` 才是 Spark 回退）；`--single` 只重配这一句（batch 1，接受声音身份例外）。之后跑第 7、8 步（`finish_run.py` 与 `review_player.py`），把窗口/这一句请用户再听。没有 `tts-batches.jsonl` 时先按 §6 跑一次（本机会写它），或用 `--single`。
 
@@ -712,6 +782,7 @@ PYTHONPATH=packages/production/src:. .venv/bin/python tools/ops/sfa_publish_gate
 | 7 | 手册/页面/海报标题统一取 `docs/series-sermon-titles.zh.md`；工具常量随表更新 | 手册第 9 周标题与标题表不一致，bind 被拒（`b1180124`） | §10 手册步骤 |
 | 8 | 发布型子命令与发布返工也走 `run_journal` | journal 记 1h27m/计算 3m17s，实际墙钟 2h57m | §11 + `DEV-SF-007` |
 | 9 | 对齐 sidecar 必须与 catalog 的 release 哈希一致；release 一变就重绑 | 并发代理改页面后 sidecar 停在旧 release，旧门禁没查这条，照样 pass | `sfa_publish_gate` 的 `alignment.sidecar.release.<locale>`（2026-11-07 补） |
+| 10 | 标题区四端同一套行：系列 / 标题 / 日期 · 讲员 / 经文；标题以「系列 · 」开头（播客批准格式）时不再单列系列 | 2026-11-24 核对：网页不显示系列、iOS 不显示经文、静态页两样都没有、播客系列在 iOS 出现两次 | `tools/ops/page_heading.py`（web `headingLines`、iOS `SermonHeading.displayedSeries` 同规则）；gate 的 `<locale>.page.heading` 对照文稿 JSON 检查静态页。此前发布的静态页是旧模板，重新发布该页后才会通过 |
 
 ### 10.7 发布后三项旁路（对齐、研读手册、统计目录）
 
@@ -735,11 +806,12 @@ node packages/fingerprint/bin/build_fingerprint_index.mjs --mode bind \
 .venv/bin/python tools/ops/build_alignment_sidecar.py --public <快照>/public --page-id <pageId> \
   --index zh-Hans=<run>/index-zh-Hans.json --index ko=<run>/index-ko.json --index es=<run>/index-es.json \
   --write            # 默认 dry-run；release 哈希取文件字节、窗口与 content 的 sourceWindow 对齐
-# 4) 目录重绑后必须重新封存，否则 deploy 报 Baseline catalog differs / incomplete：
+# 4) 重绑 v5/v4/v3 目录（原地写；必须经 run.py，直接 python -m 会因没有 DeliveryBackend 报错）：
+.venv/bin/python tools/ops/run.py delivery.published_alignment_catalog --public <快照>/public --page-id <pageId>
+# 5) 目录重绑之后再重新封存（顺序不能反：封存记录目录哈希和完整文件清单），否则 deploy 报
+#    Baseline catalog differs / incomplete；快照要含 sidecar + 三个索引 + 新目录，再走 guarded publisher 部署：
 .venv/bin/python tools/ops/reseal_snapshot.py --snapshot <快照>
-# 4) 用 delivery.published_alignment_catalog.bind_catalogs(public, pageId) 重绑 v5/v4/v3，
-#    快照要含 sidecar + 三个索引 + 新目录，再走 guarded publisher 部署
-# 5) 核验：GET sidecar 200、三个索引 200 且 sha 与 sidecar 一致、gate --require-alignment pass
+# 6) 核验：GET sidecar 200、三个索引 200 且 sha 与 sidecar 一致、gate --require-alignment pass
 ```
 
 **研读手册**

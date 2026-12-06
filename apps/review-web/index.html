@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-Hans" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#141b1a">
+<meta name="robots" content="noindex">
+<title data-en="This week's review · Tongxing Review">本周审核 · 同行审核</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="review.css">
+</head>
+<body data-kind="index">
+<header class="top">
+  <div class="top-title">
+    <h1 data-en="This week's review">本周审核</h1>
+    <p class="sub" id="episode"></p>
+  </div>
+  <button type="button" class="ghost" id="lang-toggle" lang="en" aria-label="Switch to English">EN</button>
+  <button type="button" class="ghost" id="theme-toggle">深色</button>
+</header>
+<p class="label-strip" id="label-strip" role="status" data-en="Loading…">正在读取…</p>
+
+<main>
+  <section class="card" aria-labelledby="gates-title">
+    <header><h2 id="gates-title" data-en="Steps ready for review">待审核的步骤</h2><span class="small muted" id="waiting"></span></header>
+    <div class="overall"><progress id="overall" max="1" value="0" aria-label="本期已完成的审核步骤" data-en-aria-label="Review steps finished this week"></progress><span class="count" id="overall-text"></span></div>
+    <ol class="gate-list" id="gates"></ol>
+    <p class="small muted" id="no-open" hidden data-en="Nothing needs review right now. When production reaches a step that needs a person, it pauses and sends reviewers a link to this page.">现在没有需要审核的步骤。制作进行到需要人确认的地方会停下来，并把这一页的链接发给审核者。</p>
+  </section>
+
+  <details class="card explain" id="all-steps-card">
+    <summary id="all-steps-summary" data-en="All steps">全部步骤</summary>
+    <ol class="gate-list compact" id="all-gates"></ol>
+  </details>
+
+  <section class="card" aria-labelledby="now-title">
+    <header><h2 id="now-title" data-en="Production progress">制作进度</h2><span class="small muted" id="heartbeat"></span></header>
+    <dl class="kv" id="now"></dl>
+  </section>
+
+  <section class="card" aria-labelledby="layer-title">
+    <header><h2 id="layer-title" data-en="Which layer we are in">做到哪一层了</h2><span class="small muted" id="layer-elapsed"></span></header>
+    <p class="lead" id="layer-current" data-en="Reading…">正在读取…</p>
+    <ol class="layers" id="layers"></ol>
+    <p class="lead" id="eta"></p>
+    <div class="rows" id="locale-progress"></div>
+  </section>
+
+  <section class="card" aria-labelledby="history-title">
+    <header><h2 id="history-title" data-en="Review rounds and how long each step took">审核轮次与每一步的时间</h2><span class="small muted" id="history-note"></span></header>
+    <div class="rows" id="reviews"></div>
+    <details class="history" id="history">
+      <summary data-en="Start and end of every step (including reruns)">每一步的起止时间（含重跑）</summary>
+      <ol class="steps" id="timeline"></ol>
+    </details>
+  </section>
+
+  <details class="card explain">
+    <summary data-en="What submitting a decision here means">在这里提交决定意味着什么</summary>
+    <ul class="status-list">
+      <li><span class="mark">·</span><span data-en="A decision submitted here is the formal conclusion">在页面上提交的就是正式结论<small data-en="Each decision records who submitted it (the signed-in account) and exactly which file versions the page was showing.">每个决定都会记下提交人的登录账号，以及当时页面上展示的文件版本。</small></span></li>
+      <li><span class="mark">·</span><span data-en="One reviewer's decision is enough for each step">每一步只需要一位审核者提交<small data-en="Several reviewers can open the same step. Once one of them submits, it shows as submitted for everyone. Drafts stay on each reviewer's own device.">多位审核者可以同时打开同一步；其中一位提交之后，这一步对所有人都显示为已提交。草稿只保存在各自的设备上。</small></span></li>
+      <li><span class="mark">·</span><span data-en="If the files change, an earlier decision is void">文件更新后，旧的决定自动作废<small data-en="Before a decision takes effect, the production system checks the files again. If anything changed, the decision is not applied and nothing is approved.">决定生效之前，制作系统会再核对一次文件；只要文件有变化，这个决定就不会生效，也不会产生任何批准。</small></span></li>
+      <li><span class="mark">·</span><span data-en="A machine check is not a human review">机器核对不等于人工审核<small data-en="Anything labelled “machine check” is there to help; approval only ever comes from a reviewer's decision.">页面上标着「机器核对」的内容只是辅助参考；批准只来自审核者提交的决定。</small></span></li>
+    </ul>
+    <p class="lead" data-en="Each step stands on its own: approving the English transcript does not approve an audio track, and authorizing publication is not venue acceptance.">每一步的结论各自独立：批准英文表不等于批准音轨，授权发布不等于现场验收。</p>
+  </details>
+</main>
+<script type="module" src="index.mjs"></script>
+</body>
+</html>

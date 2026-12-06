@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hans" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#141b1a">
+<meta name="robots" content="noindex">
+<title data-en="After-publish check · Tongxing Review">发布后确认 · 同行审核</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="review.css">
+</head>
+<body data-kind="confirm">
+<header class="top">
+  <a class="back" id="back" href="index.html" data-en="‹ This week">‹ 本周审核</a>
+  <div class="top-title">
+    <h1 data-en="After-publish check">发布后确认</h1>
+    <p class="sub" id="episode"></p>
+  </div>
+  <button type="button" class="ghost" id="lang-toggle" lang="en" aria-label="Switch to English">EN</button>
+  <button type="button" class="ghost" id="theme-toggle">深色</button>
+</header>
+<p class="label-strip" id="label-strip" role="status" data-en="Loading…">正在读取…</p>
+
+<main>
+  <section class="card" aria-labelledby="published-title">
+    <header><h2 id="published-title" data-en="Published">已发布</h2></header>
+    <dl class="kv" id="published"></dl>
+    <p class="lead" data-en="Above are the machine's checks of the live files. Now please open the pages on your own device and take a look. This is a check on a device: it is separate from the machine checks, and it is not venue acceptance.">上面是机器对线上文件的核对结果。接下来请在你自己的设备上打开看一遍：这是设备上的确认，与机器核对是两回事，也不代表现场使用的验收。</p>
+    <div id="not-delivered-block" hidden>
+      <h3 data-en="Not delivered this time">这一次没有交付的内容</h3>
+      <ul class="status-list" id="not-delivered"></ul>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="locales-title">
+    <header><h2 id="locales-title" data-en="Look at each language">每种语言都请看一遍</h2></header>
+    <p class="default-note" data-en="Open each page from its link and look it over. Tap “Problem” only where you see one. Items you leave alone are recorded as normal when you tap “All good”, and the review record notes that they were normal by default.">点链接打开页面看一遍，只需要在发现问题的项目上点「有问题」。没点的项目会在你点「确认无误」时按正常记录，审核记录会写明这是默认正常。</p>
+    <div class="rows" id="locales"></div>
+  </section>
+
+  <details class="card explain">
+    <summary id="device-title" data-en="This device (recorded with the decision)">这台设备（随决定一起记录）</summary>
+    <dl class="kv" id="device"></dl>
+  </details>
+
+  <section class="card" aria-labelledby="decision-title">
+    <header><h2 id="decision-title" data-en="Decision">结论</h2></header>
+    <h3 data-en="Tapping “All good” confirms that">点「确认无误」即表示</h3>
+    <ul class="affirms" id="affirms">
+      <li data-affirm="thisDevice"><span data-en="I saw this myself, on this device">这是我本人在这台设备上看到的<small data-en="The results above come from what I did myself, not from someone else's report.">上面的结果来自我自己的操作，不是转述他人的说法。</small></span></li>
+    </ul>
+    <label class="field"><span data-en="Note (required when reporting a problem)">备注（报告问题时必填）</span><textarea id="note"></textarea></label>
+    <details class="bindings">
+      <summary data-en="Technical details: the file versions this decision applies to">技术信息：这次决定对应的文件版本</summary>
+      <dl class="kv" id="bindings"></dl>
+    </details>
+  </section>
+
+  <section class="card" id="result" hidden></section>
+</main>
+
+<footer class="actions" id="actions">
+  <p class="hint" id="hint" role="status"></p>
+  <div class="buttons">
+    <button type="button" class="danger" id="request-changes" data-en="Report a problem">报告问题</button>
+    <button type="button" class="primary" id="approve" data-en="All good">确认无误</button>
+  </div>
+</footer>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <h2 id="confirm-title"></h2>
+  <ul id="confirm-summary"></ul>
+  <p class="error" id="submit-error" role="alert"></p>
+  <div class="buttons">
+    <button type="button" id="confirm-cancel" data-en="Back">返回</button>
+    <button type="button" class="primary" id="confirm-send" data-en="Submit">确认提交</button>
+  </div>
+</dialog>
+<audio id="clip" preload="none"></audio>
+<script type="module" src="confirm.mjs"></script>
+</body>
+</html>

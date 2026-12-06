@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "weekly-feedback-deploy-receipt-v1",
+  "production": "20261128-sermon",
+  "catalogSha256": "16b1a91c35d7851d3da61ab1808f470782e1a64ced0dd453274b2e529e956fe5",
+  "catalogSources": 70,
+  "functionRevision": "sermon-feedback-api-00028-qel",
+  "updateTime": "2026-11-29T07:21:14.505099918Z",
+  "smoke": {
+    "es": {
+      "status": 200,
+      "token": "<redacted>",
+      "sessionId": "d8d09c965c27"
+    },
+    "ko": {
+      "status": 200,
+      "token": "<redacted>",
+      "sessionId": "64995a31f1b8"
+    },
+    "zh-Hans": {
+      "status": 200,
+      "token": "<redacted>",
+      "sessionId": "44e1ab7464f6"
+    }
+  }
+}

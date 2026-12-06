@@ -26,6 +26,9 @@ still written by prepare_clip.py only. The full preflight (which needs translati
 review and speech) still runs before TTS: this command journals l1.preflight.setup, the
 full gate keeps l1.preflight.
 
+WhisperX timeline default: pass --english-package with the parent Layer 1 package;
+its sibling ``layer1-whisperx/english-source.approved.json`` is selected
+automatically. ``--allow-parent-timeline`` is the explicit rollback/legacy path.
 Examples:
   python3 sfa.py start --run 20261102-jesus-wins-zh --locale zh-Hans \\
       --share-to ko=20261102-jesus-wins-ko --share-to es=20261102-jesus-wins-es \\
@@ -42,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import hashlib
 import json
 import os
 import shutil
@@ -421,7 +425,11 @@ def build_plan(a, run: Path, shares: dict[str, Path], prepare_needed: bool) -> l
                                     (" · package" if (a.check_package or a.publish) else "")}]
     steps.append({"step": "prepare", "action": "run" if prepare_needed else "skip",
                   "run": repo_relative(run),
-                  "reason": "clip.json/sentences.jsonl missing" if prepare_needed else "already prepared"})
+                  "reason": "clip.json/sentences.jsonl missing" if prepare_needed else "already prepared",
+                  **({"timelinePackage": repo_relative(a.timeline_package),
+                      "timelineSource": getattr(a, "timeline_source", None)}
+                     if getattr(a, "timeline_package", None) else
+                     {"timelineSource": getattr(a, "timeline_source", None)})})
     if a.segments and a.speaker_map:
         steps.append({"step": "speakers", "action": "run", "run": repo_relative(run),
                       "detail": "assign_speakers.py" + (" --use-text" if a.use_text else "")})
@@ -473,6 +481,129 @@ def _path(value: str) -> Path:
     return Path(value).expanduser().resolve()
 
 
+def _repo_path(value: str) -> Path:
+    path = Path(value).expanduser()
+    return path.resolve() if path.is_absolute() else (ROOT / path).resolve()
+
+
+def apply_timeline_package(a) -> None:
+    """Use an approved WhisperX timeline package for prepare + English gate.
+
+    The package is the production boundary: a timing-only Layer 1 revision that
+    keeps the approved text/window and adds an operator-approved word timeline.
+    Refuse a candidate package so a machine timeline cannot reach production.
+    """
+    path = _path(str(a.timeline_package))
+    if not path.is_file():
+        raise SetupError("args", f"--timeline-package not found: {path}")
+    try:
+        package = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SetupError("args", f"--timeline-package is not readable JSON: {exc}") from exc
+    if package.get("translationEligible") is not True:
+        raise SetupError("args", "--timeline-package is not translation-eligible; approve it first")
+    if (package.get("review") or {}).get("humanApproval") is not True:
+        raise SetupError("args", "--timeline-package has no human approval")
+    anchor = _repo_path(str((package.get("anchors") or {}).get("artifact", {}).get("path", "")))
+    if not anchor.is_file():
+        raise SetupError("args", f"--timeline-package anchor not found: {anchor}")
+    expected = (package.get("anchors") or {}).get("artifact", {}).get("sha256")
+    import hashlib
+    if not expected or hashlib.sha256(anchor.read_bytes()).hexdigest() != expected:
+        raise SetupError("args", "--timeline-package anchor hash differs from the package")
+    media_value = (package.get("source") or {}).get("media", {}).get("file")
+    if not media_value:
+        raise SetupError("args", "--timeline-package has no source media path")
+    media = _repo_path(str(media_value))
+    if not media.is_file():
+        raise SetupError("args", f"--timeline-package media not found: {media}")
+    window = (package.get("source") or {}).get("approvedWindow") or {}
+    if window.get("humanApproval") is not True or window.get("status") != "approved":
+        raise SetupError("args", "--timeline-package window is not approved")
+    if a.window_start is not None and abs(float(a.window_start) - float(window.get("start", -1))) > 0.001:
+        raise SetupError("args", "--window-start differs from --timeline-package")
+    try:
+        anchor_value = json.loads(anchor.read_text(encoding="utf-8"))
+        units = anchor_value["sourceUnits"]
+        first_start = float(units[0]["start"])
+        last_end = float(units[-1]["end"])
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        raise SetupError("args", f"--timeline-package anchor is not a usable manifest: {exc}") from exc
+    window_start, window_end = float(window["start"]), float(window["end"])
+    # Keep the clip inside the approved window: a margin larger than the
+    # available lead/tail would ask prepare_clip to read outside the window
+    # (or before the media) and fail. Clamp only the timeline-package path.
+    a.margin_before = min(float(a.margin_before), max(0.0, first_start))
+    a.margin_after = min(float(a.margin_after), max(0.0, (window_end - window_start) - last_end))
+    a.anchor = anchor
+    a.media = media
+    a.window_start = window_start
+    a.english_package = path
+    a.timeline_package_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    a.timeline_margins = {"before": a.margin_before, "after": a.margin_after}
+
+
+def _verify_parent_binding(timeline_package: Path, parent_package: Path) -> None:
+    try:
+        package = json.loads(timeline_package.read_text(encoding="utf-8"))
+        parent_sha = hashlib.sha256(parent_package.read_bytes()).hexdigest()
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SetupError("args", f"cannot verify timeline parent binding: {exc}") from exc
+    if not any(isinstance(ref, dict) and ref.get("sha256") == parent_sha
+               for ref in (package.get("evidence") or [])):
+        raise SetupError("args", "timeline package does not bind the supplied parent English package")
+
+
+def resolve_timeline_package(a) -> None:
+    """Resolve the default timeline before any run work starts.
+
+    WhisperX is the default for a new sentence-first run: an approved package is
+    expected next to the parent Layer 1 package (``layer1-whisperx/``), or passed
+    explicitly. ``--allow-parent-timeline`` is the explicit rollback/legacy path.
+    """
+    if a.timeline_package and a.allow_parent_timeline:
+        raise SetupError("args", "--timeline-package and --allow-parent-timeline are mutually exclusive")
+    if a.timeline_package:
+        if a.english_package and a.english_package != a.timeline_package:
+            _verify_parent_binding(a.timeline_package, a.english_package)
+        apply_timeline_package(a)
+        a.timeline_source = "explicit"
+        return
+    if a.allow_parent_timeline:
+        # Rollback is one flag when the parent package is available: reuse its
+        # approved anchor/media/window. Explicit anchor/media/window still win.
+        if a.english_package and (a.anchor is None or a.media is None or a.window_start is None):
+            a.timeline_package = a.english_package
+            apply_timeline_package(a)
+        a.timeline_source = "parent_explicit"
+        return
+    if not a.english_package:
+        raise SetupError("args", "WhisperX timeline is the default; provide --english-package "
+                                 "(parent Layer 1 package), --timeline-package, or --allow-parent-timeline")
+    try:
+        package = json.loads(a.english_package.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SetupError("args", f"--english-package is not readable JSON: {exc}") from exc
+    if (package.get("transcript") or {}).get("model") == "whisperx":
+        a.timeline_package = a.english_package
+        apply_timeline_package(a)
+        a.timeline_source = "explicit_english_package"
+        return
+    candidates = [
+        a.english_package.parent / "layer1-whisperx" / "english-source.approved.json",
+        a.english_package.parent.parent / "layer1-whisperx" / "english-source.approved.json",
+    ]
+    candidate = next((path for path in candidates if path.is_file()), None)
+    if candidate is None:
+        raise SetupError("args", "WhisperX timeline is the default; approved package not found at "
+                                 + " or ".join(str(path) for path in candidates)
+                                 + ". Run the timeline producer and --approve it, or pass --allow-parent-timeline.")
+    _verify_parent_binding(candidate, a.english_package)
+    a.timeline_package = candidate
+    apply_timeline_package(a)
+    a.timeline_source = "default_sibling"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -496,6 +627,10 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--min-share", type=float, default=0.8)
     start.add_argument("--speaker-offset", type=float, help="assign_speakers --offset (default: clip.json mediaStart)")
     start.add_argument("--english-package", type=_path, help="Layer 1 english-source.json for the gate")
+    start.add_argument("--timeline-package", type=_path,
+                       help="approved WhisperX timeline english-source.json; fills --anchor/--media/--english-package")
+    start.add_argument("--allow-parent-timeline", action="store_true",
+                       help="explicit rollback/legacy: use the parent whisper-1 timeline instead of WhisperX; with --english-package it fills anchor/media/window from the parent package")
     start.add_argument("--source-url", help="expected source URL (checked against sourceUrlHash)")
     start.add_argument("--registry", type=_path, default=(ROOT / "config" / "speaker-voice-registry.json"))
     start.add_argument("--spark-session", help="check this Spark exclusive session before starting work")
@@ -528,6 +663,7 @@ def main(argv=None) -> int:
     a = parser.parse_args(argv)
     started = time.monotonic()
     try:
+        resolve_timeline_package(a)
         run = resolve_run(a.run)
         shares = parse_shares(a.share_to, a.locale, run)
     except SetupError as exc:
@@ -562,7 +698,11 @@ def main(argv=None) -> int:
                    "units": a.units,
                    "segments": str(a.segments) if a.segments else None,
                    "speakerMap": str(a.speaker_map) if a.speaker_map else None,
-                   "englishPackage": str(a.english_package) if a.english_package else None},
+                   "englishPackage": str(a.english_package) if a.english_package else None,
+                   "timelinePackage": str(a.timeline_package) if a.timeline_package else None,
+                   "timelinePackageSha256": getattr(a, "timeline_package_sha", None),
+                   "timelineSource": getattr(a, "timeline_source", None),
+                   "timelineMargins": getattr(a, "timeline_margins", None)},
         "decisions": {"publish": bool(a.publish)},
         "gates": {},
         "elapsedSeconds": None,

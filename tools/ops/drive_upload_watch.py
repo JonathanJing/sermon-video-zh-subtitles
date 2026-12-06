@@ -12,12 +12,16 @@ exits. A file is new when its ID has not been seen; the date prefix in its name
 is only a label (the 2026-10-24 upload was named Saturday_400pm_Live__1080.mp4).
 Files whose earliest Drive timestamp falls before this week's Sunday 00:00 are
 recorded silently as the baseline. Pushes go to every Bark key stored in the
-login keychain (service org.sermonvideo.drive-upload-watch, accounts bark-iphone
-and bark-mac); a macOS notification is shown when the Mac's Bark push did not
+login keychain (service org.sermonvideo.drive-upload-watch, accounts bark-iphone,
+bark-mac and optionally bark-mbp14); a macOS notification is shown when the Mac's Bark push did not
 arrive. Every non-passive notice also goes out by Gmail SMTP as an independent
 backup channel (same keychain service, accounts gmail-user and gmail-app, plus
-an optional gmail-to recipient; the sender is the default recipient).
-Read-only: no download, no Google sign-in, no production stage.
+an optional gmail-to list of recipients separated by commas; the sender is the
+default recipient).
+Read-only: no download, no Google sign-in, no production stage. Each new file also gets
+one trigger file, triggers/<file id>.json next to state.json, written whether or not a notice
+was delivered. Nothing here reads it: tools/ops/weekly_auto.py starts production from it when
+its own LaunchAgent is installed (docs/weekly-auto-production.zh.md).
 Standard library only, Python 3.9+, so `install` can run a copy with
 /usr/bin/python3 independent of this checkout's branch. See
 docs/codex-local-production-runbook.zh.md (Broadcast Message 网盘上传检查).
@@ -56,10 +60,13 @@ JITTER_SECONDS = 5
 ERROR_THRESHOLD = 3  # consecutive failed reads before one error push
 STATE_VERSION = 1
 KEEP_WINDOWS_DAYS = 120
+TRIGGER_SCHEMA = "sermon-drive-upload-trigger-v1"
+FILE_ID = re.compile(r"[A-Za-z0-9_-]{10,}")
 
 LABEL = "org.sermonvideo.drive-upload-watch"
 KEYCHAIN_SERVICE = LABEL
-BARK_ACCOUNTS = ("bark-iphone", "bark-mac")
+BARK_ACCOUNTS = ("bark-iphone", "bark-mac", "bark-mbp14")
+EXPECTED_ACCOUNTS = ("bark-iphone", "bark-mac")   # the start notice warns only when one of these is missing
 MAC_ACCOUNT = "bark-mac"
 BARK_URL = "https://api.day.app/push"
 BARK_GROUP = "sermon-upload"
@@ -246,12 +253,32 @@ def local_notify(message: Message) -> bool:
 
 
 def email_credentials() -> Optional[tuple]:
-    """(sender, app password, recipient) from the login keychain, or None when unset."""
+    """(sender, app password, recipients) from the login keychain, or None when unset.
+
+    ``recipients`` is the raw ``gmail-to`` text: one address or several separated by commas or
+    semicolons; ``send_email`` splits it."""
     stored = keychain_keys(EMAIL_ACCOUNTS)
     sender, password = stored.get("gmail-user"), stored.get("gmail-app")
     if not sender or not password:
         return None
     return sender, password, stored.get("gmail-to", sender)
+
+
+GMAIL_ADDRESS = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+")
+
+
+def email_recipients(stored: Optional[str]) -> list:
+    """The addresses in ``gmail-to``: one or several, separated by commas or semicolons.
+
+    Blanks, duplicates (any case) and anything that is not an address are dropped instead of
+    sent, so a mistyped list never turns one notice into an error at Gmail."""
+    addresses, seen = [], set()
+    for part in re.split(r"[,;]", str(stored or "")):
+        address = part.strip()
+        if address and GMAIL_ADDRESS.fullmatch(address) and address.lower() not in seen:
+            seen.add(address.lower())
+            addresses.append(address)
+    return addresses
 
 
 def send_email(message: Message, *, credentials: Optional[tuple] = None,
@@ -261,8 +288,12 @@ def send_email(message: Message, *, credentials: Optional[tuple] = None,
     if not credentials:
         return False
     sender, password, recipient = credentials
+    recipients = email_recipients(recipient)
+    if not recipients:                                  # never a silent send to nobody
+        log("email push failed: no valid recipient")
+        return False
     mail = EmailMessage()
-    mail["From"], mail["To"] = sender, recipient
+    mail["From"], mail["To"] = sender, ", ".join(recipients)
     mail["Subject"] = f"{EMAIL_SUBJECT_PREFIX} {message.title}"
     # Standard priority headers: Outlook and Apple Mail flag the message as high importance.
     # Gmail decides its own "Important" marker by algorithm and ignores these; no email can be critical.
@@ -353,6 +384,7 @@ class Watcher:
         self.clock, self.sleep = clock, sleep
         self.poll_seconds, self.jitter_seconds = poll_seconds, jitter_seconds
         self.observations = state_path.with_name("observations.ndjson")
+        self.triggers = state_path.with_name("triggers")
         self.state = load_state(state_path)
         self.failures = 0
         self.last_names: list = []
@@ -397,7 +429,7 @@ class Watcher:
         if slot["startSent"]:
             return
         accounts = ", ".join(a.replace("bark-", "") for a in self.notifier.keys) or "无"
-        missing = [a for a in BARK_ACCOUNTS if a not in self.notifier.keys]
+        missing = [a for a in EXPECTED_ACCOUNTS if a not in self.notifier.keys]
         body = (f"{WINDOW_START:%H:%M}–{WINDOW_END:%H:%M} 每 {self.poll_seconds:.0f}s 查一次 Broadcast Message Files"
                 f" · Bark: {accounts}")
         if missing:
@@ -436,6 +468,7 @@ class Watcher:
                 self.state["baseline"][item.id] = {**item.record(), "recordedPT": _iso(now)}
         slot["baselineDone"] = True
         for item in new:
+            self.write_trigger(item, window, now)
             results = self.notifier.send(self.found_message(item, window))
             if not delivered(results):
                 log(f"no channel delivered the notice for {item.name}; retrying next poll")
@@ -447,6 +480,28 @@ class Watcher:
             log(f"new file {item.name} ({size_text(item.size)}) notified: {results}")
         self.save()
         return new
+
+    def write_trigger(self, item: DriveFile, window: Window, now: dt.datetime) -> bool:
+        """One trigger file per new file ID; an existing one is never rewritten."""
+        if not FILE_ID.fullmatch(item.id):
+            log(f"no trigger for {item.name}: unexpected file id")
+            return False
+        path = self.triggers / f"{item.id}.json"
+        if path.exists():
+            return False
+        record = {"schemaVersion": TRIGGER_SCHEMA, "folderId": FOLDER_ID, "folderUrl": FOLDER_URL,
+                  "file": item.record(), "window": window.day.isoformat(),
+                  "sunday": window.sunday.isoformat(), "firstSeenPT": _iso(now)}
+        try:
+            self.triggers.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(temporary, path)
+        except OSError as exc:  # a full disk must not stop the notice
+            log(f"trigger for {item.name} not written: {type(exc).__name__}")
+            return False
+        log(f"trigger written for {item.name}")
+        return True
 
     def found_message(self, item: DriveFile, window: Window) -> Message:
         stamp = f"{item.earliest:%H:%M} PT" if item.earliest else "时间未知"

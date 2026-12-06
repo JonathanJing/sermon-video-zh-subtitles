@@ -28,6 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import coherence_core as C  # noqa: E402
+import l2_scripture  # noqa: E402
 import runlog  # noqa: E402
 import spoken_forms  # noqa: E402
 
@@ -347,7 +348,8 @@ def main() -> int:
         if not bad:
             break
         translations = {row["id"]: row for row in load_rows(run_dir / "translations.jsonl")}
-        rows = [translations[row["id"]] for row in bad if row["id"] in translations]
+        pinned = l2_scripture.pinned_sentences(run_dir)    # pinned scripture verses are never trimmed
+        rows = [translations[row["id"]] for row in bad if row["id"] in translations and row["id"] not in pinned]
         revisions, stats = trim(client, args.locale, rows, sentences, budgets)
         client.note("trim_iteration", str(number), **stats,
                     maxLagBefore=schedule["summary"]["maxLagSeconds"])

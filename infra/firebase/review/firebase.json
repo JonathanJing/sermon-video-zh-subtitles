@@ -1,0 +1,92 @@
+{
+  "hosting": {
+    "target": "sermonReview",
+    "public": "public",
+    "predeploy": [
+      "rsync -a --delete --exclude node_modules ../../../apps/review-web/ public/"
+    ],
+    "cleanUrls": false,
+    "ignore": [
+      "**/.*",
+      "**/node_modules/**",
+      "README.zh.md"
+    ],
+    "rewrites": [
+      {
+        "source": "/api/**",
+        "function": {
+          "functionId": "sermonReview",
+          "region": "us-west1"
+        }
+      },
+      {
+        "source": "/files/**",
+        "function": {
+          "functionId": "sermonReview",
+          "region": "us-west1"
+        }
+      },
+      {
+        "source": "/auth/**",
+        "function": {
+          "functionId": "sermonReview",
+          "region": "us-west1"
+        }
+      }
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          },
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "no-referrer"
+          },
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://storage.googleapis.com; connect-src 'self'; media-src 'self' blob: https://storage.googleapis.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+          }
+        ]
+      }
+    ]
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "predeploy": [
+        "rsync -a --delete --exclude node_modules --exclude test ../../../services/review/ functions/",
+        "npm ci --prefix functions --ignore-scripts --no-audit --no-fund"
+      ],
+      "codebase": "review",
+      "ignore": [
+        "node_modules",
+        "test",
+        ".git",
+        "*.example.json"
+      ]
+    }
+  ],
+  "firestore": [
+    {
+      "database": "sermon-review",
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "pageId": "revelation-jesus-will-make-all-things-new-20261129",
+  "environment": "production",
+  "origin": "https://ai-for-god-sermon-audio.web.app",
+  "locales": [
+    "zh-Hans",
+    "ko",
+    "es"
+  ],
+  "englishSourceJsonSha256": "e946d4b92bde45ad2d663afd89d2b587f4fb84eef04a0555de484126df229bba",
+  "sourceMediaSha256": "641f65933c1ab6f40a207f7aa69ff859cb4a0149f70345c363fbc0281264b232",
+  "verdict": {
+    "reviewedAt": "2026-11-29T06:55:43+00:00",
+    "reviewer": "achillesjing (tailscale, review page)"
+  },
+  "decisions": {
+    "zh-Hans": {
+      "form": "full",
+      "sync": true,
+      "publish": true,
+      "title": "耶稣必更新万有"
+    },
+    "ko": {
+      "form": "full",
+      "sync": true,
+      "publish": true,
+      "title": "耶稣必更新万有"
+    },
+    "es": {
+      "form": "full",
+      "sync": true,
+      "publish": true,
+      "title": "耶稣必更新万有"
+    }
+  },
+  "titleCheck": {
+    "mode": "approved_exception",
+    "series": "revelation-comfort-and-hope",
+    "week": 12,
+    "expected": {
+      "zh-Hans": "耶稣必更新万有",
+      "ko": "예수님은 만물을 새롭게 하실 것입니다",
+      "es": "Jesús hará nuevas todas las cosas"
+    },
+    "actual": {
+      "zh-Hans": "耶稣必更新万有",
+      "ko": "예수님은 만물을 새롭게 하실 것입니다",
+      "es": "Jesús hará nuevas todas las cosas"
+    },
+    "skipped": null
+  },
+  "warnings": []
+}

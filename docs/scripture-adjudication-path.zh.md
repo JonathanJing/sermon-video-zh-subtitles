@@ -2,6 +2,8 @@
 
 状态（2026-10-08）：收据校验与付费前门、候选队列（`scripts/scripture_candidate_queue.py`，只列不判）、机器裁定（[`review/scripture_machine.py`](../packages/production/src/tongxing_production/review/scripture_machine.py)，原 `scripts/scripture_machine_adjudication.py`；门禁用同一输入重跑才准入）、经文感知的诊断插件（`scripts/language_review_plugins/diagnostic_admitted_quotes.py`，由 `tools/ops/run_scripture_gated_round.py` 按已准入收据冻结）都已实现并有离线测试。还没有的是 `ko`、`es` 的已核验版本，以及用机器收据重新冻结 605 并跑真实轮次，见[后续](#后续)。本页不改变任何层的完成状态，不把机器结果称为人工批准。
 
+Layer 1 的「先识别直接读经、再按节对齐」设计见 [Layer 1 经文识别与按节对齐](design/l1-scripture-alignment.zh.md)：英文保留转写，各目标语言用各自固定的标准经文替换整节并按节断句。
+
 ## 为什么需要
 
 605.5 秒样本的诊断 fixture 标记了两个直接引用单元（`0-u067`、`0-u068`）。现有结构插件只支持"只提到出处、不引用原文"的讲道，所以链路在付费调用之前就拦住了。这是正确的行为。要让直接引文进入翻译和复核，需要一条有人工裁定、有精确版本依据的路径。

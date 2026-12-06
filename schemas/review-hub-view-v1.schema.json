@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/schemas/review-hub-view-v1.schema.json",
+  "title": "The read-only board the production Mac publishes to the cloud",
+  "description": "One snapshot per production, overwritten on every publish. Cloud readers never derive production state from it; it mirrors what the Mac last wrote.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "production", "pushedAtMs", "sequence", "episode", "progress", "gates"],
+  "properties": {
+    "schemaVersion": { "const": "review-hub-view-v1" },
+    "production": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+    "rehearsal": { "type": "boolean" },
+    "pushedAtMs": { "type": "integer", "minimum": 0, "description": "Mac clock, epoch milliseconds" },
+    "sequence": { "type": "integer", "minimum": 0, "description": "Monotonic per production; a reader keeps the larger one" },
+    "episode": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "sunday": { "type": ["string", "null"] },
+        "title": { "type": ["string", "null"] },
+        "speaker": { "type": ["string", "null"] }
+      }
+    },
+    "worker": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "state": { "type": ["string", "null"] },
+        "stage": { "type": ["string", "null"] },
+        "detail": { "type": ["string", "null"] },
+        "lastSeenAt": { "type": ["string", "null"] }
+      }
+    },
+    "progress": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "current": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "layer": { "type": ["string", "null"] },
+            "stage": { "type": ["string", "null"] },
+            "startedAt": { "type": ["string", "null"] }
+          }
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "state"],
+            "properties": {
+              "id": { "enum": ["l0", "l1", "l2", "l3", "l4"] },
+              "state": { "enum": ["done", "running", "pending"] }
+            }
+          }
+        },
+        "locales": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["locale", "sentences", "translated", "audited", "speechReady", "speechRows", "ttsDone"],
+            "properties": {
+              "locale": { "type": "string" },
+              "sentences": { "type": "integer", "minimum": 0 },
+              "translated": { "type": "integer", "minimum": 0 },
+              "audited": { "type": "boolean" },
+              "speechReady": { "type": "boolean" },
+              "speechRows": { "type": "integer", "minimum": 0 },
+              "ttsDone": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["gateId", "kind", "title", "state", "revision"],
+        "properties": {
+          "gateId": { "type": "string", "pattern": "^l[0-9]\\.[A-Za-z0-9.-]+$" },
+          "kind": { "enum": ["decisions", "english", "speakers", "track", "study", "publish", "confirm", "poster"] },
+          "title": { "type": "string" },
+          "locale": { "type": ["string", "null"] },
+          "state": { "enum": ["pending", "open", "submitted", "applied", "changes_requested", "stale", "skipped"] },
+          "revision": { "type": "integer", "minimum": 1 },
+          "summary": { "type": ["string", "null"] },
+          "openedAt": { "type": ["string", "null"] },
+          "decidedAt": { "type": ["string", "null"] },
+          "waitingOn": { "type": ["string", "null"], "description": "Who the step is waiting for, as a display name; null when nobody is named" },
+          "submittedBy": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["display", "verdict"],
+              "properties": {
+                "display": { "type": "string" },
+                "verdict": { "enum": ["approved", "changes_requested"] },
+                "at": { "type": ["string", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "receipts": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["intentId", "gateId", "kind", "appliedAt"],
+        "properties": {
+          "intentId": { "type": "string" },
+          "gateId": { "type": "string" },
+          "gateRevision": { "type": "integer", "minimum": 1 },
+          "kind": { "enum": ["applied", "rejected_stale", "rejected_invalid", "duplicate"] },
+          "reason": { "type": ["string", "null"] },
+          "appliedAt": { "type": "string" }
+        }
+      }
+    },
+    "counts": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "pendingIntents": { "type": "integer", "minimum": 0 } }
+    }
+  }
+}

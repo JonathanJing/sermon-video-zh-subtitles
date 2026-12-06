@@ -1,6 +1,6 @@
 # Dev 统一 Backlog
 
-更新：2026-11-15。本页是项目 **Dev 开发工作的唯一顶层 backlog**，统一管理四层生产、Firebase Dev、Web／iOS、现场对齐、审核后台、Tracker、CI/CD 和独立 `live_session` 的优先级与依赖。新增开发事项先在这里取得稳定 ID；专项文档只展开接口、实现和验收，不再各自形成互相竞争的顶层排期。
+更新：2026-11-29。本页是项目 **Dev 开发工作的唯一顶层 backlog**，统一管理四层生产、Firebase Dev、Web／iOS、现场对齐、审核后台、Tracker、CI/CD 和独立 `live_session` 的优先级与依赖。新增开发事项先在这里取得稳定 ID；专项文档只展开接口、实现和验收，不再各自形成互相竞争的顶层排期。
 
 English index: [backlog.md](./backlog.md)
 
@@ -21,6 +21,24 @@ English index: [backlog.md](./backlog.md)
 7. 查某个 ID 或前缀当前在哪几行、状态是什么：`python3 tools/development/backlog_ids.py DEV-R242-011`（或 `DEV-R242`）；文件越靠前的小节越新。
 
 状态枚举：`verified_baseline`、`in_progress`、`pending`、`waiting_evidence`、`blocked`、`complete`。`verified_baseline` 只说明列出的基线已验证，不代表该项所有未来周次完成；只有满足本页第 2 条维护规则和该项验收定义后才能标记 `complete`。
+
+<a id="backlog-weekly-auto-first-run-20261128"></a>
+
+## 2026-11-29：第一次真实周六自动周产复盘（2026-11-28 运行）
+
+来源：[运行复盘](reports/runs/20261128-weekly-auto/RETROSPECTIVE.md)（PR #1652）。本轮从 Drive 触发到页面发布 3h32m34s；英文表批准到首条音轨可审 48 分钟，三条 2h04；返工 55m41s / 10 次重跑，其中 94% 来自同步门的整条重配（韩语 25m37s、西语 26m25s）。下面 7 条只登记工程改进，不改变本轮已发布页面的结论。
+
+| ID | 优先级／状态 | 内容与完成条件 |
+|---|---|---|
+| `DEV-REVIEW-002` | P1 / `pending` | 英文表批准页默认展开两次转写的差异：带 `disagree` 标记的行直接显示第二遍文本（数字与人名优先），而不是只给一个「91 句有标记」的计数。依据：本轮 `u0020` 第一遍是 “peer”、第二遍是 “Pew”，该行本来就带 `disagree`，却淹没在标记计数里，发布后才发现。完成条件：一次真实周更里，`disagree` 行在批准前被处理（改字或明确不改），不再出现发布后因上游转写差异返工；`tests/test_review_web_pages.py` 覆盖该展开行为 |
+| `DEV-WK-007` | P1 / `pending` | 统计目录随发布自动同步：发布回读通过后重建 `catalog.json`、部署函数并冒烟三语 `/api/session`；检测到旧周 cue 漂移时生成带 before/after 摘要的重绑候选并要求显式批准，不静默改历史来源。依据：本轮手工补做约 3 分钟，且 `2026-11-08`／`2026-11-15` 两周需要人工判断并留回执（`rebind-receipt.json`）。关联 `DEV-SF-005`。完成条件：一次真实周更中统计目录随发布自动完成、三语 `/api/session` 200 且无需手工步骤；漂移场景有一次显式批准记录 |
+| `DEV-L3-005` | P1 / `pending` | 同步门的重配代价：整条重配前先用实测语速估算「一次重配能否过关」，能过才重配，否则按批次只重配变化窗口；每次重配记录批次、句数与墙钟。依据：本轮韩语 22m00s、西语 23m08s 的整条重配占总墙钟约 21%，而两次都以 0.71–0.75× 实时跑完，说明重配范围可能大于必要。完成条件：一次真实周更里同步修复只重配变化批次，或有记录说明为何必须整条重配；单语重配墙钟相对本轮基线下降并有账本记录 |
+| `DEV-L4-009` | P2 / `pending` | 研读手册绑定前核对：在生成 Hosting 候选之前比较手册经文范围与页面元数据（v5 content 的 `scripture`），冲突时给出双方范围和差异，不等到候选最后一步才失败。依据：本轮在候选构建最后一步才发现手册 `21:9–22:21` 与页面 `21:9–21` 不一致；现已用记录式 `SCRIPTURE_OVERRIDES` 发布（PR #1653）。完成条件：一次真实绑定中，冲突在候选前被预检捕获或以记录式覆盖通过，且预检输出同时列出两段范围 |
+| `DEV-REVIEW-003` | P1 / `pending` | 发布授权页显示每语听审的证据方式：`measured`（页面实测覆盖）与 `declared`（声明在别处听完）分开显示；存在 `declared` 时要求显式勾选确认，收据记录依据。依据：本轮三条整轨收据均为 `whole_track / declared`（页面实测 0 秒），但发布授权页没有把这一点摆在授权人面前。完成条件：一次真实发布的授权页数据里含各语 `reviewMode`／`reviewModeBasis`，存在 `declared` 时必须勾选才能提交，授权收据写明该依据 |
+| `DEV-NOTIFY-002` | P2 / `pending` | Bark 第二个 Mac 的失效 key：`bark-mbp14` 的 key 被 Bark 以 HTTP 400 拒绝，每条通知白试 3 次（不阻塞送达）。更换 key 或删除该账户，并在安装/状态检查里对每个已配置 key 做一次 test-push，失败的账户不再参与发送。依据：本轮 21 条通知全部送达，但每条都伴随 3 次 400。完成条件：连续 24 小时通知日志没有 400，且 `status`／`test-push` 留下每个 key 的结果。2026-12-01：`bark-mbp14` 的 key 已更换；生产 venv 单 key `test-push --account bark-mbp14` 返回 `{"bark-mbp14": true}`。等 24 小时无 400 后关闭 |
+| `DEV-WK-008` | P2 / `pending` | 监督与开发操作避开生产机 TTS 窗口：周产期间在生产机上记录每语 TTS 的实时倍率与同时段的本机负载；TTS 正在跑时不在同一台机器上跑测试、截图、重启审核服务等重负载操作，必要时改用 mbp14。依据：本轮中文配音 1.011× 实时，后两次重配 0.71–0.75×；11-25 无并发操作的演练是 0.83×，同机并发是可信解释。完成条件：连续两次周产在报告中给出每语 TTS 实时倍率与并发操作记录，且 TTS 窗口内没有监督/开发写操作 |
+
+与既有条目的关系：统计目录一项接 `DEV-SF-005`（发布后旁路绑定扫描）；自动导出相关仍走 `DEV-WK-002`／`DEV-WK-005`；本轮运行报告见 `DEV-WK-002` 目标的第一个真实样本（PR #1652）。
 
 <a id="backlog-weekly-iteration-loop-20261115"></a>
 
@@ -133,7 +151,7 @@ English index: [backlog.md](./backlog.md)
 | `DEV-IOS-001`、`DEV-CICD-004`、`DEV-NOTIFY-001` | #1258 Beta 1.26.20（61）`VALID／IN_BETA_TESTING`，iOS 27.1 三语海报 UI smoke 通过，本地通知 UI 测试仍在系统授权处失败两次；#1301 正式 App opt-in 生产推送（Keychain 身份、Firestore 订阅、受控 APNs 操作者），正式 1.26.21（64）`WAITING_FOR_REVIEW`，`/api/push/**` 经生产 Hosting，合成记录 upsert／delete 通过 | 生产服务器 0 个活跃订阅；真机注册、单设备 APNs 锁屏／点击、退订未验证；审核通过与上架另读回；不排程广播发送 |
 | `DEV-CLIP-001`–`005`、`DEV-R242-020`、`DEV-L2-001` 片段 E2E | #1235 7 分钟片段（Revelation 10:8–11，88 组，424.7 s）三语过 Layer 2（预算 profile 按 88/16 缩放至 $11，账本按 locale 分片）；#1215 以新布局移植 #432 五个提交（Opus 后端与订阅账本、QC 预算修订间的 Claude 缓存身份、digest 续跑；`review/seeded_errors.py` 的中文数词校准改动因在 W 内并入 D-5 窗口） | 片段的 Layer 3／4 与三语发布不在本次范围 |
 | `DEV-SF-001` 句子优先 agent 配音路线（新） | P1 / `in_progress`。#1268 [设计](design/sentence-first-dubbing-path.zh.md)与实验线；#1315 整期播客 `if-i-had-more-time-jesus-sends-and-resurrects-his-own` 2026-10-22 发布到生产（约 13 h 50 min，无付费 API，约 698k 订阅 token；[复盘](reports/20261022-sentence-first-production-retrospective.zh.md)）；#1316 [路线文档](sentence-first-agent-production.zh.md)，runbook 只留每周重复的步骤 0–11；#1317／#1318 发布修复；#1330 Dev 片段发布路径；#1334 `if-i-had-more-time-jesus-promises` 946 句三语生产发布（SRT 来源英文，用户批准；es batch 8 整体 2.68×）；#1335 [流程评审](reports/20261023-sentence-first-full-episode-flow-review.zh.md)；#1336 P0（SRT 规范化、预检、审核播放器、batch-8 修复）；#1337 P1／P2（双讲员 TTS 池、第二次部署带英文参照、一致性检查、ASR 分类、journal）；#1339 每语完成即产出 review MP3／播放器；#1341 显存策略；2026-10-24 单讲员证道 `revelation-jesus-wins-20261025` 两轮生产（运行报告 `20261024-sat400-sermon-zh-ko-es`／#1360 与 `20261024-sat400-official-rebuild`／#1372），下一轮迭代项见 [`DEV-SF-002`–`007`](#backlog-sentence-first-next-round-20261025) | 完成条件：一期新节目按 runbook 步骤 0–11 跑完，每语 review 产物、英文参照、人工试听收据齐全并导出运行报告。8 副本 GPU 基准、stage2 `--with-english` 的 Dev 验证、Spark 上的内存日志都还没运行；设备／浏览器／现场验收 `not_run`；人审后发布，每次生产部署须用户在对话中授权 |
-| `DEV-POD-001` 双人播客制作（新） | P1 / `pending`。#1227 [规范](podcast-dual-speaker-production.zh.md)（说话人区分产物、映射收据、逐单元讲员路由、双 voice 音频包）；#1231 系列 `if-i-had-more-time` 登记并重新冻结三语政策（#1234 测试固定对照 09-12 快照）；#1232 John Thomas 音色；VibeVoice-ASR 说话人区分试跑见运行报告 #1226 | dev 正式路径缺口：说话人路由、多讲员 speech job、双 worker 渲染、播客音频包，renderer 与 8×8 路径拒绝多讲员；句子优先线已有 `assign_speakers.py` 与 `tts_pool.py`（归 `DEV-SF-001`）。待决定：说话人区分默认主机、附和声配音、翻译是否带讲员标签。2026-10-24 评估：推迟；句子优先线已交付两期双人播客，若其成为播客常规路线则正式 8×8 多讲员支持可砍（[证据核对](#backlog-evidence-audit-20261024)） |
+| `DEV-POD-001` 双人播客制作（新） | P1 / `pending`。#1227 [规范](podcast-dual-speaker-production.zh.md)（说话人区分产物、映射收据、逐单元讲员路由、双 voice 音频包）；#1231 系列 `if-i-had-more-time` 登记并重新冻结三语政策（#1234 测试固定对照 09-12 快照）；#1232 John Thomas 音色；VibeVoice-ASR 说话人区分试跑见运行报告 #1226 | dev 正式路径缺口：说话人路由、多讲员 speech job、双 worker 渲染、播客音频包，renderer 与 8×8 路径拒绝多讲员；句子优先线已有 `assign_speakers.py` 与 `tts_pool.py`（归 `DEV-SF-001`）。待决定：说话人区分默认主机、附和声配音、翻译是否带讲员标签。2026-10-24 评估：推迟；句子优先线已交付两期双人播客，若其成为播客常规路线则正式 8×8 多讲员支持可砍（[证据核对](#backlog-evidence-audit-20261024)）。2026-12-01：讲员确认已接审核页（`tools/ops/sfa_review.py`，决定 → 哈希核对 → 逐语句表 → `sentence-first-speaker-mapping-v1` 收据，本机演练通过）；播客的英文表、整轨和发布授权仍未接 |
 | `DEV-WEEK-001`、术语（不变量 7） | #1340 启示录 1–12 周三语[标题表](series-sermon-titles.zh.md)（英文标题与来源一致时免单独标题批准；哈希的术语表未变）；#1326 架构与流程图同步；#1320 README 两段 60 秒演示 | 已发布 3–6 周的中文标题与表不同，改动是单独的发布决定；没有生产代码读取标题表 |
 
 <a id="backlog-complexity-20261024"></a>

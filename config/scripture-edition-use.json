@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "scripture-edition-use-v1",
+  "note": "Owner authorization to use a registered edition for whole-verse replacement on the sentence-first route. It does not change the edition's verification status in scripts/scripture_editions.py: no publisher comparison has been recorded, and every application records that status next to this authorization. The Layer 2 quotation adjudication gate does not read this file.",
+  "editions": {
+    "NKRV-1998": {
+      "locale": "ko",
+      "use": "whole_verse_replacement",
+      "authorizedBy": "Jony (repository owner)",
+      "authorizedAt": "2026-11-29",
+      "basis": "decision card in the project thread, 2026-11-29: enable NKRV and RVR60 now"
+    },
+    "RVR60-1960": {
+      "locale": "es",
+      "use": "whole_verse_replacement",
+      "authorizedBy": "Jony (repository owner)",
+      "authorizedAt": "2026-11-29",
+      "basis": "decision card in the project thread, 2026-11-29: enable NKRV and RVR60 now"
+    }
+  }
+}

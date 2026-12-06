@@ -1,0 +1,562 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/schemas/sermon-review-index-v1.schema.json",
+  "title": "The steps of one production that wait for a person",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "production",
+    "episode",
+    "worker",
+    "gates"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "sermon-review-index-v1"
+    },
+    "production": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "episode": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sunday": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "speaker": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "worker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lastSeenAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stateEn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
+        },
+        "stageEn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
+        },
+        "detailEn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
+        }
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gateId",
+          "kind",
+          "locale",
+          "title",
+          "state",
+          "summary"
+        ],
+        "properties": {
+          "gateId": {
+            "type": "string",
+            "pattern": "^l[0-9]\\.[A-Za-z0-9.-]+$"
+          },
+          "kind": {
+            "enum": [
+              "decisions",
+              "english",
+              "speakers",
+              "track",
+              "publish",
+              "confirm",
+              "poster"
+            ]
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "open",
+              "submitted",
+              "applied",
+              "changes_requested",
+              "stale",
+              "skipped"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "openedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "titleEn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
+          },
+          "summaryEn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "English for the field of the same name, when the driver wrote one; the page shows it in English mode."
+          }
+        }
+      }
+    },
+    "rehearsal": {
+      "type": "boolean"
+    },
+    "state": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The production's own state (running, published, ...); the hub uses it to tell a finished run from a stalled one."
+    },
+    "sync": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "only on the hosted site: when the Mac last mirrored this production",
+      "properties": {
+        "host": {
+          "enum": [
+            "firebase"
+          ]
+        },
+        "lastSyncAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "viewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "only on the hosted site: the account this page is signed in as",
+      "required": [
+        "login",
+        "source"
+      ],
+      "properties": {
+        "login": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "enum": [
+            "tailscale",
+            "google",
+            "local",
+            "demo"
+          ]
+        }
+      }
+    },
+    "stages": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "current": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "layer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "stage": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "enum": [
+                  "l0",
+                  "l1",
+                  "l2",
+                  "l3",
+                  "l4"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "done",
+                  "running",
+                  "pending"
+                ]
+              }
+            }
+          }
+        },
+        "locales": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "locale",
+              "sentences",
+              "translated",
+              "audited",
+              "speechReady",
+              "speechRows",
+              "ttsDone"
+            ],
+            "properties": {
+              "locale": {
+                "type": "string"
+              },
+              "sentences": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "translated": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "audited": {
+                "type": "boolean"
+              },
+              "speechReady": {
+                "type": "boolean"
+              },
+              "speechRows": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ttsDone": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "timeline": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stage",
+          "attempt",
+          "state",
+          "startedAt"
+        ],
+        "properties": {
+          "stage": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "state": {
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "waiting"
+            ]
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "reviews": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gateId",
+          "title",
+          "current",
+          "rounds"
+        ],
+        "properties": {
+          "gateId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "revision": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "state": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "rounds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "revision",
+                "decisions"
+              ],
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "openedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "decisions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "verdict"
+                    ],
+                    "properties": {
+                      "verdict": {
+                        "enum": [
+                          "approved",
+                          "changes_requested"
+                        ]
+                      },
+                      "at": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "reviewer": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "issueCount": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "note": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "eta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "seconds": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "basis": {
+              "type": "string"
+            }
+          }
+        },
+        "nextGate": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "gateId": {
+              "type": "string"
+            },
+            "at": {
+              "type": "string"
+            },
+            "basis": {
+              "type": "string"
+            },
+            "unknown": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "description": "A text field may have an English twin named <field>En (optional; older records have none)."
+}

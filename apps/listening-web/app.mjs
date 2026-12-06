@@ -5,7 +5,7 @@ import { t, getLocale, setLocale, onLocaleChange, localizeDOM } from "/i18n.mjs"
 import { localizeWeek } from "/content-locales.mjs";
 import { messages as appMessages } from "/locales-app.mjs";
 import { boundedTime, formatTime, cueIndex } from "/timing.mjs";
-import { validateCatalog, chooseWeek, parseTimecode, downloadFilename, engagementWeek, buildCatalogNavigation, catalogNavigationEnvironment, bilingualCueRows, isFormalPlayback, isMachineChecked, isPodcastWeek, diagnosticPresentation } from "/catalog.mjs";
+import { validateCatalog, chooseWeek, parseTimecode, downloadFilename, engagementWeek, buildCatalogNavigation, catalogNavigationEnvironment, bilingualCueRows, isFormalPlayback, isMachineChecked, isPodcastWeek, diagnosticPresentation, headingLines } from "/catalog.mjs";
 import { createFeedback } from "/feedback.mjs";
 import { createUsage } from "/usage.mjs";
 import { mountFingerprintUI, playAlignmentAudio } from "/fingerprint-ui.mjs";
@@ -194,14 +194,22 @@ function renderWeekOptions() {
   }
   if (week) $("week-select").value = week.id;
 }
+// Same header lines as iOS and the static page: series, title, date · speaker, scripture.
+// The source label stays on the source link button, not in the series line.
+function renderHeading(view) {
+  const lines = headingLines(view.title, view.series);
+  $("series").textContent = lines.series;
+  $("series").hidden = !lines.series;
+  $("title").textContent = lines.title || view.title || "";
+  $("speaker").textContent = view.speaker || "";
+  $("scripture").textContent = view.scripture || "";
+}
 function renderWeekLabels() {
   if (!week) return;
   const view = displayWeek();
   renderContentLanguages();
   renderCategories();
-  $("title").textContent = view.title;
-  $("series").textContent = [view.series, view.sourceLabel].filter(Boolean).join(" · ");
-  $("speaker").textContent = view.speaker; $("scripture").textContent = view.scripture;
+  renderHeading(view);
   $("central-message").textContent = view.centralMessage;
   $("audio-notice").textContent = diagnosticNotice() || view.audioNotice;
   // The release's own-locale disclosure stays beside the review statement.
@@ -356,6 +364,7 @@ function renderDownloads() {
     ["companionPdf", t("app.download.companion"), ".pdf"],
     ["fullVideoMp3", t("app.download.mp3"), ".mp3"],
     ["fullVideoSrt", t("app.download.srt"), ".srt"],
+    ["poster", t("app.download.poster"), ".png"],
   ]) {
     const url = downloadUrl(week?.downloads?.[key], extension);
     if (!url) continue;
@@ -365,6 +374,38 @@ function renderDownloads() {
     list.append(link);
   }
   $("week-downloads").hidden = !list.children.length;
+}
+// A page may offer a reading PDF and the week's poster. Both are fetched from small same-origin
+// files rather than baked into the page: the PDF manifest is written by the publish pipeline, the
+// poster link by the poster upload, so neither needs a second template deployment.
+const downloadsCache = new Map();
+let announcementsPromise = null;
+function announcementsFeed() {
+  if (!announcementsPromise) {
+    announcementsPromise = fetch("/weekly-announcements-v1.json", { cache: "no-store" })
+      .then(response => (response.ok ? response.json() : null)).catch(() => null);
+  }
+  return announcementsPromise;
+}
+async function hydrateDownloads(target) {
+  if (!target?.id) return;
+  let manifest = downloadsCache.get(target.id);
+  if (manifest === undefined) {
+    manifest = null;
+    try {
+      const response = await fetch(`/downloads/${encodeURIComponent(target.id)}.json`, { cache: "no-store" });
+      if (response.ok) manifest = await response.json();
+    } catch { /* a page without downloads simply has none */ }
+    downloadsCache.set(target.id, manifest);
+  }
+  const feed = await announcementsFeed();
+  const rows = (feed?.announcements || []).filter(item => item?.pageID === target.id && item?.poster?.url);
+  const poster = (rows.find(item => item.locale === target.targetLocale) || rows[0])?.poster?.url || null;
+  const readingPdf = manifest?.readingPdf?.url || null;
+  if (week?.id !== target.id) return;
+  if (!readingPdf && !poster) return;
+  week.downloads = { ...(week.downloads || {}), ...(readingPdf ? { readingPdf } : {}), ...(poster ? { poster } : {}) };
+  renderDownloads();
 }
 function update() {
   const duration = track ? currentDuration() : 0;
@@ -762,10 +803,7 @@ function selectWeek(id) {
   if (week?.id === nextWeek.id && week?.targetLocale === nextWeek.targetLocale) return;
   week = nextWeek;
   $("week-select").value = week.id;
-  $("title").textContent = week.title;
-  $("series").textContent = [week.series, week.sourceLabel].filter(Boolean).join(" · ");
-  $("speaker").textContent = week.speaker;
-  $("scripture").textContent = week.scripture;
+  renderHeading(week);
   $("cover-number").textContent = week.number;
   $("date").textContent = week.date.replaceAll("-", ".");
   $("edition-label").textContent = editionLabel();
@@ -788,6 +826,7 @@ function selectWeek(id) {
   renderOutline();
   renderProduction();
   renderDownloads();
+  hydrateDownloads(week);
   // A page from the transcript-only pipeline publishes no study text; an empty
   // outline dialog would misrepresent it, so the entry stays disabled.
   const hasStudy = Boolean(week.summary?.trim()) || Boolean(week.outline?.length) || Boolean(week.meditation?.length);

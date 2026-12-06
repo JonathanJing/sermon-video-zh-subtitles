@@ -1,0 +1,333 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://local.invalid/schemas/sermon-scripture-locale-application-v1.schema.json",
+ "title": "Layer 2 pinned-edition verses for one locale (machine replacement, humanApproval=false)",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "schemaVersion",
+  "implementation",
+  "locale",
+  "edition",
+  "bindings",
+  "humanApproval",
+  "status",
+  "spans",
+  "summary"
+ ],
+ "properties": {
+  "schemaVersion": {
+   "const": "sermon-scripture-locale-application-v1"
+  },
+  "implementation": {
+   "$ref": "#/$defs/implementation"
+  },
+  "locale": {
+   "type": "string",
+   "minLength": 2
+  },
+  "edition": {
+   "anyOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "id",
+      "name",
+      "license",
+      "contentSha256",
+      "verification",
+      "useAuthorization"
+     ],
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "license": {
+       "type": "string"
+      },
+      "contentSha256": {
+       "$ref": "#/$defs/sha256"
+      },
+      "verification": {
+       "enum": [
+        "verified_pinned_source",
+        "third_party_claim_pending_publisher_comparison"
+       ]
+      },
+      "useAuthorization": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "use",
+          "authorizedBy",
+          "authorizedAt",
+          "basis"
+         ],
+         "properties": {
+          "use": {
+           "const": "whole_verse_replacement"
+          },
+          "authorizedBy": {
+           "type": "string",
+           "minLength": 1
+          },
+          "authorizedAt": {
+           "type": "string",
+           "minLength": 1
+          },
+          "basis": {
+           "type": "string",
+           "minLength": 1
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "bindings": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "scriptureJsonSha256",
+    "spanReviewSha256",
+    "translationsSha256",
+    "replacedTextSha256"
+   ],
+   "properties": {
+    "scriptureJsonSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "spanReviewSha256": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/sha256"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "translationsSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "replacedTextSha256": {
+     "$ref": "#/$defs/sha256"
+    }
+   }
+  },
+  "humanApproval": {
+   "const": false
+  },
+  "status": {
+   "enum": [
+    "applied",
+    "skipped_no_edition",
+    "nothing_to_apply",
+    "skipped",
+    "skipped_edition_not_verified",
+    "skipped_edition_unavailable"
+   ]
+  },
+  "spans": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "spanId",
+     "reference",
+     "canonicalRef",
+     "sourceUnitIds",
+     "status",
+     "units"
+    ],
+    "properties": {
+     "spanId": {
+      "type": "string"
+     },
+     "reference": {
+      "$ref": "#/$defs/reference"
+     },
+     "canonicalRef": {
+      "type": "string"
+     },
+     "sourceUnitIds": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "status": {
+      "enum": [
+       "applied",
+       "skipped_no_edition",
+       "skipped_unconfirmed",
+       "skipped_partial",
+       "skipped_reference_changed",
+       "skipped_verse_across_units",
+       "skipped_unit_not_in_run",
+       "skipped_edition_missing_verse",
+       "skipped_edition_not_verified",
+       "skipped_edition_unavailable"
+      ]
+     },
+     "units": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/unit"
+      }
+     },
+     "kept": {
+      "type": "array",
+      "description": "sentences kept as the speaker said them, with the reason",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "sourceUnitId",
+        "reason"
+       ],
+       "properties": {
+        "sourceUnitId": {
+         "type": "string",
+         "minLength": 1
+        },
+        "reason": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "summary": {
+   "type": "object"
+  }
+ },
+ "$defs": {
+  "implementation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "script",
+    "version",
+    "sha256"
+   ],
+   "properties": {
+    "script": {
+     "type": "string"
+    },
+    "version": {
+     "type": "string"
+    },
+    "sha256": {
+     "$ref": "#/$defs/sha256"
+    }
+   }
+  },
+  "unit": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "sourceUnitId",
+    "sentenceId",
+    "verseStart",
+    "verseEnd",
+    "canonicalRef",
+    "text",
+    "textSha256",
+    "spokenText",
+    "targetBefore",
+    "targetBeforeSha256"
+   ],
+   "properties": {
+    "sourceUnitId": {
+     "type": "string"
+    },
+    "sentenceId": {
+     "type": "string"
+    },
+    "verseStart": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "verseEnd": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "canonicalRef": {
+     "type": "string"
+    },
+    "text": {
+     "type": "string",
+     "minLength": 1
+    },
+    "textSha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "spokenText": {
+     "type": "string",
+     "minLength": 1
+    },
+    "targetBefore": {
+     "type": "string"
+    },
+    "targetBeforeSha256": {
+     "$ref": "#/$defs/sha256"
+    }
+   }
+  },
+  "sha256": {
+   "type": "string",
+   "pattern": "^[0-9a-f]{64}$"
+  },
+  "reference": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "book",
+    "chapter",
+    "verseStart",
+    "verseEnd"
+   ],
+   "properties": {
+    "book": {
+     "type": "string",
+     "pattern": "^[0-9A-Z]{3}$"
+    },
+    "chapter": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "verseStart": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "verseEnd": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  }
+ }
+}

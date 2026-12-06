@@ -1,0 +1,44 @@
+{
+ "note": "Declared passages as the kickoff page and l1_scripture.py must both read them. `chapters` lists [book, chapter, verseStart, verseEnd] per chapter; null verses mean the whole chapter, a null verseEnd alone means to the end of the chapter. tests/test_scripture_spans.py checks parse_passage against this table and tests/review-web-passages.test.mjs checks apps/review-web/passages.mjs against the same one.",
+ "understood": [
+  {"text": "Revelation 21:9-21", "chapters": [["REV", 21, 9, 21]]},
+  {"text": "REV 22", "chapters": [["REV", 22, null, null]]},
+  {"text": "ECC 3:11", "chapters": [["ECC", 3, 11, 11]]},
+  {"text": "启 21:9–21", "chapters": [["REV", 21, 9, 21]]},
+  {"text": "启 1", "chapters": [["REV", 1, null, null]]},
+  {"text": "启 4–5", "chapters": [["REV", 4, null, null], ["REV", 5, null, null]]},
+  {"text": "启 6–8:1", "chapters": [["REV", 6, null, null], ["REV", 7, null, null], ["REV", 8, 1, 1]]},
+  {"text": "启 19:11–21:8", "chapters": [["REV", 19, 11, null], ["REV", 20, null, null], ["REV", 21, 1, 8]]},
+  {"text": "启示录21：9—21", "chapters": [["REV", 21, 9, 21]]},
+  {"text": "启示录 21 章 9 至 21 节", "chapters": [["REV", 21, 9, 21]]},
+  {"text": "传道书 3:11", "chapters": [["ECC", 3, 11, 11]]},
+  {"text": "诗 23 篇", "chapters": [["PSA", 23, null, null]]},
+  {"text": "诗篇 23", "chapters": [["PSA", 23, null, null]]},
+  {"text": "詩篇23:1-6", "chapters": [["PSA", 23, 1, 6]]},
+  {"text": "约翰福音第 3 章 16 节", "chapters": [["JOH", 3, 16, 16]]},
+  {"text": "1 John 3:16", "chapters": [["1JO", 3, 16, 16]]},
+  {"text": "约一 3:16-18", "chapters": [["1JO", 3, 16, 18]]},
+  {"text": "First Corinthians 13", "chapters": [["1CO", 13, null, null]]},
+  {"text": "Song of Solomon 2:1 - 4", "chapters": [["SOL", 2, 1, 4]]},
+  {"text": "Rev. 21:9 - 21:11", "chapters": [["REV", 21, 9, 11]]},
+  {"text": "Revelations 22:1-5", "chapters": [["REV", 22, 1, 5]]}
+ ],
+ "unparsed": [
+  "Hezekiah 4",
+  "启",
+  "21:9-21",
+  "启 21:9,11",
+  "启 21:21-9",
+  "启 22-21",
+  "启 0",
+  "启 21:0",
+  "诗 1-150",
+  "the passage about the city"
+ ],
+ "split": [
+  {"text": "启 21:9–21；传 3:11", "parts": ["启 21:9–21", "传 3:11"]},
+  {"text": "Rev 21:9-21; Ecc 3:11\nJohn 1", "parts": ["Rev 21:9-21", "Ecc 3:11", "John 1"]},
+  {"text": "启 21:9–21、启 22:1–5", "parts": ["启 21:9–21", "启 22:1–5"]},
+  {"text": "  ", "parts": []}
+ ]
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/schemas/sermon-page-downloads-v1.schema.json",
+  "title": "What a published page offers to download",
+  "description": "One small manifest per page. The reading PDF is built from the page's own published content and English reference, so the URLs and hashes here name bytes that already passed the publish gates.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "pageId", "generatedAt", "readingPdf"],
+  "properties": {
+    "schemaVersion": { "const": "sermon-page-downloads-v1" },
+    "pageId": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+    "generatedAt": { "type": "string" },
+    "readingPdf": {
+      "type": "object", "additionalProperties": false,
+      "required": ["url", "sha256", "bytes", "pageCount", "qaStatus", "contentSha256", "englishReferenceSha256"],
+      "properties": {
+        "url": { "type": "string", "pattern": "^/pdf/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\\.pdf$" },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "pageCount": { "type": "integer", "minimum": 1 },
+        "qaStatus": { "const": "pass" },
+        "contentSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "englishReferenceSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    }
+  }
+}
