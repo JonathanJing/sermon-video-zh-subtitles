@@ -72,12 +72,13 @@
 
 2026-11-08 的候选已由用户在 **2026-11-27 21:59 PST** 批准：批准包 `artifacts/sentence-first-agent/20261108-sermon-source/layer1-whisperx/english-source.approved.json`（SHA-256 `b51086be…`），收据 `timeline-approval-receipt.json`（`c00ec9e1…`）。这期批准只覆盖这一期；其他期次必须逐期生成、听审、批准，不能复用。
 
-不换文本、只换词级时间轴时，按[WhisperX Layer 1 时间轴生产手册](../../docs/whisperx-layer1-timeline-production.zh.md)执行：
+不换文本、只换词级时间轴时，按[WhisperX Layer 1 时间轴生产手册](../../docs/whisperx-layer1-timeline-production.zh.md)执行。**2026-12-07 起生产者的 `--aligner` 默认是 `cohere`**，复现本节这条 WhisperX 链路必须显式加 `--aligner whisperx`；新一期默认用 Cohere，见[三层解耦](../../docs/layer1-three-layer-decoupling.zh.md)与[播客规范](../../docs/podcast-dual-speaker-production.zh.md)第 7 节。
 
 ```bash
 # 1. 生成候选（独立 runtime；不要装进生产 .venv）
 WHISPERX_PYTHON=<isolated-python-3.11-with-whisperx-3.8.6> \
 PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
+  --aligner whisperx \
   --english-source <layer1>/english-source.json --out <layer1-whisperx>
 
 # 2. 结构检查 + 听审页
