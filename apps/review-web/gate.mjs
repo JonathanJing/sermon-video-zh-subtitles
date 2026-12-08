@@ -95,6 +95,8 @@ const REFUSALS = {
   state_changed: () => t("在提交的这一刻，审核内容有了变化（例如另一位审核者刚改了一句）。没有提交任何东西；变化的地方已在页面上标出，请看过之后再提交。",
     "The review changed at the moment of submitting (another reviewer may just have edited a sentence). Nothing was submitted; what changed is marked on the page. Please look at it and submit again."),
   page_outdated: () => t("这个页面的版本比制作系统旧。已做的审核都已保存，请刷新页面后再提交。", "This page is older than the production system. Everything reviewed so far is saved; please refresh the page and submit again."),
+  late_opinions_unacknowledged: () => t("已批准的步骤刚刚又收到了新的审核意见。没有提交任何东西，请刷新页面，把新列出的意见看过并勾选之后再授权。",
+    "An approved step has just received a new review opinion. Nothing was submitted; please refresh the page, read and tick the newly listed opinion, then authorize."),
   events_disabled: () => t("这一步没有启用逐步保存，请刷新页面。", "Step-by-step saving is not on for this step. Please refresh the page."),
 };
 const refusal = (reply, fallback) => (REFUSALS[reply && reply.code] ? REFUSALS[reply.code]() : (reply && reply.message) || fallback);

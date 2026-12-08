@@ -106,7 +106,7 @@ EVENTS = {
     "decision.reopened_by_review": ("driver", "timeSensitive", "gate", "按新意见重开 · {gateName}",
                                     "提交之后又收到不同的审核意见，这次提交没有生效，没有产生批准。已有的审核记录都在，打开页面只需要看标出的那几处。"),
     "decision.late_opinions": ("driver", "timeSensitive", "gate", "批准之后收到新意见 · {gateName}",
-                           "有 {count} 条审核意见是在批准之后到的。它们已保存，没有改动任何已生效的内容。要不要采纳由你决定：采纳英文表的意见，各语言的翻译和配音都要重做；采纳音轨的意见，这种语言要改句重配、再听审一次。"),
+                           "有 {count} 条审核意见是在批准之后到的。它们已保存，没有改动任何已生效的内容。发布授权之前到的，发布授权页会把它列为要确认的一项。要不要采纳由你决定：采纳英文表的意见，各语言的翻译和配音都要重做；采纳音轨的意见，这种语言要改句重配、再听审一次；开工决定和发布后确认的意见不会自动重做任何事。"),
     # Machine stages
     "stage.failed": ("driver", "timeSensitive", "index", "失败 · {stageName}", "{errorClass}：{message}。已停在这一步，不会自动重试。"),
     "stage.stalled": ("driver", "timeSensitive", "index", "可能卡住 · {stageName}", "最后一次进展是 {age} 前。先查进程，不要重启整条流程。"),

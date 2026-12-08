@@ -1,6 +1,6 @@
 {
  "schemaVersion": "sermon-review-fold-cases-v1",
- "foldVersion": 2,
+ "foldVersion": 3,
  "note": "Synthetic cases for the shared review state. Python (tools/ops/review_fold.py) and the page (apps/review-web/fold.mjs) must both give `expect`.",
  "cases": [
   {
@@ -7290,6 +7290,2382 @@
      "missing": [
       "s2"
      ]
+    }
+   }
+  },
+  {
+   "name": "fields: nobody answered",
+   "note": "every field takes the offered value",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "form": {
+      "status": "untouched",
+      "value": "full"
+     },
+     "locales": {
+      "value": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ]
+     }
+    },
+    "approvable": true,
+    "answers": {
+     "form": "full",
+     "locales": [
+      "zh-Hans",
+      "ko",
+      "es"
+     ],
+     "title": {
+      "format": "title_only",
+      "titles": {
+       "zh-Hans": "信心"
+      }
+     }
+    },
+    "counts": {
+     "untouched": 3,
+     "reviewers": 0
+    }
+   }
+  },
+  {
+   "name": "fields: one answer",
+   "note": "one reviewer's answer stands",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009001",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "locales": {
+      "status": "agreed",
+      "value": [
+       "zh-Hans"
+      ],
+      "by": [
+       "a"
+      ]
+     },
+     "form": {
+      "status": "untouched"
+     }
+    },
+    "approvable": true,
+    "answers": {
+     "form": "full",
+     "locales": [
+      "zh-Hans"
+     ],
+     "title": {
+      "format": "title_only",
+      "titles": {
+       "zh-Hans": "信心"
+      }
+     }
+    },
+    "counts": {
+     "agreed": 1,
+     "reviewers": 1
+    }
+   }
+  },
+  {
+   "name": "fields: two reviewers give the same answer",
+   "note": "agreed, by both",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009001",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009002",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:02:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:02:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "locales": {
+      "status": "agreed",
+      "by": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "approvable": true,
+    "counts": {
+     "reviewers": 2
+    }
+   }
+  },
+  {
+   "name": "fields: two reviewers give different answers",
+   "note": "pending: the step cannot be approved and the field has no value",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009001",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009003",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:03:00Z"
+      },
+      "value": [
+       "zh-Hans",
+       "ko"
+      ]
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:03:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "locales": {
+      "status": "pending",
+      "value": null,
+      "reason": "disagree"
+     }
+    },
+    "approvable": false,
+    "blockers": [
+     "field_pending"
+    ],
+    "answers": {
+     "form": "full",
+     "title": {
+      "format": "title_only",
+      "titles": {
+       "zh-Hans": "信心"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "fields: the owner settles a disagreement",
+   "note": "the resolution covers the answer it overrules",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009001",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009003",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:03:00Z"
+      },
+      "value": [
+       "zh-Hans",
+       "ko"
+      ]
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:03:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009004",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "resolve",
+      "replaces": [],
+      "client": {
+       "device": "d-o",
+       "at": "2026-12-06T05:04:00Z"
+      },
+      "dimension": "answer",
+      "result": {
+       "value": [
+        "zh-Hans",
+        "ko"
+       ]
+      },
+      "covers": [
+       "ev-0000000000009001"
+      ]
+     },
+     "actor": "o",
+     "actorName": "O",
+     "roles": [
+      "review",
+      "approve",
+      "resolve",
+      "owner"
+     ],
+     "receivedAt": "2026-12-06T05:04:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "locales": {
+      "status": "resolved",
+      "value": [
+       "zh-Hans",
+       "ko"
+      ],
+      "resolvedBy": "o"
+     }
+    },
+    "approvable": true,
+    "answers": {
+     "form": "full",
+     "locales": [
+      "zh-Hans",
+      "ko"
+     ],
+     "title": {
+      "format": "title_only",
+      "titles": {
+       "zh-Hans": "信心"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "fields: a reviewer without the role cannot settle",
+   "note": "still pending",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009001",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009003",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:03:00Z"
+      },
+      "value": [
+       "zh-Hans",
+       "ko"
+      ]
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:03:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009005",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "resolve",
+      "replaces": [],
+      "client": {
+       "device": "d-c",
+       "at": "2026-12-06T05:05:00Z"
+      },
+      "dimension": "answer",
+      "result": {
+       "value": [
+        "zh-Hans",
+        "ko"
+       ]
+      },
+      "covers": [
+       "ev-0000000000009001"
+      ]
+     },
+     "actor": "c",
+     "actorName": "C",
+     "roles": [
+      "review"
+     ],
+     "receivedAt": "2026-12-06T05:05:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "locales": {
+      "status": "pending"
+     }
+    },
+    "approvable": false
+   }
+  },
+  {
+   "name": "fields: a resolution that does not cover an opposing answer does not hold",
+   "note": "the owner settled before the second answer arrived",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009006",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:06:00Z"
+      },
+      "value": [
+       "zh-Hans",
+       "ko"
+      ]
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:06:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009002",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:02:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:02:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009007",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "resolve",
+      "replaces": [],
+      "client": {
+       "device": "d-o",
+       "at": "2026-12-06T05:07:00Z"
+      },
+      "dimension": "answer",
+      "result": {
+       "value": [
+        "zh-Hans"
+       ]
+      },
+      "covers": []
+     },
+     "actor": "o",
+     "actorName": "O",
+     "roles": [
+      "review",
+      "approve",
+      "resolve",
+      "owner"
+     ],
+     "receivedAt": "2026-12-06T05:07:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "locales": {
+      "status": "pending"
+     }
+    },
+    "approvable": false,
+    "blockers": [
+     "field_pending"
+    ]
+   }
+  },
+  {
+   "name": "fields: taking an answer back returns to the offered value",
+   "note": "retract replaces the answer",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009001",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009008",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "retract",
+      "replaces": [
+       "ev-0000000000009001"
+      ],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:08:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:08:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "locales": {
+      "status": "untouched",
+      "value": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ]
+     }
+    },
+    "approvable": true,
+    "counts": {
+     "untouched": 3,
+     "participants": 1
+    }
+   }
+  },
+  {
+   "name": "fields: a reviewer changes their own answer",
+   "note": "the later answer replaces the earlier one",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009009",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:09:00Z"
+      },
+      "value": "clip"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:09:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009010",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3"
+      },
+      "act": "answer",
+      "replaces": [
+       "ev-0000000000009009"
+      ],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:10:00Z"
+      },
+      "value": "full"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:10:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "form": {
+      "status": "agreed",
+      "value": "full",
+      "by": [
+       "a"
+      ]
+     }
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "fields: one reviewer, two devices, two answers",
+   "note": "neither replaces the other: pending until they pick one",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009009",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:09:00Z"
+      },
+      "value": "clip"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:09:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009011",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:11:00Z"
+      },
+      "value": "full"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:11:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "form": {
+      "status": "pending",
+      "reason": "self_conflict"
+     }
+    },
+    "approvable": false
+   }
+  },
+  {
+   "name": "fields: a required field nobody answered",
+   "note": "blocks",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "es:plays",
+      "key": "c8c13a43119cb8cc19014af3fa0d0128e1b179464b23e85d9a2efa0c24e8c43d",
+      "default": null,
+      "required": true,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "es:plays": {
+      "status": "untouched",
+      "value": null
+     }
+    },
+    "approvable": false,
+    "blockers": [
+     "field_unanswered"
+    ]
+   }
+  },
+  {
+   "name": "fields: a required field answered",
+   "note": "approvable",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "es:plays",
+      "key": "c8c13a43119cb8cc19014af3fa0d0128e1b179464b23e85d9a2efa0c24e8c43d",
+      "default": null,
+      "required": true,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009012",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "c8c13a43119cb8cc19014af3fa0d0128e1b179464b23e85d9a2efa0c24e8c43d"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-c",
+       "at": "2026-12-06T05:12:00Z"
+      },
+      "value": "ok"
+     },
+     "actor": "c",
+     "actorName": "C",
+     "roles": [
+      "review"
+     ],
+     "receivedAt": "2026-12-06T05:12:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "es:plays": {
+      "status": "agreed",
+      "value": "ok",
+      "by": [
+       "c"
+      ]
+     }
+    },
+    "approvable": true,
+    "answers": {
+     "form": "full",
+     "es:plays": "ok"
+    }
+   }
+  },
+  {
+   "name": "fields: the offer changed and nobody had answered the earlier one",
+   "note": "the new offer is taken; the page shows that it changed",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "7721f7237fe322f698b0ca249b1d9a7ba19c02009d192eb9baff5f4a9a8226f9",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心的根基"
+       }
+      },
+      "required": false,
+      "changed": true,
+      "earlierKeys": [
+       "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009001",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "title": {
+      "status": "untouched",
+      "value": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心的根基"
+       }
+      },
+      "changed": true,
+      "earlier": null
+     },
+     "locales": {
+      "status": "agreed",
+      "value": [
+       "zh-Hans"
+      ]
+     }
+    },
+    "approvable": true,
+    "counts": {
+     "changed": 1
+    }
+   }
+  },
+  {
+   "name": "fields: the offer changed after someone answered the earlier one",
+   "note": "only that field is asked again, with the last choice to fill in",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "7721f7237fe322f698b0ca249b1d9a7ba19c02009d192eb9baff5f4a9a8226f9",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心的根基"
+       }
+      },
+      "required": false,
+      "changed": true,
+      "earlierKeys": [
+       "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009001",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009013",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:13:00Z"
+      },
+      "value": {
+       "format": "series_and_title",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:13:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "title": {
+      "status": "untouched",
+      "value": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心的根基"
+       }
+      },
+      "changed": true,
+      "earlier": {
+       "status": "agreed",
+       "value": {
+        "format": "series_and_title",
+        "titles": {
+         "zh-Hans": "信心"
+        }
+       },
+       "by": [
+        "a"
+       ]
+      }
+     },
+     "locales": {
+      "status": "agreed",
+      "value": [
+       "zh-Hans"
+      ]
+     }
+    },
+    "approvable": false,
+    "blockers": [
+     "field_changed"
+    ],
+    "answers": {
+     "form": "full",
+     "locales": [
+      "zh-Hans"
+     ],
+     "title": {
+      "format": "title_only",
+      "titles": {
+       "zh-Hans": "信心的根基"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "fields: the changed offer answered again",
+   "note": "any reviewer's answer to the new offer settles it",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "7721f7237fe322f698b0ca249b1d9a7ba19c02009d192eb9baff5f4a9a8226f9",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心的根基"
+       }
+      },
+      "required": false,
+      "changed": true,
+      "earlierKeys": [
+       "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009001",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009013",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:13:00Z"
+      },
+      "value": {
+       "format": "series_and_title",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:13:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009014",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "7721f7237fe322f698b0ca249b1d9a7ba19c02009d192eb9baff5f4a9a8226f9"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:14:00Z"
+      },
+      "value": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心的根基"
+       }
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:14:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "title": {
+      "status": "agreed",
+      "value": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心的根基"
+       }
+      },
+      "by": [
+       "b"
+      ],
+      "earlier": null
+     }
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "fields: the earlier offer was in dispute when it changed",
+   "note": "asked again, with no last choice to fill in",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "7721f7237fe322f698b0ca249b1d9a7ba19c02009d192eb9baff5f4a9a8226f9",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心的根基"
+       }
+      },
+      "required": false,
+      "changed": true,
+      "earlierKeys": [
+       "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009013",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:13:00Z"
+      },
+      "value": {
+       "format": "series_and_title",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:13:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009015",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:15:00Z"
+      },
+      "value": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:15:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "title": {
+      "status": "untouched",
+      "earlier": {
+       "status": "pending",
+       "value": null
+      }
+     }
+    },
+    "approvable": false,
+    "blockers": [
+     "field_changed"
+    ]
+   }
+  },
+  {
+   "name": "fields: the offer went back to an earlier one",
+   "note": "the answer given to that offer applies again",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": true,
+      "earlierKeys": [
+       "7721f7237fe322f698b0ca249b1d9a7ba19c02009d192eb9baff5f4a9a8226f9"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009013",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:13:00Z"
+      },
+      "value": {
+       "format": "series_and_title",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:13:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009014",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "7721f7237fe322f698b0ca249b1d9a7ba19c02009d192eb9baff5f4a9a8226f9"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:14:00Z"
+      },
+      "value": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心的根基"
+       }
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:14:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "title": {
+      "status": "agreed",
+      "value": {
+       "format": "series_and_title",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "by": [
+       "a"
+      ]
+     }
+    },
+    "approvable": true,
+    "answers": {
+     "title": {
+      "format": "series_and_title",
+      "titles": {
+       "zh-Hans": "信心"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "fields: the offer changed twice",
+   "note": "the last offer somebody answered is the one shown",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "speakerId",
+      "key": "0d236326629ffac1fd464072024632b341729b8fb8794509ac49736108a60ad7",
+      "default": "s3",
+      "required": false,
+      "changed": true,
+      "earlierKeys": [
+       "5b5dfe718e0bcd0f62e0e9d271e1d9d255154099e19e162205e0b6f0f170803d",
+       "93f5ee95ce253d6b5f8fe53cbcd352ce3d6bfab066543d351fc7b27200579962"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009016",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "93f5ee95ce253d6b5f8fe53cbcd352ce3d6bfab066543d351fc7b27200579962"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:16:00Z"
+      },
+      "value": "s9"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:16:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "speakerId": {
+      "status": "untouched",
+      "value": "s3",
+      "earlier": {
+       "status": "agreed",
+       "value": "s9"
+      }
+     }
+    },
+    "blockers": [
+     "field_changed"
+    ]
+   }
+  },
+  {
+   "name": "fields: an answer from nobody on the roster, and one about nothing on the page",
+   "note": "neither changes a field",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009017",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:17:00Z"
+      },
+      "value": [
+       "ko"
+      ]
+     },
+     "actor": null,
+     "actorName": null,
+     "roles": [],
+     "receivedAt": "2026-12-06T05:17:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009018",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:18:00Z"
+      },
+      "value": "x"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:18:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "locales": {
+      "status": "untouched"
+     }
+    },
+    "approvable": true,
+    "uncounted": 1,
+    "counts": {
+     "untouched": 3,
+     "reviewers": 0,
+     "participants": 1
+    }
+   }
+  },
+  {
+   "name": "fields: the same object written in another key order",
+   "note": "values are compared as canonical JSON",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009019",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:19:00Z"
+      },
+      "value": {
+       "titles": {
+        "zh-Hans": "信"
+       },
+       "format": "title_only"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:19:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009020",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:20:00Z"
+      },
+      "value": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信"
+       }
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:20:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "fields": {
+     "title": {
+      "status": "agreed",
+      "by": [
+       "a",
+       "b"
+      ],
+      "value": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信"
+       }
+      }
+     }
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "fields: a reviewer says they are done",
+   "note": "shown with the participants",
+   "table": {
+    "kind": "fields",
+    "fields": [
+     {
+      "id": "form",
+      "key": "e1a68420344a4d1c7af1aea4a697dd99cd8638374a4abd0b944acad5830a23a3",
+      "default": "full",
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "locales",
+      "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba",
+      "default": [
+       "zh-Hans",
+       "ko",
+       "es"
+      ],
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     },
+     {
+      "id": "title",
+      "key": "4330088a69215956b88566cc69fd7b61a0c5eeba89612d5ba8649df4d9e4f1d7",
+      "default": {
+       "format": "title_only",
+       "titles": {
+        "zh-Hans": "信心"
+       }
+      },
+      "required": false,
+      "changed": false,
+      "earlierKeys": []
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009001",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "field",
+       "key": "83972a0fced5ae536a136b4bff4e462cb1cfe1abba79742707af3529ce0474ba"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "value": [
+       "zh-Hans"
+      ]
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:00Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000009021",
+      "production": "demo-sample",
+      "gateId": "l0.decisions",
+      "subject": {
+       "type": "gate",
+       "key": "gate"
+      },
+      "act": "declare",
+      "replaces": [],
+      "client": {
+       "device": "d-c",
+       "at": "2026-12-06T05:21:00Z"
+      },
+      "declare": "done"
+     },
+     "actor": "c",
+     "actorName": "C",
+     "roles": [
+      "review"
+     ],
+     "receivedAt": "2026-12-06T05:21:00Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "done": {
+     "c": true,
+     "a": false
+    },
+    "counts": {
+     "participants": 2,
+     "reviewers": 1
     }
    }
   }

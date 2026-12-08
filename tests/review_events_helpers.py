@@ -16,6 +16,8 @@ import review_events  # noqa: E402
 import review_fold  # noqa: E402
 
 TRACK_CHECKS = ("translation", "voice", "sync")
+KICKOFF_CHECKS = ("speaker", "workload", "frozen")
+CONFIRM_CHECKS = ("thisDevice",)
 ENGLISH_CHECKS = ("sourceIdentity", "transcriptCompleteness", "wordAlignment", "sentenceAndPauseBoundaries", "window")
 _counter = itertools.count(1)
 
@@ -100,6 +102,26 @@ class Page:
         self.declared = self._post("gate", "gate", "declare", declare="done")
         return self.declared
 
+    # ---- a step made of a few answers (kickoff, the check after publishing)
+    def field(self, field_id: str) -> dict:
+        return next(field for field in self.gate["data"]["fields"] if field["id"] == field_id)
+
+    def field_state(self, field_id: str) -> dict:
+        return next(field for field in self.state()["fields"] if field["id"] == field_id)
+
+    def choose(self, field_id: str, value, note: str | None = None, device: dict | None = None) -> str:
+        extra = {**({"note": note} if note else {})}
+        event_id = self.send("field", self.field(field_id)["key"], "answer", "answer", value=value, **extra,
+                             **({"seen": {"revision": self.gate["revision"], "device": device}} if device else {}))
+        return event_id
+
+    def take_back(self, field_id: str) -> str:
+        key = self.field(field_id)["key"]
+        return self.send("field", key, "retract", "answer", replaces=list(self.mine[(key, "answer")]))
+
+    def settle(self, field_id: str, value, covers: list[str]) -> str:
+        return self.send("field", self.field(field_id)["key"], "resolve", "resolve-answer", dimension="answer", result={"value": value}, covers=covers)
+
     # ---- a track step: listening is reported in stretches, a problem is marked on a sentence
     def listen(self, start: float, end: float, *, rate: float = 1, basis: str = "timeupdate", track_key: str | None = None, step: float = 10) -> list[str]:
         """Play the track from `start` to `end`: the page reports every ten seconds, at a pause and at the end."""
@@ -133,15 +155,30 @@ class Page:
         state = state or self.state()
         me = (self.gate.get("events") or {}).get("viewer") or {}
         unfinished = sorted(p["actor"] for p in state["participants"] if not p["done"] and p["actor"] != me.get("actor"))
-        track = self.gate["kind"] == "track"
-        content = ({"locale": self.gate["locale"], "rows": state["marks"], "issueIds": state["issueIds"], "listening": state["listening"]} if track
-                   else {"edits": state["edits"], "scripture": {"spans": state["scripture"]}})
+        track, kind, data = self.gate["kind"] == "track", self.gate["kind"], self.gate["data"]
+        if kind == "decisions":                                # the form shows the shared answers; a field in dispute keeps what the page offered
+            a = {field["id"]: field["default"] for field in data["fields"]} | state["answers"]
+            content = {"decisions": {name: a[name] for name in ("form", "locales", "sync", "publish", "speakerId")},
+                       "title": {"basis": data["title"]["basis"] if a["title"] == self.field("title")["default"] else "approved_exception",
+                                 "english": data["title"]["english"], "format": a["title"]["format"],
+                                 "titles": {locale: a["title"]["titles"].get(locale, "") for locale in a["locales"]}},
+                       "window": a["window"], "passages": a["passages"], "deliverables": a["deliverables"],
+                       "changedFromDefaults": sorted(field["id"] for field in data["fields"] if a[field["id"]] != field["default"])}
+        elif kind == "confirm":
+            a = {field["id"]: field["default"] for field in data["fields"]} | state["answers"]
+            content = {"pageId": data["pageId"], "device": {"userAgent": "test", "viewport": "390x844", "standalone": False, "language": "zh"},
+                       "locales": {entry["locale"]: {"items": {item["key"]: a[f"{entry['locale']}:{item['key']}"] for item in data["items"]}, "note": ""}
+                                   for entry in data["locales"]}}
+        else:
+            content = ({"locale": self.gate["locale"], "rows": state["marks"], "issueIds": state["issueIds"], "listening": state["listening"]} if track
+                       else {"edits": state["edits"], "scripture": {"spans": state["scripture"]}})
         body = {**content,
                 "approval": {"mode": "events", "foldVersion": review_fold.FOLD_VERSION, "unfinished": unfinished,
                              "approvedWithUnfinished": bool(confirm_unfinished and unfinished), "counts": state["counts"]}, **payload}
         return {"schemaVersion": "sermon-review-decision-v1", "gateId": self.gate_id, "kind": self.gate["kind"], "production": self.production,
                 "locale": self.gate["locale"], "revision": self.gate["revision"], "bindings": self.gate["bindings"], "verdict": verdict,
-                "checks": {name: verdict == "approved" for name in (TRACK_CHECKS if track else ENGLISH_CHECKS)}, "payload": body, "note": "",
+                "checks": {name: verdict == "approved" for name in {"track": TRACK_CHECKS, "decisions": KICKOFF_CHECKS, "confirm": CONFIRM_CHECKS}.get(kind, ENGLISH_CHECKS)},
+                "payload": body, "note": "" if verdict == "approved" else "see the marked items",
                 "idempotencyKey": key, "client": {"submittedAt": "2026-12-06T05:30:00Z", "userAgent": "test"}}
 
     def decide(self, verdict: str = "approved", **kwargs) -> dict:

@@ -9,7 +9,18 @@ import { FOLD_VERSION, fold } from "../apps/review-web/fold.mjs";
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/review-fold/cases.json", import.meta.url), "utf8"));
 
 function check(state, expect) {
-  const rows = new Map(state.rows.map(row => [row.id, row]));
+  const rows = new Map((state.rows || []).map(row => [row.id, row]));
+  const fields = new Map((state.fields || []).map(field => [field.id, field]));
+  for (const [id, want] of Object.entries(expect.fields || {})) {           // a step of a few answers
+    const field = fields.get(id);
+    const got = { status: field.answer.status, reason: field.answer.reason, by: field.answer.by, resolvedBy: field.answer.resolvedBy,
+      value: field.value, changed: field.changed };
+    for (const [name, value] of Object.entries(want)) {
+      if (name !== "earlier") assert.deepEqual(got[name], value, `${id} ${name}`);
+      else if (value === null) assert.equal(field.earlier, null, `${id} earlier`);
+      else for (const [key, wanted] of Object.entries(value)) assert.deepEqual(field.earlier[key], wanted, `${id} earlier ${key}`);
+    }
+  }
   for (const [id, want] of Object.entries(expect.trackRows || {})) {       // a track step: what was heard and what is marked
     for (const [name, value] of Object.entries(want)) assert.deepEqual(rows.get(id)[name], value, `${id} ${name}`);
   }
@@ -29,7 +40,7 @@ function check(state, expect) {
     const got = { status: span.answer.status, value: span.answer.value, blocked: span.blocked };
     for (const [name, value] of Object.entries(want)) assert.deepEqual(got[name], value, `${id} ${name}`);
   }
-  for (const name of ["approvable", "edits", "scripture", "uncounted"]) {
+  for (const name of ["approvable", "edits", "scripture", "uncounted", "answers"]) {
     if (name in expect) assert.deepEqual(state[name], expect[name], name);
   }
   if (expect.blockers) assert.deepEqual([...new Set(state.blockers.map(b => b.code))].sort(), [...expect.blockers].sort());

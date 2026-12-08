@@ -33,7 +33,7 @@ import json
 import re
 import unicodedata
 
-FOLD_VERSION = 2
+FOLD_VERSION = 3
 DEFAULT_POLICY = {
     "untouched": "default_pass",                # sentences nobody acted on pass by default
     "minEndorsers": 1,
@@ -87,6 +87,8 @@ def _status(positions: list[dict], resolves: list[dict], untouched: str = "untou
 def fold(table: dict, records: list[dict], policy: dict | None = None) -> dict:
     if table.get("kind") == "track":
         return fold_track(table, records, policy)
+    if table.get("kind") == "fields":
+        return fold_fields(table, records, policy)
     policy = policy_with_defaults(policy)
     unique: dict[str, dict] = {}
     for r in sorted(records, key=lambda r: (r["event"]["eventId"], r.get("contentSha256") or "")):
@@ -278,6 +280,80 @@ def fold(table: dict, records: list[dict], policy: dict | None = None) -> dict:
             "removed": len(removed), "joined": len(joined), "replaced": len(replace),
             "defaultPassed": sum(1 for row in rows if row["text"]["status"] == "untouched" and row["cut"]["status"] == "untouched"),
             "reviewers": len(endorsing), "participants": len(people)},
+    }
+
+
+# ---- a step made of a few answers: the kickoff choices, the checks after publishing
+def fold_fields(table: dict, records: list[dict], policy: dict | None = None) -> dict:
+    """table: {kind, fields: [{id, key, default, required, changed, earlierKeys}]}
+
+    A field's key holds the value the page offered, so an answer is an answer to that offer. When
+    the offer changes, the field has a new key and nobody has answered it: the other fields keep
+    their answers, and this one is asked again when someone had answered the earlier offer
+    (`earlier` carries that answer, for the page to fill in). A field nobody answered takes the
+    offered value. Values are compared as canonical JSON."""
+    policy = policy_with_defaults(policy)
+    unique: dict[str, dict] = {}
+    for r in sorted(records, key=lambda r: (r["event"]["eventId"], r.get("contentSha256") or "")):
+        unique.setdefault(r["event"]["eventId"], r)
+    records = list(unique.values())
+    counted = [r for r in records if r.get("actor")]
+    replaced = {(target, r["actor"]) for r in counted for target in r["event"].get("replaces") or []}
+    live = [r for r in counted if (r["event"]["eventId"], r["actor"]) not in replaced]
+
+    answers, resolves = {}, {}
+    for r in live:
+        event = r["event"]
+        if event["subject"]["type"] != "field":
+            continue
+        if event["act"] == "answer":
+            answers.setdefault(event["subject"]["key"], []).append(r)
+        elif event["act"] == "resolve" and ({"resolve", "owner"} & set(r.get("roles") or [])):
+            resolves.setdefault(event["subject"]["key"], []).append(r)
+
+    def answered(key: str) -> dict:
+        positions = sorted(({"actor": r["actor"], "result": canon(r["event"]["value"]), "eventId": r["event"]["eventId"]}
+                            for r in answers.get(key, [])), key=lambda p: (p["actor"], p["eventId"]))
+        settled = [{"actor": r["actor"], "result": canon(r["event"]["result"]["value"]) if "value" in (r["event"]["result"] or {}) else None,
+                    "covers": r["event"]["covers"]} for r in resolves.get(key, [])]
+        answer = _status(positions, settled)
+        answer["value"] = json.loads(answer["result"]) if answer["result"] is not None else None
+        answer["by"] = sorted({p["actor"] for p in positions if p["result"] == answer["result"]}) if answer["result"] is not None else []
+        answer["stances"] = positions
+        return answer
+
+    fields, taking_part = [], set()
+    for field in table["fields"]:
+        answer = answered(field["key"])
+        taking_part |= {p["actor"] for p in answer["stances"]}
+        earlier = None
+        if answer["status"] == "untouched":
+            for key in field.get("earlierKeys") or []:       # newest first: the last offer somebody answered
+                old = answered(key)
+                if old["status"] != "untouched":
+                    earlier = {"key": key, "status": old["status"], "value": old["value"], "by": old["by"],
+                               "actors": sorted({p["actor"] for p in old["stances"]})}
+                    break
+        decided = answer["status"] in ("agreed", "resolved")
+        fields.append({"id": field["id"], "key": field["key"], "required": bool(field.get("required")), "default": field.get("default"),
+                       "changed": bool(field.get("changed")), "answer": answer, "earlier": earlier,
+                       "value": answer["value"] if decided else field.get("default") if answer["status"] == "untouched" else None})
+
+    def listed(code: str, ids: list) -> list:
+        return [{"code": code, "fields": ids}] if ids else []
+
+    blockers = (listed("field_pending", [f["id"] for f in fields if f["answer"]["status"] == "pending"])
+                + listed("field_unanswered", [f["id"] for f in fields if f["required"] and f["answer"]["status"] == "untouched" and not f["earlier"]])
+                + listed("field_changed", [f["id"] for f in fields if f["answer"]["status"] == "untouched" and f["earlier"]]))
+    statuses = [f["answer"]["status"] for f in fields]
+    return {
+        "foldVersion": FOLD_VERSION, "policy": policy, "kind": "fields", "eventCount": len(counted), "uncounted": len(records) - len(counted),
+        "fields": fields, "blockers": blockers, "approvable": not blockers,
+        "answers": {f["id"]: f["value"] for f in fields if f["answer"]["status"] != "pending"},
+        "participants": _people(counted, live),
+        "counts": {"fields": len(fields), "untouched": statuses.count("untouched"), "agreed": statuses.count("agreed"),
+                   "resolved": statuses.count("resolved"), "pending": statuses.count("pending"),
+                   "changed": sum(1 for f in fields if f["changed"]), "reviewers": len(taking_part), "participants": len({r["actor"] for r in counted})},
     }
 
 

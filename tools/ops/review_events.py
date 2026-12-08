@@ -177,8 +177,65 @@ def track_table(data: dict, dub_sha256: dict, review_mp3_sha256: str, earlier_in
             "track": {"key": data["track"]["key"], "seconds": data["track"]["seconds"], "reviewMp3Sha256": review_mp3_sha256}, "rows": rows}
 
 
+FIELD_KINDS = ("decisions", "confirm")                     # steps made of a few answers
+
+
+def fields_table(data: dict, offered: list[dict], earlier_indexes: list[dict]) -> dict:
+    """The answers a step asks for, each with its content key, written into the page data.
+
+    `offered` is [{id, default, required?, about?}]. A field's key holds its id and the value the
+    page offers (or `about`, when the question is about something that is not a default: the
+    published files of a check after publishing). A changed offer is a new key, so only that field
+    is asked again; the keys the field had in earlier versions let the page show what was chosen then.
+    Returns the revision index."""
+    fields = []
+    for entry in offered:
+        key = field_key(entry["id"], entry["about"] if "about" in entry else entry["default"])
+        before = [next((field["key"] for field in index.get("fields", []) if field["id"] == entry["id"]), None)
+                  for index in sorted(earlier_indexes, key=lambda index: index["revision"], reverse=True)]
+        before = [found for found in before if found]
+        fields.append({"id": entry["id"], "key": key, "default": entry["default"], "required": bool(entry.get("required")),
+                       "changed": bool(before) and before[0] != key,
+                       "earlierKeys": list(dict.fromkeys(found for found in before if found != key))})
+    data["fields"] = fields
+    return {"schemaVersion": INDEX_SCHEMA, "kind": "fields", "fields": [{"id": field["id"], "key": field["key"]} for field in fields]}
+
+
+def kickoff_view(decisions: dict, title: dict, window: dict, passages, deliverables: list) -> dict:
+    """A kickoff decision as its fields, in the one form both a payload and the shared answers are compared in."""
+    locales = list(decisions.get("locales") or [])
+    return {**{name: decisions.get(name) for name in ("form", "locales", "sync", "publish", "speakerId")},
+            "title": {"format": (title or {}).get("format"),
+                      "titles": {locale: str(((title or {}).get("titles") or {}).get(locale) or "").strip() for locale in locales}},
+            "window": {"start": (window or {}).get("start"), "end": (window or {}).get("end")},
+            "passages": passages,
+            "deliverables": [{"n": row.get("n"), "deliver": bool(row.get("deliver")),
+                              "reason": None if row.get("deliver") else str(row.get("reason") or "").strip()} for row in deliverables or []]}
+
+
+def fields_view(kind: str, payload: dict | None = None, answers: dict | None = None) -> dict:
+    """field id -> value, read from a decision payload or from the shared answers. A field in
+    dispute has no shared answer and is left out; the comparison then covers the others."""
+    if kind == "decisions":
+        if answers is not None:
+            view = kickoff_view({name: answers.get(name) for name in ("form", "locales", "sync", "publish", "speakerId")},
+                                answers.get("title"), answers.get("window"), answers.get("passages"), answers.get("deliverables"))
+            return {name: value for name, value in view.items() if name in answers}
+        view = kickoff_view(payload.get("decisions") or {}, payload.get("title"), payload.get("window"), payload.get("passages"),
+                            payload.get("deliverables"))
+        return view if "passages" in payload else {name: value for name, value in view.items() if name != "passages"}
+    if kind == "confirm":
+        if answers is not None:
+            return dict(answers)
+        return {f"{locale}:{item}": value for locale, entry in (payload.get("locales") or {}).items()
+                for item, value in ((entry or {}).get("items") or {}).items()}
+    raise ValueError(f"no fields for a {kind} step")
+
+
 def fold_table(kind: str, data: dict) -> dict:
     """What the state function reads from a page's data. The page builds the same thing from the same data."""
+    if kind in FIELD_KINDS:
+        return {"kind": "fields", "fields": data["fields"]}
     if kind == "track":
         return {"kind": "track", "track": {"key": data["track"]["key"], "seconds": data["track"]["seconds"]},
                 "rows": [{"id": row["id"], "key": row["textKey"], "dubKey": row["dubKey"], "start": row["start"], "dur": row["dur"],
@@ -564,8 +621,10 @@ class EventStore:
         late_ids = {record["event"]["eventId"] for record in after}
         data = review_gates.read_json(self.store.gate_dir(production, gate_id) / "data.json")
         table, policy = fold_table(gate["kind"], data), (gate.get("events") or {}).get("policy")
+        codes = lambda state: sorted({blocker["code"] for blocker in state["blockers"]})
         result = lambda state: ((state["issueIds"], state["marks"]) if state.get("kind") == "track"     # listening after an approval changes nothing
-                                else (state["edits"], state["scripture"], sorted({blocker["code"] for blocker in state["blockers"]})))
+                                else (state["answers"], codes(state)) if state.get("kind") == "fields"
+                                else (state["edits"], state["scripture"], codes(state)))
         with_them = review_fold.fold(table, records, policy)
         without = review_fold.fold(table, [record for record in records if record["event"]["eventId"] not in late_ids], policy)
         return {"events": [public_record(record) for record in after], "changes": result(with_them) != result(without)}
@@ -680,6 +739,13 @@ def decision_check(store: review_gates.Store, viewer: dict):
         events = EventStore(store)
         if events.enabled(gate):
             check_decision(events.state(gate["production"], gate["gateId"]), decision, actor=actor["id"] if actor else None)
+        if gate["kind"] == "publish" and decision.get("verdict") == "approved":
+            # opinions that reached an approved step after its approval: publishing is authorized by someone who saw each of them
+            data = review_gates.read_json(store.gate_dir(gate["production"], gate["gateId"]) / "data.json")
+            listed = sorted(item["key"] for item in data.get("lateOpinions") or [])
+            if sorted((decision.get("payload") or {}).get("acknowledgedLateOpinions") or []) != listed:
+                raise GateError(409, "late_opinions_unacknowledged", "已批准的步骤在批准之后收到了新的审核意见，请先在页面上逐项确认已知悉",
+                                {"lateOpinions": listed})
     return check
 
 
@@ -704,6 +770,8 @@ def check_decision(state: dict, decision: dict, *, actor: str | None, recheck: b
     differences = []
     if state.get("kind") == "track":
         _track_differences(state, payload, differences, recheck)
+    elif state.get("kind") == "fields":
+        _fields_differences(state, decision.get("kind"), payload, differences)
     else:
         _english_differences(state, payload, differences)
     unfinished = [] if recheck else sorted(p["actor"] for p in state["participants"] if not p["done"] and p["actor"] != actor)
@@ -719,8 +787,24 @@ def check_decision(state: dict, decision: dict, *, actor: str | None, recheck: b
         blockers.append({"code": "others_unfinished", "actors": unfinished})
     elif unfinished and approval.get("approvedWithUnfinished") is not True:
         blockers.append({"code": "unfinished_not_confirmed", "actors": unfinished})
+    if state.get("kind") == "fields" and decision.get("kind") == "confirm":
+        problems = sorted(field["id"] for field in state["fields"] if field["value"] == "problem")
+        if problems:                                       # something marked as a problem is reported, not confirmed as good
+            blockers.append({"code": "problem_marked", "fields": problems})
     if blockers:
         raise GateError(409, "state_changed", "还有没定下来的内容，不能批准", {"blockers": blockers})
+
+
+def _fields_differences(state: dict, kind: str, payload: dict, differences: list) -> None:
+    """A decision on a step of answers says the same as the shared answers, field for field. A field
+    in dispute has no shared answer: it stops an approval as a blocker, not as a difference."""
+    mine, theirs = fields_view(kind, answers=state["answers"]), fields_view(kind, payload=payload)
+    for field in state["fields"]:
+        name = field["id"]
+        if name in mine and mine[name] != theirs.get(name):
+            differences.append({"kind": "field", "id": name, "expected": mine[name], "got": theirs.get(name)})
+    for name in sorted(set(theirs) - {field["id"] for field in state["fields"]}):
+        differences.append({"kind": "field", "id": name, "expected": None, "got": theirs[name]})
 
 
 def _track_differences(state: dict, payload: dict, differences: list, recheck: bool) -> None:
@@ -788,6 +872,23 @@ def evidence(state: dict, records: list[dict], *, gate: dict, decision_record: d
                           "issue": row["issue"], "issues": row["issues"]}
                          for row in state["rows"] if row["issues"] or row["required"]],
                 "issueIds": state["issueIds"], "marks": state["marks"]}
+    if state.get("kind") == "fields":
+        by_id = {record["event"]["eventId"]: record for record in records}
+        said = lambda stance: {"actor": stance["actor"], "value": json.loads(stance["result"]), "eventId": stance["eventId"],
+                               **{name: found for name, found in (("note", by_id[stance["eventId"]]["event"].get("note")),
+                                                                  ("device", (by_id[stance["eventId"]]["event"].get("seen") or {}).get("device"))) if found}}
+        return {"schemaVersion": EVIDENCE_SCHEMA, "production": gate["production"], "gateId": gate["gateId"], "kind": gate["kind"],
+                "revision": decision["revision"], "bindings": decision["bindings"], "decisionId": decision_record["decisionId"],
+                "verdict": decision["verdict"], "foldVersion": review_fold.FOLD_VERSION, "policy": state["policy"],
+                "eventSetSha256": sha256_json(sorted(record["contentSha256"] for record in records)), "eventCount": len(records),
+                "rosterSha256": roster_sha, "counts": state["counts"],
+                "note": "a field nobody answered took the value the page offered and is counted as such, not as answered by a reviewer",
+                "reviewers": [{"actor": actor, "identitySources": sorted(found)} for actor, found in sorted(sources.items())],
+                "participants": state["participants"],
+                "fields": [{"id": field["id"], "key": field["key"], "status": field["answer"]["status"], "value": field["value"],
+                            "by": field["answer"]["by"], "resolvedBy": field["answer"]["resolvedBy"], "changed": field["changed"],
+                            "answers": [said(stance) for stance in field["answer"]["stances"]]} for field in state["fields"]],
+                "answers": state["answers"]}
     return {"schemaVersion": EVIDENCE_SCHEMA, "production": gate["production"], "gateId": gate["gateId"], "kind": gate["kind"],
             "revision": decision["revision"], "bindings": decision["bindings"], "decisionId": decision_record["decisionId"],
             "verdict": decision["verdict"], "foldVersion": review_fold.FOLD_VERSION, "policy": state["policy"],

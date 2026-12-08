@@ -8,7 +8,8 @@ import wave
 # titles, the sermon's text, references, what a reviewer typed, and notes a model wrote.
 CONTENT = {"title", "titles", "series", "speaker", "name", "english", "target", "spoken", "before", "after", "note", "asked", "did",
            "scripture", "displayRef", "unparsed", "value", "chapters", "books", "attribution", "category", "badge", "source",
-           "concept", "primarySubject", "anchorTerm", "quote", "rejected", "why", "fileName", "login", "tags"}
+           "concept", "primarySubject", "anchorTerm", "quote", "rejected", "why", "fileName", "login", "tags",
+           "default"}                                         # the value a field offers: the same titles and references again
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 
 

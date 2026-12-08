@@ -242,7 +242,9 @@ def test_after_the_track_reviews_the_page_is_prepared_and_nothing_is_deployed_be
     assert "还没有接到自动流程" in intent["deliverables"][5]["reason"] and "赞踩和收听统计不可用" in intent["deliverables"][6]["reason"]
     gate = driver.store.descriptor(NAME, "l4.publish.authorization", REVIEWER)
     assert gate["state"] == "open" and gate["kind"] == "publish"
-    assert set(gate["bindings"]) == {"publishIntentId", "stage1SealSha256", "release.zh-Hans", "release.ko", "release.es", "humanReviewVerdictSha256"}
+    assert set(gate["bindings"]) == {"publishIntentId", "stage1SealSha256", "release.zh-Hans", "release.ko", "release.es", "humanReviewVerdictSha256",
+                                     "upstreamLateOpinionsSha256"}
+    assert gate["data"]["lateOpinions"] == [], "nothing reached an approved step after its approval"
     data = gate["data"]
     assert data["intent"]["pageId"] == PAGE and data["intent"]["origin"] == ORIGIN and [d["n"] for d in data["deployments"]] == [1, 2]
     assert not data["deployments"][0]["touchesOtherPages"] and data["deployments"][1]["touchesOtherPages"]

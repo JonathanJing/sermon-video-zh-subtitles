@@ -558,8 +558,18 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                      {"label": T("发布后确认", "After-publish check"), "when": T("发布之后", "after publishing"), "effort": T("约 10 分钟", "about 10 minutes")}]}
         summary = T("整期 · 三语 · 同步 · 正式页" + ("" if row else " · 标题表里没有这一周"),
                     "Full sermon · three languages · synced · public page" + ("" if row else " · this week is not in the title table"))
+        events, index = self.review_events_for("decisions"), None
+        if events:
+            # Each answer is kept under a key that holds what the page offered: when the title table or a
+            # default changes, the other answers stay and only that one is asked again.
+            offered = [{"id": choice["key"], "default": choice["value"]} for choice in data["choices"]] + [
+                {"id": "title", "default": {"format": data["title"]["format"], "titles": data["title"]["titles"]}},
+                {"id": "window", "default": {"start": data["window"]["start"], "end": data["window"]["end"]}},
+                {"id": "passages", "default": data["passages"]["value"]},
+                {"id": "deliverables", "default": [{"n": item["n"], "deliver": True, "reason": None} for item in data["deliverables"]]}]
+            index = review_events.fields_table(data, offered, review_events.EventStore(self.store).indexes(record["production"], "l0.decisions"))
         gate = self.store.open_gate(record["production"], gate_id="l0.decisions", kind="decisions", title=T("开工确认", "Kickoff decisions"), summary=summary,
-                                    bindings=self.kickoff_bindings(record), data=data, assets_root=assets)
+                                    bindings=self.kickoff_bindings(record), data=data, assets_root=assets, events=events, index=index)
         record["episode"].update(title=(row or {}).get("titles", {}).get("zh-Hans"),
                                  speaker=next((o["label"] for o in speakers if o["value"] == speaker_id), speaker_id))
         self.notice(record, "gate.opened", kind="decisions", gate_id="l0.decisions", revision=gate["revision"],     # each version is announced
@@ -1289,6 +1299,19 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         state = review_events.EventStore(self.store).state(record["production"], decision["gateId"])     # nobody had sent an event
         return {"listening": state["listening"], "counts": state["counts"], "marks": state["marks"], "evidence": None}
 
+    def fields_review(self, record: dict, item: dict) -> dict | None:
+        """For a step made of answers (kickoff, the check after publishing): who answered what, as
+        `check_against_events` recorded it. None for a decision from a page without events."""
+        decision = item["decision"]
+        if (decision["payload"].get("approval") or {}).get("mode") != "events":
+            return None
+        path = self.store.gate_dir(record["production"], decision["gateId"]) / f"review-evidence-{item['decisionId']}.json"
+        if not path.is_file():
+            return {"fields": [], "answeredBy": {}, "evidence": None}      # nobody sent an event: every field took what the page offered
+        kept = read_json(path)
+        return {"fields": kept["fields"], "answeredBy": {field["id"]: field["by"] for field in kept["fields"] if field["by"]},
+                "evidence": {"file": path.name, "sha256": sha256_file(path), "eventCount": kept["eventCount"], "eventSetSha256": kept["eventSetSha256"]}}
+
     def apply_track(self, record: dict, item: dict) -> tuple[str, str]:
         decision = item["decision"]
         locale = decision["locale"]
@@ -1477,6 +1500,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             if not late["changes"] or count <= told.get(gate["gateId"], 0):
                 continue
             told[gate["gateId"]] = count
+            self.publish_sees_late_opinions(record)
             self.log(record["production"], "decision.late_opinions", gate=gate["gateId"], count=count)
             self.notice(record, "decision.late_opinions", kind=gate["kind"], gate_id=gate["gateId"], locale=gate.get("locale"),
                         once=f"late:{gate['gateId']}:{gate['revision']}:{count}", count=count)
@@ -1578,6 +1602,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if not speaker or any(locale not in speaker["locales"] for locale in chosen["locales"]) or not speaker["checkpointReady"]:
             raise StageError("unsupported", T("所选讲员的声音不支持某种语言，或声音文件还没有就位", "The chosen speaker's voice does not support one of the languages, or the voice file is not in place"))
         passages = self.kickoff_passages(record, payload)
+        answered = self.fields_review(record, item)
         path = self.store.production_dir(record["production"]) / "kickoff.json"
         review_gates.write_json(path, {
             "schemaVersion": "weekly-auto-kickoff-v1", "production": record["production"], "humanApproval": not record.get("rehearsal"),
@@ -1585,7 +1610,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "passages": passages,
             "deliverables": payload["deliverables"], "changedFromDefaults": payload.get("changedFromDefaults", []),
             "sourceMediaSha256": source["sha256"], "decidedBy": item["reviewer"], "decidedAt": item["receivedAt"],
-            "decisionId": item["decisionId"], "authority": self.config["authorizations"]["pageDecisions"]})
+            "decisionId": item["decisionId"], "authority": self.config["authorizations"]["pageDecisions"],
+            # who chose each value that is not the page's default; the approval is still the one decision above
+            **({"reviewEvents": {"answeredBy": answered["answeredBy"], "evidence": answered["evidence"]}} if answered else {})})
         record["episode"].update(speaker=speaker["label"], title=payload["title"]["titles"].get("zh-Hans") or record["episode"].get("title"))
         following = {"rerun": T("按填写的经文段重做读经标记，英文表出新一版后再请批准", "the Scripture marks are redone for the passages entered, and a new version of the English transcript then comes for approval"),
                      "not_applied_english_already_approved": T("英文表已经批准，读经标记没有按新填的经文段重做", "the English transcript was already approved, so the Scripture marks were not redone for the newly entered passages"),

@@ -1,9 +1,29 @@
 // l4.publish.authorization: authorize one publish intent and the deployments it lists.
 // Machine checks are shown as machine checks; the authorization is the only human fact here.
-import { $, h, t, count, sent, loadGate, showFatal, setupDecision, createDraft, fmtWhen, LOCALE_NAMES } from "./gate.mjs";
+import { $, h, t, count, list, sent, loadGate, showFatal, setupDecision, createDraft, fmtWhen, pageHref, LOCALE_NAMES } from "./gate.mjs";
 
 let gate, data, decision;
 const MAX_DEPLOYMENTS = 3;
+// Opinions that reached an approved step after its approval (data.lateOpinions). Each has to be
+// ticked here before publishing can be authorized; the authorization records which ones were seen.
+const seenLate = new Set();
+const late = () => data.lateOpinions || [];
+const STEP_PAGES = { decisions: "decisions.html", english: "english.html", track: "track.html" };
+
+function renderLate() {
+  $("late-card").hidden = !late().length;
+  $("late-count").textContent = t(`${late().length} 项`, count(late().length, "item"));
+  $("late-opinions").replaceChildren(...late().map(item => h("article", { class: "row flagged" },
+    h("div", { class: "row-head" }, h("strong", { text: sent(item, "label") }),
+      h("span", { class: "flag warn", text: t(`${item.count} 条意见`, count(item.count, "opinion")) })),
+    h("p", { class: "secondary", text: t(`${list(item.by)} 在批准之后提出，最近一条在 ${fmtWhen(item.lastAt)}。`,
+      `Raised by ${list(item.by)} after the approval; the latest at ${fmtWhen(item.lastAt)}.`) }),
+    STEP_PAGES[item.kind] ? h("p", {}, h("a", { href: pageHref(STEP_PAGES[item.kind], item.gateId, gate.production), target: "_blank", rel: "noopener",
+      text: t("打开那一步查看这些意见", "Open that step to read them") })) : null,
+    h("label", { class: "check" },
+      h("input", { type: "checkbox", checked: seenLate.has(item.key), disabled: gate.state !== "open", dataset: { late: item.key } }),
+      h("span", { text: t("我看过了，按已批准的内容发布", "I have read this; publish the approved version") })))));
+}
 const checkName = item => sent(item, "label");
 const deliverableName = item => sent(item, "label");
 
@@ -22,22 +42,27 @@ function collect(verdict) {
   else if (data.deployments.length > MAX_DEPLOYMENTS) blocked = t(`计划了 ${data.deployments.length} 次部署，超过 ${MAX_DEPLOYMENTS} 次的上限；请先核对部署清单`,
     `${data.deployments.length} deployments are planned, over the limit of ${MAX_DEPLOYMENTS}. Please check the deployment list first`);
   else if (notReady.length) blocked = t(`要交付的「${deliverableName(notReady[0])}」还没有准备好`, `“${deliverableName(notReady[0])}” is to be delivered but is not ready yet`);
+  const unseen = late().filter(item => !seenLate.has(item.key));
+  if (!blocked && unseen.length) blocked = t(`有 ${unseen.length} 项批准之后收到的意见还没有勾选`, `${count(unseen.length, "late opinion")} not ticked yet`);
   const other = data.deployments.filter(d => d.touchesOtherPages);
   const delivering = data.deliverables.filter(d => d.deliver).length;
   return {
     blocked, hasIssues: false,
     payload: { intentId: data.intent.id, pageId: data.intent.pageId, environment: data.intent.environment,
       authorizedDeployments: verdict === "approved" ? data.deployments.map(d => d.n) : [],
-      acknowledgedOtherPageChanges: other.map(d => d.n), maxDeployments: MAX_DEPLOYMENTS },
+      acknowledgedOtherPageChanges: other.map(d => d.n), maxDeployments: MAX_DEPLOYMENTS,
+      acknowledgedLateOpinions: verdict === "approved" ? late().filter(item => seenLate.has(item.key)).map(item => item.key) : [] },
     summary: [
       verdict === "approved" ? t(`授权发布 ${data.intent.pageId} 到 ${data.intent.environment}`, `Authorize publishing ${data.intent.pageId} to ${data.intent.environment}`)
         : t("暂不发布，不会进行任何部署", "Hold: nothing will be deployed"),
       t(`发布编号 ${data.intent.id}：${data.deployments.length} 次部署`, `Release ${data.intent.id}: ${count(data.deployments.length, "deployment")}`),
       ...data.deployments.map(d => t(`第 ${d.n} 次：${d.label}${d.touchesOtherPages ? "（会改动其他页面）" : ""}`, `No. ${d.n}: ${sent(d, "label")}${d.touchesOtherPages ? " (changes other pages)" : ""}`)),
       t(`七项中交付 ${delivering} 项，不交付 ${data.deliverables.length - delivering} 项`, `Delivering ${delivering} of the seven items, skipping ${data.deliverables.length - delivering}`),
+      late().length && verdict === "approved" ? t(`批准之后收到的 ${late().length} 项意见已看过，发布的是已批准的内容`,
+        `${count(late().length, "late opinion")} read; what is published is the approved version`) : null,
       verdict === "approved" ? t("授权后会自动部署、核对并运行发布检查；之后还需要有人在手机上确认", "After authorization, deployment, verification and the release checks run automatically; someone then confirms on a phone")
         : t("已经准备好的文件会保留，等待之后的授权", "The prepared files are kept until publishing is authorized"),
-    ],
+    ].filter(Boolean),
   };
 }
 
@@ -80,8 +105,19 @@ async function main() {
   $("other-pages-check").hidden = !data.deployments.some(d => d.touchesOtherPages);
 
   const draft = createDraft(gate), saved = draft.load();
-  decision = setupDecision(gate, { collect, onChange: () => decision && draft.save({ decision: decision.state() }) });
+  const keep = () => draft.save({ decision: decision.state(), seenLate: [...seenLate] });
+  for (const key of (saved && saved.seenLate) || []) if (late().some(item => item.key === key)) seenLate.add(key);
+  decision = setupDecision(gate, { collect, onChange: () => decision && keep() });
   if (saved) decision.restore(saved.decision);
+  renderLate();
+  decision.refresh();
+  $("late-opinions").addEventListener("change", event => {
+    const key = event.target.dataset.late;
+    if (!key) return;
+    if (event.target.checked) seenLate.add(key); else seenLate.delete(key);
+    keep();
+    decision.refresh();
+  });
 }
 
 main().catch(showFatal);

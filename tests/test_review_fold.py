@@ -29,7 +29,17 @@ PAGE_FOLD = ROOT / "apps" / "review-web" / "fold.mjs"
 
 def check(state: dict, expect: dict) -> None:
     """`expect` names only what the case is about; everything it names must match exactly."""
-    rows = {row["id"]: row for row in state["rows"]}
+    rows = {row["id"]: row for row in state.get("rows", [])}
+    fields = {field["id"]: field for field in state.get("fields", [])}
+    for field_id, want in expect.get("fields", {}).items():      # a step of a few answers
+        field = fields[field_id]
+        got = {"status": field["answer"]["status"], "reason": field["answer"]["reason"], "by": field["answer"]["by"],
+               "resolvedBy": field["answer"]["resolvedBy"], "value": field["value"], "changed": field["changed"]}
+        for name, value in want.items():
+            if name == "earlier" and value is not None:
+                assert field["earlier"] is not None and {key: field["earlier"][key] for key in value} == value, (field_id, field["earlier"], value)
+            else:
+                assert (field["earlier"] if name == "earlier" else got[name]) == value, (field_id, name, got, value)
     for row_id, want in expect.get("trackRows", {}).items():      # a track step: what was heard and what is marked
         for name, value in want.items():
             assert rows[row_id][name] == value, (row_id, name, rows[row_id][name], value)
@@ -57,7 +67,7 @@ def check(state: dict, expect: dict) -> None:
         got = {"status": span["answer"]["status"], "value": span["answer"]["value"], "blocked": span["blocked"]}
         for name, value in want.items():
             assert got[name] == value, (span_id, name, got[name], value)
-    for name in ("approvable", "edits", "scripture", "uncounted"):
+    for name in ("approvable", "edits", "scripture", "uncounted", "answers"):
         if name in expect:
             assert state[name] == expect[name], (name, state[name], expect[name])
     if "blockers" in expect:
@@ -99,6 +109,7 @@ def test_the_function_does_not_change_what_it_is_given():
 
 
 ENGLISH = [case for case in CASES["cases"] if case["table"]["kind"] == "english"]
+FIELDS = [case for case in CASES["cases"] if case["table"]["kind"] == "fields"]
 TRACK = [case for case in CASES["cases"] if case["table"]["kind"] == "track"]
 
 
@@ -212,3 +223,18 @@ def test_more_listening_never_lowers_what_was_heard():
             now = (listening["heardSecondsAt1x"], listening["heardSecondsAnySpeed"], listening["heardSentences"])
             assert previous is None or all(a >= b for a, b in zip(now, previous)), case["name"]
             previous = now
+
+
+# ---- a step of a few answers
+def test_a_field_has_a_value_exactly_when_it_is_not_in_dispute():
+    assert len(FIELDS) >= 20
+    for case in FIELDS:
+        state = review_fold.fold(case["table"], case["records"], case["policy"])
+        pending = {field["id"] for field in state["fields"] if field["answer"]["status"] == "pending"}
+        assert set(state["answers"]) == {field["id"] for field in state["fields"]} - pending, case["name"]
+        assert state["approvable"] is (not state["blockers"]), case["name"]
+        for field in state["fields"]:
+            if field["answer"]["status"] == "untouched":
+                assert field["value"] == field["default"], case["name"]      # nobody answered: the offered value, never an old answer
+            if field["earlier"]:
+                assert field["changed"] and field["answer"]["status"] == "untouched", case["name"]

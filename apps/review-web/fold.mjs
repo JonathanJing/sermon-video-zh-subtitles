@@ -8,7 +8,7 @@
 //
 // No DOM, no clock, no network: the same module runs under node for its tests.
 
-export const FOLD_VERSION = 2;
+export const FOLD_VERSION = 3;
 export const DEFAULT_POLICY = {
   untouched: "default_pass", minEndorsers: 1, derivedSplit: "confirm", derivedMerge: "auto",
   approveWhileOthersUnfinished: "warn", wholeTrack: "combined", backgroundPlayed: "measured",
@@ -57,6 +57,7 @@ function status(positions, resolves, untouched = "untouched") {
 
 export function fold(table, records, policyInput) {
   if (table.kind === "track") return foldTrack(table, records, policyInput);
+  if (table.kind === "fields") return foldFields(table, records, policyInput);
   const policy = policyWithDefaults(policyInput);
   const once = new Map();
   const order = (a, b) => (a.event.eventId < b.event.eventId ? -1 : a.event.eventId > b.event.eventId ? 1
@@ -275,6 +276,73 @@ function people(counted, live) {
   }
   for (const r of live) if (r.event.act === "declare" && r.event.declare === "done") found.get(r.actor).done = true;
   return sorted(found.keys()).map(actor => found.get(actor));
+}
+
+// A step made of a few answers: the kickoff choices, the checks after publishing. A field's key
+// holds the value the page offered; when the offer changes, only that field is asked again.
+export function foldFields(table, recordsInput, policyInput) {
+  const policy = policyWithDefaults(policyInput);
+  const once = new Map();
+  const ordered = [...recordsInput].sort((a, b) => (a.event.eventId < b.event.eventId ? -1 : a.event.eventId > b.event.eventId ? 1
+    : (a.contentSha256 || "") < (b.contentSha256 || "") ? -1 : (a.contentSha256 || "") > (b.contentSha256 || "") ? 1 : 0));
+  for (const r of ordered) if (!once.has(r.event.eventId)) once.set(r.event.eventId, r);
+  const records = [...once.values()];
+  const counted = records.filter(r => r.actor);
+  const replaced = new Set(counted.flatMap(r => (r.event.replaces || []).map(target => `${target}\n${r.actor}`)));
+  const live = counted.filter(r => !replaced.has(`${r.event.eventId}\n${r.actor}`));
+
+  const answers = new Map(), resolves = new Map();
+  const push = (map, key, value) => { if (!map.has(key)) map.set(key, []); map.get(key).push(value); };
+  for (const r of live) {
+    const event = r.event;
+    if (event.subject.type !== "field") continue;
+    if (event.act === "answer") push(answers, event.subject.key, r);
+    else if (event.act === "resolve" && (r.roles || []).some(role => role === "resolve" || role === "owner")) push(resolves, event.subject.key, r);
+  }
+  const answered = key => {
+    const positions = (answers.get(key) || []).map(r => ({ actor: r.actor, result: canon(r.event.value), eventId: r.event.eventId })).sort(byActorThenEvent);
+    const settled = (resolves.get(key) || []).map(r => ({ actor: r.actor,
+      result: r.event.result && "value" in r.event.result ? canon(r.event.result.value) : null, covers: r.event.covers }));
+    const answer = status(positions, settled);
+    answer.value = answer.result !== null ? JSON.parse(answer.result) : null;
+    answer.by = answer.result !== null ? unique(positions.filter(p => p.result === answer.result).map(p => p.actor)) : [];
+    answer.stances = positions;
+    return answer;
+  };
+
+  const takingPart = new Set();
+  const fields = table.fields.map(field => {
+    const answer = answered(field.key);
+    for (const p of answer.stances) takingPart.add(p.actor);
+    let earlier = null;
+    if (answer.status === "untouched") {
+      for (const key of field.earlierKeys || []) {   // newest first: the last offer somebody answered
+        const old = answered(key);
+        if (old.status === "untouched") continue;
+        earlier = { key, status: old.status, value: old.value, by: old.by, actors: unique(old.stances.map(p => p.actor)) };
+        break;
+      }
+    }
+    const decided = answer.status === "agreed" || answer.status === "resolved";
+    const offered = field.default === undefined ? null : field.default;
+    return { id: field.id, key: field.key, required: Boolean(field.required), default: offered, changed: Boolean(field.changed), answer, earlier,
+      value: decided ? answer.value : answer.status === "untouched" ? offered : null };
+  });
+  const listed = (code, ids) => (ids.length ? [{ code, fields: ids }] : []);
+  const blockers = [
+    ...listed("field_pending", fields.filter(f => f.answer.status === "pending").map(f => f.id)),
+    ...listed("field_unanswered", fields.filter(f => f.required && f.answer.status === "untouched" && !f.earlier).map(f => f.id)),
+    ...listed("field_changed", fields.filter(f => f.answer.status === "untouched" && f.earlier).map(f => f.id)),
+  ];
+  const tally = name => fields.filter(f => f.answer.status === name).length;
+  return {
+    foldVersion: FOLD_VERSION, policy, kind: "fields", eventCount: counted.length, uncounted: records.length - counted.length,
+    fields, blockers, approvable: blockers.length === 0,
+    answers: Object.fromEntries(fields.filter(f => f.answer.status !== "pending").map(f => [f.id, f.value])),
+    participants: people(counted, live),
+    counts: { fields: fields.length, untouched: tally("untouched"), agreed: tally("agreed"), resolved: tally("resolved"), pending: tally("pending"),
+      changed: fields.filter(f => f.changed).length, reviewers: takingPart.size, participants: new Set(counted.map(r => r.actor)).size },
+  };
 }
 
 export function foldTrack(table, recordsInput, policyInput) {

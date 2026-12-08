@@ -136,6 +136,22 @@
     "detailEn": "Machine check: the register has no task in progress"
    }
   ],
+  "lateOpinions": [
+   {
+    "gateId": "l3.review.ko",
+    "kind": "track",
+    "locale": "ko",
+    "revision": 2,
+    "label": "韩语整轨听审",
+    "labelEn": "Korean track review",
+    "count": 1,
+    "by": [
+     "Ann"
+    ],
+    "lastAt": "2026-11-22T06:41:00Z",
+    "key": "3f1d3f1d3f1d3f1d3f1d3f1d3f1d3f1d3f1d3f1d3f1d3f1d3f1d3f1d3f1d3f1d"
+   }
+  ],
   "deliverables": [
    {
     "n": 1,

@@ -64,7 +64,9 @@
     "events": {
       "kinds": [
         "english",
-        "track"
+        "track",
+        "decisions",
+        "confirm"
       ],
       "policy": {}
     }
