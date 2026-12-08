@@ -26,7 +26,10 @@
 | `opus_tasks.py`、`established-terms.json` | 本机 | Claude Code CLI（Opus）的五种有界任务：本篇用词约定、逐句翻译派发、独立审计（`--apply` 把意见写进 `review.json`）、同步改写（先口语化、再精简）、听审退回句子的改写（`repair`：照听审人写的改，或只重配）。脚本自己检查产出，不合格的重发一次。用词约定必须沿用 `established-terms.json` 里已发布页面用过的写法。2026-11-25 之前翻译和审计的派发脚本只存在于各期的运行目录里，本篇术语写死在提示词中 |
 | `prepare_clip.py` | 本机 | 从锚点清单裁音频：clip.wav、clip.json、words.json、sentences.jsonl、原声切片、run.md 表头 |
 | `split_sentences.py`、`slice_sentences.py` | 本机 | 没有锚点清单时拆句、切原声；`slice_sentences.py` 默认在内存一次切完（`--method wave`，890 句约 0.2 s），不是 PCM16 mono 时才用 `--method ffmpeg` |
-| `assign_speakers.py` | 本机 | 双人：按说话人区分结果给每句定讲员 |
+| `assign_speakers.py` | 本机 | 按说话人区分结果给每句定讲员；映射已有时用它。归属决定抽在 `attribute_rows`，与 `speaker_route.py` 共用 |
+| `speaker_route.py` | 本机 | 二人以上：测每个匿名标签的中位基频，按已知讲员锚点匹配，用 `--label-id` 做人的决定；拒绝在还有标签未定人时继续；写 `speaker-route.json`（`sentence-first-speaker-route-v1`，含标签、基频、逐句归属、待确认队列与输入哈希） |
+| `train_speaker_voice.py` | 本机 | 新讲员 SFT：大写入落在 `--stage-root` 本地盘，只把选定 checkpoint 搬到证据目录；对上游训练器做三处唯一匹配替换（sdpa / float32 / 无 mixed precision）并注入种子；写 `speaker-voice-training-report-v1` |
+| `run_paths.py` | 本机 | run 目录解析的唯一实现：名字、仓库相对路径、绝对路径；越界拒绝。`sfa.py` 与 `prepare_clip.py` 都走它 |
 | `translate_parts.py` | 本机 | 把句表拆成几份交给并行翻译子代理（`split`），再按句序合并、检查（`merge`） |
 | `deepseek_translate.py`、`coherence_core.py` | 本机 | DeepSeek 逐窗口连贯翻译（zh-Hans/ko/es），产物写 `coherence-<tag>/`，只读 run 的 sentences/slices |
 | `deepseek_status.py` | 本机 | 读 `state-<label>.json`/`events.jsonl`，显示 DeepSeek 阶段的进度、调用数、失败与逐次延迟（`--watch` 刷新，`--label` 选阶段） |
@@ -425,7 +428,7 @@ python3 $EXP/translate_parts.py merge --run $RUN --locale <locale>
 
 **看 DeepSeek 跑到哪了**：每次调用在 `state_dir`（翻译是 `coherence-<tag>/`，审计是 `--out`，回环是 run 根）写一行 `events.jsonl`，并原子更新 `state.json`（label、done/total、calls/hits/failed、costUsd、avgSeconds、lastError）。`python3 $EXP/deepseek_status.py --run <dir>` 直接读，`--watch 2` 刷屏看；`--tail 8` 显示最近调用的 context（`chain-02:window-0012`）、延迟与 token。缓存命中记 `hit`，失败记 `error` 并留最后 300 字符。每个阶段一个状态文件（`state-translate.json`、`state-audit.json`、`state-trim.json`），同一 run 目录里互不覆盖。`state_check.py --run <dir> --label <stage>` 用事件流重算状态并比对，计数对不上就以退出码 1 拦下（`--write` 可按事件流修复），这是防止「续跑重复计数」这类错误的守卫。这些文件在 `artifacts/` 时被忽略，不进 Git。
 
-**看整条 run 跑到哪了（P0，2026-11-01 起）**：`sfa.py start` 把每种语言登记到 `artifacts/sentence-first-agent/.status-index.json`；TTS 阶段的状态按 locale/讲员写 `l3.tts.<speaker>.<locale>`（Spark 回退时由 `spark_queue.py` 自动写；本机路径用 `run_status.py mark --stage l3.tts.<speaker>.<locale> --event started|finished` 手工打点）。代理在长命令和人工交接处用：
+**看整条 run 跑到哪了（P0，2026-11-01 起）**：`sfa.py start` 把每种语言登记到 `artifacts/sentence-first-agent/.status-index.json`；TTS 阶段的状态写 `l3.tts.<device>`（Spark 回退时由 `spark_queue.py` 自动写；**2026-12-08 起本机 `tts_sentences.py` 自己写 started/finished**，因为当天三语渲染占了全程一半以上却没进 `timings.tsv`，原因就是这一步靠人记。渲染器写状态失败只 warn，不影响渲染）。代理在长命令和人工交接处用：
 
 ```bash
 python3 $EXP/run_status.py status --run $RUN --watch 2
