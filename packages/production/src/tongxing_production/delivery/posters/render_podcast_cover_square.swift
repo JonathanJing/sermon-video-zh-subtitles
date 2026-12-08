@@ -113,13 +113,39 @@ func placeQR(_ value: String, x: CGFloat, y: CGFloat, box: Int) throws {
         hints: [.interpolation: NSImageInterpolation.none])
 }
 
+func validateQRs(_ out: URL, _ brief: Brief) throws -> [[String: Any]] {
+    var checks: [[String: Any]] = []
+    for name in ["poster.png", "poster-preview.png"] {
+        let image = NSImage(contentsOf: out.appendingPathComponent(name))!
+        var rect = NSRect(origin: .zero, size: image.size)
+        let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil)!
+        let req = VNDetectBarcodesRequest(); req.symbologies = [.qr]
+        try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+        let values = (req.results ?? []).compactMap { $0.payloadStringValue }
+        try need(values.count == 2 && Set(values) == Set([brief.storeURL, brief.qrURL]),
+                 "Two final QR codes must decode exactly: \(name), found \(values.count)")
+        checks.append(["file": name, "passed": true, "decodedPayloads": values,
+                       "width": Int(image.size.width), "height": Int(image.size.height)])
+    }
+    return checks
+}
+
 do {
-    try need(CommandLine.arguments.count == 5, "Usage: render_cover_square.swift brief.json cover.jpg badge.svg outDir")
+    try need(CommandLine.arguments.count == 5
+             || (CommandLine.arguments.count == 6 && CommandLine.arguments.contains("--check-only")),
+             "Usage: render_cover_square.swift brief.json cover.jpg badge.svg outDir [--check-only]")
     let brief = try JSONDecoder().decode(Brief.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
     try need(["zh-Hans", "en", "ko", "es"].contains(brief.locale ?? ""), "Unsupported locale")
     posterLocale = brief.locale ?? "zh-Hans"
     try need(brief.storeURL == "https://apps.apple.com/app/id6809255441", "Unexpected App Store identity")
     let out = URL(fileURLWithPath: CommandLine.arguments[4], isDirectory: true)
+    // --check-only re-runs the QR acceptance on an existing output instead of drawing a new one,
+    // so a layout change can be tested in seconds rather than after a full render.
+    if CommandLine.arguments.contains("--check-only") {
+        let checks = try validateQRs(out, brief)
+        print("QR check passed on \(checks.count) files in \(out.path)")
+        exit(0)
+    }
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
     for name in ["poster.png", "poster-preview.png", "qr-validation.json"] {
         try need(!FileManager.default.fileExists(atPath: out.appendingPathComponent(name).path),
@@ -188,19 +214,7 @@ do {
     }
     try writePNG(preview, out.appendingPathComponent("poster-preview.png"))
 
-    var checks: [[String: Any]] = []
-    for name in ["poster.png", "poster-preview.png"] {
-        let image = NSImage(contentsOf: out.appendingPathComponent(name))!
-        var rect = NSRect(origin: .zero, size: image.size)
-        let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil)!
-        let req = VNDetectBarcodesRequest(); req.symbologies = [.qr]
-        try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
-        let values = (req.results ?? []).compactMap { $0.payloadStringValue }
-        try need(values.count == 2 && Set(values) == Set([brief.storeURL, brief.qrURL]),
-                 "Two final QR codes must decode exactly: \(name), found \(values.count)")
-        checks.append(["file": name, "passed": true, "decodedPayloads": values,
-                       "width": Int(image.size.width), "height": Int(image.size.height)])
-    }
+    let checks = try validateQRs(out, brief)
     let data = try JSONSerialization.data(withJSONObject: ["schemaVersion": "tongxing-dual-qr-validation-v1",
                                                            "checks": checks],
                                           options: [.prettyPrinted, .sortedKeys])

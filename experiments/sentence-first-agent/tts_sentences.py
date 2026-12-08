@@ -171,6 +171,26 @@ def write_wav(path: Path, samples, rate: int) -> None:
     tmp.replace(path)
 
 
+def filter_by_speaker(rows: list[dict], wanted: str | None) -> list[dict]:
+    """Keep the rows of one speaker; accept the Registry speakerId or the speech speaker key.
+
+    A speaker has two names in this route: the Registry speakerId (`eric_geiger`) and the
+    checkpoint speakerKey that speech.jsonl carries (`eric_pilot`). On 2026-12-08 a render was
+    dispatched with the speakerId, every row was filtered out, and the model loader was the first
+    thing to complain. Accepting both, and listing the pairs when neither matches, keeps that
+    mistake from costing a render.
+    """
+    if not wanted:
+        return rows
+    kept = [row for row in rows if row["speaker"] == wanted or row.get("speakerId") == wanted]
+    if kept:
+        return kept
+    pairs = sorted({(row.get("speakerId") or "?", row["speaker"]) for row in rows})
+    listing = ", ".join(f"{speaker_id} -> {key}" for speaker_id, key in pairs) or "none"
+    raise SystemExit(f"no rows with speaker {wanted!r}; available speakers "
+                     f"(speakerId -> speaker key): {listing}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--speech", type=Path, required=True)
@@ -198,10 +218,7 @@ def main() -> int:
     # language and raises the driver peak (2026-11-21 measured 24.8 GB with a repair overlapping).
     lock = render_lock.acquire(args.out, label=f"tts:{args.device}", allow_concurrent=args.allow_concurrent)
     rows = [json.loads(line) for line in args.speech.read_text(encoding="utf-8").splitlines() if line.strip()]
-    if args.only_speaker:
-        rows = [row for row in rows if row["speaker"] == args.only_speaker]
-        if not rows:
-            raise SystemExit(f"no rows with speaker {args.only_speaker!r}")
+    rows = filter_by_speaker(rows, args.only_speaker)
     if args.only_ids_file:
         wanted = json.loads(args.only_ids_file.read_text(encoding="utf-8"))
         if not isinstance(wanted, list) or not all(isinstance(x, str) for x in wanted):
