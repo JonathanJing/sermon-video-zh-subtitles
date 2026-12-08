@@ -95,6 +95,8 @@ python3 experiments/sentence-first-agent/sfa.py start \
 
 旧批准包（`whisperx-*` 文件名）继续可用：`--check` 和 `--approve` 按存在性解析文件名。
 
+没有 English Source Package 的链路（播客 Layer 1）用 `--anchor-manifest <清单> --media <媒体>` 代替 `--english-source`：生产者校验清单的媒体哈希与单元文本，产出候选清单与收据（`mode=anchor_manifest`），`--approve` 写 `anchor-manifest.approved.json` + `timeline-approval-receipt.json`。详见[双人播客规范](podcast-dual-speaker-production.zh.md)第 7 节。
+
 ### 1. 生成候选
 
 ```bash

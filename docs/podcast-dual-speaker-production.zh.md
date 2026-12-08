@@ -75,6 +75,27 @@
 - 说话人归属写在单独的**说话人路由**文件里，绑定源包、锚点、说话人区分产物和映射收据的哈希。它是 Layer 1 的产物：路由改变时，源包身份不变，但依赖路由的 Layer 3 要作废。
 - 英文人工审核在同一轮里加审说话人归属；审核收据绑定路由文件的哈希。
 
+### 7. 时间轴修订：用 Cohere 强制对齐重排词时间
+
+文本、单元、说话人、窗口都不变，只换词级时间轴时走[三层解耦](layer1-three-layer-decoupling.zh.md)的 S 层。播客链路的 Layer 1 通常只有锚点清单、没有 English Source Package，所以用 `--anchor-manifest` 模式：
+
+```bash
+PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
+  --aligner cohere \
+  --runtime-python <cohere-runtime>/bin/python \
+  --anchor-manifest <layer1>/anchor-manifest.json \
+  --media <source>/episode.mp4 \
+  --out <layer1>/layer1-cohere \
+  --device mps
+```
+
+- 该模式会校验父清单的 `input.mediaSha256`、schema、单元文本与 `sourceUnitId`；词数或文本任何不一致即失败退出。
+- 产物：候选 `anchor-manifest.json`、`cohere-words.json`、`cohere-timeline-receipt.json`、`timeline-review.csv` 与 `timeline-review.html`。先跑 `--check`，通过后再听审。
+- 听审后 `--approve "<reviewer>" --approved-at "<带时区 ISO-8601>"` 写 `anchor-manifest.approved.json` 与 `timeline-approval-receipt.json`；收据绑定听审 CSV 哈希，事后改 CSV 会使收据失效。
+- 开工时把 `prepare_clip.py --anchor`（或 `sfa.py start --anchor`）指向**批准副本**，不要指向候选清单。
+- 规则：词级归一化必跑（单调、正时长、不重叠、窗口夹取）；`--snap` 默认关闭，开启会改首/末词时间，需人工听审确认。
+- 失效与回滚：时间轴变化等于新的 Layer 1 身份，已翻译或配音的 locale 必须重做；不要改旧 run。回滚即继续用父 `anchor-manifest.json`。
+
 ## Layer 2：翻译
 
 - 按语言走 canonical controller 和现行模型策略；初译、复核、语言插件、候选准入、自动修复、回译质检和精简的规则都不变。

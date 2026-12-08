@@ -88,7 +88,8 @@ S 层产出的目录（不改名、不迁移旧包）：
 |---|---|---|
 | 对齐适配器 | `tools/ops/cohere_align_runtime.py` | 与 `whisperx_align_runtime.py` 同契约；逐块精确对齐、token 序列不符即失败；权重 SHA-256 进结果 |
 | 规则 | `packages/production/src/tongxing_production/source/timeline_rules.py` | 纯函数：静音解析、吸附（可选）、归一化、结构统计；`layer1-timeline-rules-v1` |
-| 生产者 | `source/whisperx_timeline.py` | 新增 `--aligner cohere|whisperx`、规则参数；收据写 `aligner` 与 `rules` 块 |
+| 生产者 | `source/whisperx_timeline.py` | `--aligner cohere|whisperx`、规则参数；收据写 `aligner` 与 `rules` 块 |
+| 播客入口 | 同一生产者的 `--anchor-manifest` 模式 | 没有 English Source Package 时直接修订锚点清单；`--approve` 写 `anchor-manifest.approved.json` |
 | 切片 | `experiments/sentence-first-agent/slice_sentences.py`、`prepare_clip.py` | `--pad` 默认 0.25 秒、夹在 0.08–0.50；`slices.json` 记左右边距 |
 | 测试 | `tests/test_timeline_rules.py` | 13 项：静音解析、吸附边界、归一化、切片边距 |
 
@@ -111,6 +112,8 @@ PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisper
 | 句首对 MFA P50 / P95 / ≤0.2 秒 | 0.010 / 0.043 / 98.6% |
 | 句尾对 MFA P50 / P95 / ≤0.2 秒 | 0.010 / 0.120 / 96.8% |
 | 相对父时间轴位移 | 句首 P50 0.12 / P95 0.48 秒；末词终点同类 |
+
+本周播客真实资产也跑通了 `--anchor-manifest` 模式（2026-12-02 期，582 单元 / 7,544 词，媒体 `episode.mp4` 417 MB）：`--check` = `pass`，0 issue；文本与单元 ID 与父清单逐字一致；相对 WhisperX 参照词中点 P50/P95 = 0.034/0.162 秒。候选在 `artifacts/podcasts/if-i-had-more-time-jesus-will-begin-a-better-beginning/layer1-cohere/`，未批准、未进入任何 locale。
 
 ### 剩余步骤
 

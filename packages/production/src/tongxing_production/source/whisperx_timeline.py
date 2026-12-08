@@ -773,6 +773,363 @@ def _first_existing(out: Path, names: tuple[str, ...]) -> Path:
     return out / names[0]
 
 
+
+def _probe_duration(media: Path) -> float:
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(media)],
+        check=True, capture_output=True, text=True)
+    value = float(probe.stdout.strip())
+    _require(value > 0, "media_duration_invalid", str(media))
+    return value
+
+
+def _shift_units(units: list[dict], delta: float) -> list[dict]:
+    out = copy.deepcopy(units)
+    for unit in out:
+        unit["start"] = round(float(unit["start"]) + delta, 6)
+        unit["end"] = round(float(unit["end"]) + delta, 6)
+        for word in unit.get("words") or []:
+            word["start"] = round(float(word["start"]) + delta, 6)
+            word["end"] = round(float(word["end"]) + delta, 6)
+    return out
+
+
+def _validate_anchor_manifest(path: Path, media: Path, window_start: float | None,
+                              window_end: float | None) -> tuple[dict, float, float, float]:
+    manifest = read_json(path, "anchor manifest")
+    _require(manifest.get("schemaVersion") == ANCHOR_SCHEMA, "anchor_manifest_schema")
+    units = manifest.get("sourceUnits")
+    _require(isinstance(units, list) and bool(units), "anchor_units_missing")
+    _require(media.is_file(), "media_missing", str(media))
+    duration = _probe_duration(media)
+    expected_sha = (manifest.get("input") or {}).get("mediaSha256")
+    if expected_sha:
+        _require(sha256_file(media) == expected_sha, "media_sha_changed", str(media))
+    start = float(window_start) if window_start is not None else 0.0
+    end = float(window_end) if window_end is not None else duration
+    _require(0 <= start < end <= duration + 0.05, "window_invalid", f"{start}-{end}")
+    for unit in units:
+        _require(bool(unit.get("english")) and bool(unit.get("words")),
+                 "anchor_unit_incomplete", str(unit.get("sourceUnitId")))
+    return manifest, start, end, end - start
+
+
+def _build_anchor_manifest(parent: dict, aligned_units: list[dict], *, parent_path: Path,
+                           parent_sha: str, words_sha: str, text_sha: str, runtime: dict,
+                           aligner: str, rules: dict, window: dict) -> dict:
+    manifest = copy.deepcopy(parent)
+    units = manifest.get("sourceUnits")
+    _require(isinstance(units, list) and len(units) == len(aligned_units),
+             "anchor_unit_count_changed")
+    updated = []
+    for unit, aligned in zip(units, aligned_units):
+        _require(unit.get("sourceUnitId") == aligned["sourceUnitId"], "unit_identity_reordered")
+        new = copy.deepcopy(unit)
+        words = aligned["words"]
+        new["words"] = words
+        new["start"] = round(words[0]["start"], 6)
+        new["end"] = round(words[-1]["end"], 6)
+        boundary = copy.deepcopy(new.get("boundary") or {})
+        boundary["pauseAfterSeconds"] = 0.0
+        new["boundary"] = boundary
+        updated.append(new)
+    for index, unit in enumerate(updated):
+        next_start = updated[index + 1]["start"] if index + 1 < len(updated) else unit["end"]
+        unit["boundary"]["pauseAfterSeconds"] = round(max(0.0, next_start - unit["end"]), 6)
+    manifest["sourceUnits"] = updated
+    manifest["status"] = "machine_anchor_candidate_requires_review"
+    manifest["releaseEligible"] = False
+    policy = copy.deepcopy(manifest.get("policy") or {})
+    policy["timingBasis"] = f"{aligner}_forced_alignment"
+    policy["timelineProducer"] = f"{aligner}-timeline-v2"
+    policy["timelineRules"] = rules.get("rulesVersion")
+    policy["timelineRulesConfig"] = rules.get("config")
+    manifest["policy"] = policy
+    input_value = copy.deepcopy(manifest.get("input") or {})
+    input_value.update({
+        "parentAnchor": str(parent_path),
+        "parentAnchorSha256": parent_sha,
+        "textSha256": text_sha,
+        "wordsSha256": words_sha,
+        "timingKind": f"{aligner}_forced_alignment_estimate",
+        "aligner": runtime,
+        "rules": rules,
+        "windowStartSeconds": window["start"],
+        "windowEndSeconds": window["end"],
+    })
+    manifest["input"] = input_value
+    human = copy.deepcopy(manifest.get("humanReview") or {})
+    human["wordAlignment"] = "pending"
+    manifest["humanReview"] = human
+    counts = copy.deepcopy(manifest.get("counts") or {})
+    counts["sourceUnits"] = len(updated)
+    counts["sourceWords"] = sum(len(unit["words"]) for unit in updated)
+    manifest["counts"] = counts
+    return manifest
+
+
+def _build_anchor_receipt(*, parent_path: Path, parent_manifest: dict, manifest_path: Path,
+                          manifest: dict, words_path: Path, segments_path: Path,
+                          review_csv: Path, review_html: Path, clip: Path, runtime: dict,
+                          result: dict, units: list[dict], aligned_units: list[dict],
+                          shifts: dict, issues: list[dict], aligner: str, rules: dict,
+                          window: dict, approved: bool = False, reviewer: str | None = None,
+                          reviewed_at: str | None = None) -> dict:
+    structure_counts = rules.get("structure") or timeline_rules.structure(aligned_units)
+    return {
+        "schemaVersion": SCHEMA,
+        "mode": "anchor_manifest",
+        "status": "approved" if approved else "machine_candidate_requires_review",
+        "aligner": aligner,
+        "rules": rules,
+        "limitations": [
+            f"{aligner} times are forced-alignment estimates, not human word-level Gold.",
+            "Boundary rules are deterministic post-processing of that estimate.",
+            "A machine review is never human approval.",
+            "Changing this timeline invalidates every locale built from the manifest.",
+        ],
+        "parent": {
+            "anchor": _manifest_ref(parent_path, parent_manifest),
+            "humanReview": copy.deepcopy(parent_manifest.get("humanReview") or {}),
+        },
+        "source": {
+            "media": copy.deepcopy(parent_manifest.get("input") or {}),
+            "window": {"start": window["start"], "end": window["end"]},
+            "clip": _evidence(clip),
+        },
+        "text": {
+            "sha256": sha256_json([" ".join(str(unit["english"]).split()) for unit in units]),
+            "sourceUnitsSha256": sha256_json([unit["sourceUnitId"] for unit in units]),
+            "unitCount": len(units),
+            "wordCount": sum(len(unit["words"]) for unit in units),
+        },
+        "runtime": runtime,
+        "alignment": {
+            "resultSha256": sha256_json(result),
+            "chunkCount": len(result.get("chunks", [])),
+            "wordCount": sum(len(unit["words"]) for unit in aligned_units),
+            "resultElapsedSeconds": result.get("elapsedSeconds"),
+            "producerElapsedSeconds": result.get("producerElapsedSeconds"),
+            "attemptCounts": result.get("attemptCounts", {}),
+        },
+        "structure": {
+            **structure_counts,
+            "maxWordSeconds": round(max((word["end"] - word["start"] for unit in aligned_units
+                                         for word in unit["words"]), default=0.0), 6),
+        },
+        "shifts": shifts,
+        "issues": issues[:500],
+        "issueCount": len(issues),
+        "outputs": {
+            "anchorManifest": _manifest_ref(manifest_path, manifest),
+            "words": _evidence(words_path),
+            "segments": _evidence(segments_path),
+            "reviewCsv": _evidence(review_csv),
+            "reviewHtml": _evidence(review_html),
+        },
+        "approval": {
+            "humanApproval": bool(approved),
+            "reviewer": reviewer if approved else None,
+            "reviewedAt": reviewed_at if approved else None,
+            "reviewFileSha256": sha256_file(review_csv),
+        },
+    }
+
+
+def run_anchor_candidate(args: argparse.Namespace) -> int:
+    manifest_path = args.anchor_manifest.resolve()
+    media_path = args.media.resolve() if args.media else None
+    _require(media_path is not None, "media_required_for_anchor_mode")
+    manifest, window_start, window_end, duration = _validate_anchor_manifest(
+        manifest_path, media_path, args.window_start, args.window_end)
+    units = manifest["sourceUnits"]
+    aligner = str(args.aligner)
+    runtime_python = args.runtime_python or os.environ.get(
+        "COHERE_PYTHON" if aligner == "cohere" else "WHISPERX_PYTHON", "")
+    adapter = (args.adapter or Path("tools") / "ops" / f"{aligner}_align_runtime.py").resolve()
+    relative = _shift_units(units, -window_start)
+    chunks = build_chunks(relative, target_seconds=args.chunk_target_seconds,
+                          max_seconds=args.chunk_max_seconds, gap_seconds=args.chunk_gap_seconds)
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    clip = out / "source-clip.wav"
+    _clip_audio(media_path, clip, window_start, duration)
+    request = {
+        "schemaVersion": REQUEST_SCHEMA,
+        "audio": str(clip),
+        "language": args.language,
+        "device": args.device,
+        "chunks": [{"id": chunk["id"], "start": chunk["start"], "end": chunk["end"],
+                    "text": chunk["text"], "tokenCount": chunk["tokenCount"]} for chunk in chunks],
+    }
+    request_path = out / "runtime-request.json"
+    write_json(request_path, request)
+    result_path = out / "runtime-result.json"
+    result = _run_adapter(runtime_python, adapter, request_path, result_path,
+                          device=args.device, language=args.language)
+    aligned_relative, issues = _validate_alignment(
+        relative, chunks, result, duration, max_word_seconds=args.max_word_seconds,
+        flag_word_seconds=args.flag_word_seconds)
+    rules_config = {
+        "snap": bool(args.snap),
+        "snapMaxShiftSeconds": args.snap_max_shift,
+        "snapMaxDistanceSeconds": args.snap_max_distance,
+        "snapMinSilenceSeconds": args.snap_min_silence,
+        "silenceThresholdDb": args.silence_threshold_db,
+        "silenceMinSeconds": args.silence_min_seconds,
+        "minWordSeconds": args.min_word_seconds,
+    }
+    silences: list[dict] = []
+    if rules_config["snap"]:
+        silences = timeline_rules.detect_silence(
+            clip, threshold_db=args.silence_threshold_db, min_seconds=args.silence_min_seconds)
+    aligned_relative, rules = timeline_rules.apply(
+        aligned_relative, silences=silences, window_start=0.0, duration=duration, config=rules_config)
+    for code in ("zeroOrNegativeDuration", "overlappingAdjacentPairs", "nonMonotonicStarts"):
+        _require(rules["structure"][code] == 0, "rules_structure_violation",
+                 f"{code}={rules['structure'][code]}")
+    aligned_units = _shift_units(aligned_relative, window_start)
+    text_sha = sha256_json([" ".join(str(unit["english"]).split()) for unit in units])
+    words = _build_flat_words(aligned_units)
+    words_path = out / f"{aligner}-words.json"
+    write_json(words_path, words)
+    words_sha = sha256_file(words_path)
+    runtime = {
+        **(result.get("model") or {}),
+        "runtimePython": runtime_python,
+        "adapter": str(adapter),
+        "adapterSha256": sha256_file(adapter),
+        "requestSha256": sha256_file(request_path),
+        "resultSha256": sha256_file(result_path),
+        "device": args.device,
+        "language": args.language,
+        "producerVersion": f"{aligner}-timeline-v2",
+        "aligner": aligner,
+    }
+    new_manifest = _build_anchor_manifest(
+        manifest, aligned_units, parent_path=manifest_path,
+        parent_sha=sha256_file(manifest_path), words_sha=words_sha, text_sha=text_sha,
+        runtime=runtime, aligner=aligner, rules=rules,
+        window={"start": window_start, "end": window_end})
+    manifest_out = out / "anchor-manifest.json"
+    write_json(manifest_out, new_manifest)
+    segments_path = out / f"{aligner}-aligned-segments.json"
+    write_json(segments_path, _build_segments(aligned_units, units))
+    shifts = _shift_summary(units, aligned_units)
+    review_rows = _review_rows(units, aligned_units, flag_word_seconds=args.flag_word_seconds)
+    review_csv = out / "timeline-review.csv"
+    _write_review_csv(review_csv, review_rows)
+    review_html = out / "timeline-review.html"
+    if args.review_snippets:
+        _write_review_html(review_html, review_rows, clip, out / "review-snippets",
+                           top_units=args.review_top_units)
+    else:
+        review_html.write_text("<html><body><p>Review snippets disabled.</p></body></html>",
+                               encoding="utf-8")
+    receipt = _build_anchor_receipt(
+        parent_path=manifest_path, parent_manifest=manifest, manifest_path=manifest_out,
+        manifest=new_manifest, words_path=words_path, segments_path=segments_path,
+        review_csv=review_csv, review_html=review_html, clip=clip, runtime=runtime,
+        result=result, units=units, aligned_units=aligned_units, shifts=shifts,
+        issues=issues, aligner=aligner, rules=rules,
+        window={"start": window_start, "end": window_end})
+    write_json(out / f"{aligner}-timeline-receipt.json", receipt)
+    print(json.dumps({
+        "out": str(out), "mode": "anchor_manifest", "status": receipt["status"],
+        "units": len(units), "words": len(words),
+        "startShiftP50Seconds": shifts["start"]["p50"],
+        "startShiftP95Seconds": shifts["start"]["p95"],
+        "unitsOver250ms": shifts["start"]["over250ms"], "issues": len(issues),
+        "review": str(review_html),
+    }, ensure_ascii=False))
+    return 0
+
+
+def _check_anchor(out: Path, paths: dict[str, Path], receipt: dict) -> int:
+    errors = []
+    def expect(condition: bool, code: str) -> None:
+        if not condition:
+            errors.append(code)
+    expect(receipt.get("schemaVersion") == SCHEMA, "receipt_schema")
+    for name in ("anchorManifest", "words", "reviewCsv"):
+        ref = (receipt.get("outputs") or {}).get(name) or {}
+        path = paths["manifest"] if name == "anchorManifest" else paths["words"] if name == "words" else paths["reviewCsv"]
+        expect(ref.get("sha256") == sha256_file(path), f"{name}_sha")
+    manifest = read_json(paths["manifest"], "manifest")
+    units = manifest.get("sourceUnits") or []
+    expect(bool(units), "manifest_units")
+    expect(manifest.get("status") == "machine_anchor_candidate_requires_review", "manifest_status")
+    previous = 0.0
+    for unit in units:
+        words = unit.get("words") or []
+        if not words:
+            errors.append("unit_words_empty")
+            continue
+        if unit.get("start") != words[0].get("start") or unit.get("end") != words[-1].get("end"):
+            errors.append("unit_span_mismatch")
+        for word in words:
+            start, end = word.get("start"), word.get("end")
+            if not (_finite(start) and _finite(end) and start >= previous - 0.001 and end > start):
+                errors.append("word_timeline_invalid")
+                break
+            previous = end
+    approved_path = out / "anchor-manifest.approved.json"
+    if approved_path.exists():
+        approved = read_json(approved_path, "approved manifest")
+        expect(approved.get("status") == "timing_approved", "approved_status")
+        expect((approved.get("input") or {}).get("wordsSha256") == sha256_file(paths["words"]),
+               "approved_words_binding")
+    print(json.dumps({"out": str(out), "status": "pass" if not errors else "fail",
+                      "errors": sorted(set(errors))}, ensure_ascii=False))
+    return 0 if not errors else 1
+
+
+def _approve_anchor(out: Path, paths: dict[str, Path], receipt: dict,
+                    args: argparse.Namespace) -> int:
+    _require(receipt.get("status") == "machine_candidate_requires_review", "candidate_not_pending")
+    _require(receipt["outputs"]["anchorManifest"]["sha256"] == sha256_file(paths["manifest"]),
+             "candidate_manifest_changed")
+    _require(receipt["outputs"]["words"]["sha256"] == sha256_file(paths["words"]),
+             "candidate_words_changed")
+    review_csv = (args.review_file or paths["reviewCsv"]).resolve()
+    _require(review_csv.is_file(), "review_file_missing", str(review_csv))
+    manifest = read_json(paths["manifest"], "candidate manifest")
+    aligner = str(receipt.get("aligner") or "cohere")
+    approval = {
+        "schemaVersion": "sermon-anchor-timeline-approval-v1",
+        "status": "approved",
+        "humanApproval": True,
+        "reviewer": args.approve,
+        "reviewedAt": args.approved_at,
+        "aligner": aligner,
+        "anchorManifestSha256": sha256_file(paths["manifest"]),
+        "alignedWordsSha256": sha256_file(paths["words"]),
+        "reviewFile": str(review_csv),
+        "reviewFileSha256": sha256_file(review_csv),
+        "candidateReceipt": _evidence(paths["receipt"]),
+        "note": "Operator approved the timing-only anchor revision; English text and unit IDs "
+                "inherit the parent manifest. Listen to timeline-review.html before this runs.",
+    }
+    approval_path = out / "timeline-approval-receipt.json"
+    write_json(approval_path, approval)
+    approved = copy.deepcopy(manifest)
+    approved["status"] = "timing_approved"
+    approved["timelineApproval"] = {
+        "humanApproval": True,
+        "reviewer": args.approve,
+        "reviewedAt": args.approved_at,
+        "evidence": _evidence(approval_path, approval),
+    }
+    human = copy.deepcopy(approved.get("humanReview") or {})
+    human["wordAlignment"] = "approved"
+    approved["humanReview"] = human
+    approved_path = out / "anchor-manifest.approved.json"
+    write_json(approved_path, approved)
+    print(json.dumps({"out": str(out), "status": approved["status"],
+                      "manifest": str(approved_path), "units": len(approved["sourceUnits"])},
+                     ensure_ascii=False))
+    return 0
+
 def _candidate_paths(out: Path) -> dict[str, Path]:
     """Resolve candidate files.
 
@@ -799,6 +1156,8 @@ def approve(args: argparse.Namespace) -> int:
     out = (args.from_dir or args.out).resolve()
     paths = _candidate_paths(out)
     receipt = read_json(paths["receipt"], "candidate receipt")
+    if receipt.get("mode") == "anchor_manifest":
+        return _approve_anchor(out, paths, receipt, args)
     _require(receipt.get("schemaVersion") == SCHEMA, "candidate_receipt_schema")
     _require(receipt.get("status") == "machine_candidate_requires_review", "candidate_not_pending")
     package = read_json(paths["package"], "candidate package")
@@ -855,6 +1214,8 @@ def check(out: Path) -> int:
     out = out.resolve()
     paths = _candidate_paths(out)
     receipt = read_json(paths["receipt"], "receipt")
+    if receipt.get("mode") == "anchor_manifest":
+        return _check_anchor(out, paths, receipt)
     errors = []
     def expect(condition: bool, code: str) -> None:
         if not condition:
@@ -902,6 +1263,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--english-source", type=Path, help="parent approved Layer 1 english-source.json")
+    parser.add_argument("--anchor-manifest", type=Path,
+                        help="parent anchor manifest (podcast path: revise one manifest, no package)")
     parser.add_argument("--out", type=Path, required=True, help="candidate output directory")
     parser.add_argument("--media", type=Path, help="override media path (must match the parent hash)")
     parser.add_argument("--window-start", type=float, help="must match the parent window")
@@ -948,8 +1311,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.approve:
         _require(bool(args.approved_at), "approval_time_required")
         return approve(args)
-    _require(bool(args.english_source), "parent_package_required")
     _require(bool(args.runtime_python), "runtime_python_required")
+    if args.anchor_manifest:
+        _require(args.media is not None, "media_required_for_anchor_mode")
+        return run_anchor_candidate(args)
+    _require(bool(args.english_source), "parent_package_required")
     return run_candidate(args)
 
 
