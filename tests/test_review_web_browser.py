@@ -1,6 +1,8 @@
 """Two reviewers on the English table at once, in a real browser: once against the real local
 service, and once on the hosted site's stand-in with the Mac's real sync running beside it. Then two
-reviewers on one track review, each playing a part of a real (short) audio file.
+reviewers on one track review, each playing a part of a real (short) audio file; and two reviewers
+on the steps made of a few answers (kickoff, the check after publishing), with the publish
+authorization between them.
 
 The browser part is tests/browser/english_two_reviewers.mjs (Playwright). It is skipped where node or
 Playwright is not installed; everything it checks about the Mac's side is also covered without a
@@ -192,3 +194,91 @@ def test_two_reviewers_each_play_a_part_of_one_track_and_one_of_them_approves(tm
     assert payload["approval"]["mode"] == "events" and payload["listening"]["scope"] == "combined"
     review_events.check_decision(state, pending[0]["decision"], actor=None, recheck=True)
     assert store.gate(PRODUCTION, TRACK_GATE)["state"] == "submitted"
+
+
+def answer_steps(store: review_gates.Store) -> dict:
+    """The kickoff (its title default changed after Cam chose a wording), a publish authorization with
+    one late opinion, and the check after publishing: the pages' own synthetic demo data, opened the
+    way the driver opens these steps."""
+    demo = lambda name: json.loads((ROOT / "apps" / "review-web" / "demo" / f"{name}.json").read_text(encoding="utf-8"))["data"]
+    events = review_events.EventStore(store)
+
+    def kickoff(zh_title: str, bindings: dict) -> dict:
+        data = demo("decisions")
+        data["title"]["titles"]["zh-Hans"] = zh_title
+        offered = review_events.kickoff_offers(data)
+        index = review_events.fields_table(data, offered, events.indexes(PRODUCTION, "l0.decisions"))
+        store.open_gate(PRODUCTION, gate_id="l0.decisions", kind="decisions", title="开工确认", bindings=bindings, data=data,
+                        events={"enabled": True, "policy": {}}, index=index)
+        return data
+
+    first = kickoff("演示讲题", {"sourceMediaSha256": "aa" * 32, "defaultsConfigSha256": "b1" * 32})
+    title = next(field for field in first["fields"] if field["id"] == "title:zh-Hans")
+    chosen = "主必再来"
+    cam = {"login": "cam@example.com", "name": "Cam", "source": "tailscale"}
+    events.accept(PRODUCTION, "l0.decisions", [{
+        "schemaVersion": review_events.EVENT_SCHEMA, "eventId": "ev-cam-title-00000001", "production": PRODUCTION, "gateId": "l0.decisions",
+        "subject": {"type": "field", "key": title["key"]}, "act": "answer", "value": chosen, "replaces": [],
+        "client": {"device": "d-cam", "at": "2026-12-06T04:00:00Z"}, "seen": {"revision": 1}}], cam)
+    second = kickoff("演示讲题（修订）", {"sourceMediaSha256": "aa" * 32, "defaultsConfigSha256": "b2" * 32})   # the title table was corrected
+
+    publish = demo("publish")
+    store.open_gate(PRODUCTION, gate_id="l4.publish.authorization", kind="publish", title="发布授权", data=publish,
+                    bindings={"publishIntentId": publish["intent"]["id"], "stage1SealSha256": "cc" * 32, "upstreamLateOpinionsSha256": "dd" * 32})
+
+    confirm = demo("confirm")
+    bindings = {"publishIntentId": publish["intent"]["id"], "publishGateJsonSha256": "ee" * 32}
+    offered = [{"id": f"{entry['locale']}:{item['key']}", "default": "default_ok", "about": bindings} for entry in confirm["locales"] for item in confirm["items"]]
+    store.open_gate(PRODUCTION, gate_id="l4.device-confirm", kind="confirm", title="发布后确认", bindings=bindings, data=confirm,
+                    events={"enabled": True, "policy": {}}, index=review_events.fields_table(confirm, offered, []))
+    return {"chosen": chosen, "kickoff": second, "late": publish["lateOpinions"]}
+
+
+@pytest.mark.skipif(playwright_missing(), reason="node with Playwright is not installed")
+def test_two_reviewers_fill_in_the_kickoff_and_the_check_after_publishing_with_the_authorization_between(tmp_path):
+    store = review_gates.Store(tmp_path)
+    store.write_production({"production": PRODUCTION, "episode": {"sunday": "2026-12-06", "title": "Sample", "speaker": None}})
+    made = answer_steps(store)
+    server = server_module.make_server(tmp_path, port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        done = subprocess.run(["node", str(ROOT / "tests" / "browser" / "answers_several_reviewers.mjs"),
+                               f"http://127.0.0.1:{server.server_address[1]}", PRODUCTION],
+                              capture_output=True, text=True, timeout=300, check=False, cwd=ROOT)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert done.returncode == 0, done.stderr[-4000:] + done.stdout[-2000:]
+    seen = json.loads(done.stdout.strip().splitlines()[-1])["seen"]
+    assert all(seen.values()) and len(seen) == 9
+
+    # what the Mac holds afterwards: one decision per step, each saying what its own state says
+    events = review_events.EventStore(store)
+    decisions = {item["decision"]["gateId"]: item for item in store.pending(PRODUCTION)}
+    assert sorted(decisions) == ["l0.decisions", "l4.device-confirm", "l4.publish.authorization"]
+    kickoff, state = decisions["l0.decisions"], events.state(PRODUCTION, "l0.decisions")
+    review_events.check_decision(state, kickoff["decision"], actor=None, recheck=True)
+    payload = kickoff["decision"]["payload"]
+    assert kickoff["reviewer"]["login"] == "ben@example.com" and payload["approval"]["mode"] == "events"
+    assert payload["approval"]["unfinished"] == ["cam@example.com"] and payload["approval"]["approvedWithUnfinished"] is True
+    assert payload["decisions"]["locales"] == ["zh-Hans", "ko"] and payload["decisions"]["sync"] == "synced"
+    assert payload["title"]["titles"] == {"zh-Hans": "主必再来", "ko": "주께서 다시 오신다"} and payload["title"]["basis"] == "approved_exception"
+    by = {field["id"]: (field["answer"]["status"], field["answer"]["by"]) for field in state["fields"]}
+    assert by["locales"] == ("agreed", ["ann@example.com"]) and by["sync"] == ("agreed", ["ann@example.com", "ben@example.com"])
+    assert by["title:zh-Hans"] == ("agreed", ["ann@example.com"]) and by["title:ko"] == ("agreed", ["ben@example.com"]), "each fixed a language; that is not a dispute"
+    assert by["title:es"] == ("untouched", [])
+    assert by["form"] == ("untouched", [])
+
+    publish = decisions["l4.publish.authorization"]["decision"]
+    assert publish["payload"]["acknowledgedLateOpinions"] == [made["late"][0]["key"]] and publish["verdict"] == "approved"
+
+    confirm, state = decisions["l4.device-confirm"], events.state(PRODUCTION, "l4.device-confirm")
+    review_events.check_decision(state, confirm["decision"], actor=None, recheck=True)
+    assert confirm["reviewer"]["login"] == "ann@example.com" and confirm["decision"]["payload"]["approval"]["approvedWithUnfinished"] is True
+    items = confirm["decision"]["payload"]["locales"]
+    assert items["ko"]["items"] == {"plays": "ok", "captions": "ok", "english": "default_ok", "app": "default_ok"} and items["es"]["items"]["plays"] == "default_ok"
+    records, _ = events.records(PRODUCTION, "l4.device-confirm")
+    answers = [record for record in records if record["event"]["act"] == "answer"]
+    assert all(record["event"]["seen"]["device"]["viewport"] == "420x900" for record in answers), "each mark carries the device it was made on"
+    assert any(record["event"].get("note") == "字幕慢了两句" for record in answers)

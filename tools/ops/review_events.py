@@ -201,29 +201,47 @@ def fields_table(data: dict, offered: list[dict], earlier_indexes: list[dict]) -
     return {"schemaVersion": INDEX_SCHEMA, "kind": "fields", "fields": [{"id": field["id"], "key": field["key"]} for field in fields]}
 
 
-def kickoff_view(decisions: dict, title: dict, window: dict, passages, deliverables: list) -> dict:
-    """A kickoff decision as its fields, in the one form both a payload and the shared answers are compared in."""
-    locales = list(decisions.get("locales") or [])
-    return {**{name: decisions.get(name) for name in ("form", "locales", "sync", "publish", "speakerId")},
-            "title": {"format": (title or {}).get("format"),
-                      "titles": {locale: str(((title or {}).get("titles") or {}).get(locale) or "").strip() for locale in locales}},
-            "window": {"start": (window or {}).get("start"), "end": (window or {}).get("end")},
-            "passages": passages,
-            "deliverables": [{"n": row.get("n"), "deliver": bool(row.get("deliver")),
-                              "reason": None if row.get("deliver") else str(row.get("reason") or "").strip()} for row in deliverables or []]}
+KICKOFF_CHOICES = ("form", "locales", "sync", "publish", "speakerId")
+
+
+def kickoff_offers(data: dict) -> list[dict]:
+    """The answers a kickoff page asks for, from its data. Each language's title is its own answer, so
+    a corrected title asks only that language again, and two reviewers can each fix a language."""
+    locales = [option["value"] for choice in data["choices"] if choice["key"] == "locales" for option in choice["options"]]
+    return ([{"id": choice["key"], "default": choice["value"]} for choice in data["choices"]]
+            + [{"id": f"title:{locale}", "default": str(data["title"]["titles"].get(locale) or "")} for locale in locales]
+            + [{"id": "titleFormat", "default": data["title"]["format"]},
+               {"id": "window", "default": {"start": data["window"]["start"], "end": data["window"]["end"]}},
+               {"id": "passages", "default": data["passages"]["value"]},
+               {"id": "deliverables", "default": [{"n": item["n"], "deliver": True, "reason": None} for item in data["deliverables"]]}])
+
+
+def _deliverables(rows) -> list:
+    return [{"n": row.get("n"), "deliver": bool(row.get("deliver")), "reason": None if row.get("deliver") else str(row.get("reason") or "").strip()}
+            for row in rows or []]
 
 
 def fields_view(kind: str, payload: dict | None = None, answers: dict | None = None) -> dict:
-    """field id -> value, read from a decision payload or from the shared answers. A field in
-    dispute has no shared answer and is left out; the comparison then covers the others."""
+    """field id -> value, read from a decision payload or from the shared answers, in the one form
+    the two are compared in. A field in dispute has no shared answer and is left out, and so is the
+    title of a language that is not being made; the comparison then covers the others."""
+    if kind == "decisions" and answers is not None:
+        view = {name: answers[name] for name in (*KICKOFF_CHOICES, "titleFormat", "passages") if name in answers}
+        view.update({f"title:{locale}": str(answers[f"title:{locale}"] or "").strip()
+                     for locale in answers.get("locales") or [] if f"title:{locale}" in answers})
+        if "window" in answers:
+            view["window"] = {"start": answers["window"].get("start"), "end": answers["window"].get("end")}
+        if "deliverables" in answers:
+            view["deliverables"] = _deliverables(answers["deliverables"])
+        return view
     if kind == "decisions":
-        if answers is not None:
-            view = kickoff_view({name: answers.get(name) for name in ("form", "locales", "sync", "publish", "speakerId")},
-                                answers.get("title"), answers.get("window"), answers.get("passages"), answers.get("deliverables"))
-            return {name: value for name, value in view.items() if name in answers}
-        view = kickoff_view(payload.get("decisions") or {}, payload.get("title"), payload.get("window"), payload.get("passages"),
-                            payload.get("deliverables"))
-        return view if "passages" in payload else {name: value for name, value in view.items() if name != "passages"}
+        chosen, title, window = payload.get("decisions") or {}, payload.get("title") or {}, payload.get("window") or {}
+        view = {**{name: chosen.get(name) for name in KICKOFF_CHOICES}, "titleFormat": title.get("format"),
+                "window": {"start": window.get("start"), "end": window.get("end")}, "deliverables": _deliverables(payload.get("deliverables"))}
+        view.update({f"title:{locale}": str((title.get("titles") or {}).get(locale) or "").strip() for locale in chosen.get("locales") or []})
+        if "passages" in payload:
+            view["passages"] = payload["passages"]
+        return view
     if kind == "confirm":
         if answers is not None:
             return dict(answers)

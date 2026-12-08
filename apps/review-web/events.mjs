@@ -26,8 +26,13 @@ export function slotOf(event) {
 
 const TRACK_CHANGED = ["fixed", "rerendered", "unclear"];   // what the last request for changes did to a sentence
 
-export function tableOf(gate) {
+const FIELD_KINDS = ["decisions", "confirm"];               // steps made of a few answers
+
+// `localFields`: the answers of such a step when the Mac gave no keys (a demo, or a step that still
+// takes one decision): [{ id, key: "local:<id>", default, required }].
+export function tableOf(gate, localFields = []) {
   const data = gate.data || {};
+  if (FIELD_KINDS.includes(gate.kind)) return { kind: "fields", fields: data.fields || localFields };
   if (gate.kind === "track") {
     // Without keys (a demo, or a step that still takes one decision) the events stay on this device
     // and name things by number; nothing heard on an earlier version can then be carried over.
@@ -72,7 +77,7 @@ export function createReview(gate, options = {}) {
   const settings = gate.events && gate.events.enabled ? gate.events : null;
   const live = Boolean(settings) && !demo;
   const me = live ? settings.viewer : { actor: "me", name: null, roles: ["review", "approve", "resolve"] };
-  const table = tableOf(gate);
+  const table = tableOf(gate, options.fields);
   const scope = `${gate.production}:${gate.gateId}`;
   // Events are about content, not about a version, so the unsent ones survive a new version of the step.
   // Local ones name rows by number (there are no keys), so they belong to exactly the version they were made on.

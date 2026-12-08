@@ -71,7 +71,7 @@ runbook 的 handoff 表原有五个 stage。`l0.decisions` 和 `l4.device-confir
 
 任务的状态：`pending`（机器还在准备）、`open`（等人）、`submitted`、`applied`、`changes_requested`（退回修改，改完出新版本）、`stale`（文件变了，这一版作废）、`skipped`（本期不需要）。
 
-**逐步保存的步骤（2026-12-08 起：英文表、整轨听审）。** 步骤启用审核事件后，审核者的每个动作单独保存，几位审核者可以同时审同一张表或同一条音轨，页面上的状态由所有人的事件算出；决定仍然只有一个，生产机在第 1 步多做一次核对：用自己的事件重新算出结果，与决定里带的不一致就拒收并指出差异（`state_changed`）。驱动在第 2 步应用之前再算一次：提交之后又到了不同的意见，这次提交不生效，步骤按原版本内容重开（`decision.reopened_by_review`）；批准并应用之后才到的意见保存下来、不改动已生效的内容，只通知负责人（`decision.late_opinions`）。事件不是收据，`humanApproval` 仍只由收据给出。模型和规则见[多人同时审核](multi-reviewer-review-events.zh.md)。
+**逐步保存的步骤（2026-12-08 起：英文表、整轨听审、开工确认、发布后确认）。** 步骤启用审核事件后，审核者的每个动作单独保存，几位审核者可以同时审同一张表或同一条音轨，页面上的状态由所有人的事件算出；决定仍然只有一个，生产机在第 1 步多做一次核对：用自己的事件重新算出结果，与决定里带的不一致就拒收并指出差异（`state_changed`）。驱动在第 2 步应用之前再算一次：提交之后又到了不同的意见，这次提交不生效，步骤按原版本内容重开（`decision.reopened_by_review`）；批准并应用之后才到的意见保存下来、不改动已生效的内容，只通知负责人（`decision.late_opinions`）。发布授权不逐步保存，仍是负责人的一次决定：它的页面列出上游步骤在批准之后收到的意见，授权要带上逐项勾过的清单（`acknowledgedLateOpinions`），清单不全时生产机拒收（`late_opinions_unacknowledged`），提交之后清单又变了则按新清单重开。事件不是收据，`humanApproval` 仍只由收据给出。模型和规则见[多人同时审核](multi-reviewer-review-events.zh.md)。
 
 结论只有两种：`approved` 和 `changes_requested`。`approved` 要求确认项全部为真，schema 会拒绝带着假值的批准；页面在批准时把列出的确认项都记为真。按语言给结论的页面（发布后确认）把每种语言的结论放在内容里。
 

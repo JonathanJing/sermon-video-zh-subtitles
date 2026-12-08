@@ -158,12 +158,14 @@ class Page:
         track, kind, data = self.gate["kind"] == "track", self.gate["kind"], self.gate["data"]
         if kind == "decisions":                                # the form shows the shared answers; a field in dispute keeps what the page offered
             a = {field["id"]: field["default"] for field in data["fields"]} | state["answers"]
+            offered = {field["id"]: field["default"] for field in data["fields"]}
+            title_changed = any(a[name] != offered[name] for name in a if name.startswith("title"))
             content = {"decisions": {name: a[name] for name in ("form", "locales", "sync", "publish", "speakerId")},
-                       "title": {"basis": data["title"]["basis"] if a["title"] == self.field("title")["default"] else "approved_exception",
-                                 "english": data["title"]["english"], "format": a["title"]["format"],
-                                 "titles": {locale: a["title"]["titles"].get(locale, "") for locale in a["locales"]}},
+                       "title": {"basis": "approved_exception" if title_changed else data["title"]["basis"],
+                                 "english": data["title"]["english"], "format": a["titleFormat"],
+                                 "titles": {locale: a[f"title:{locale}"] for locale in a["locales"]}},
                        "window": a["window"], "passages": a["passages"], "deliverables": a["deliverables"],
-                       "changedFromDefaults": sorted(field["id"] for field in data["fields"] if a[field["id"]] != field["default"])}
+                       "changedFromDefaults": sorted({"title" if name.startswith("title") else name for name in a if a[name] != offered[name]})}
         elif kind == "confirm":
             a = {field["id"]: field["default"] for field in data["fields"]} | state["answers"]
             content = {"pageId": data["pageId"], "device": {"userAgent": "test", "viewport": "390x844", "standalone": False, "language": "zh"},

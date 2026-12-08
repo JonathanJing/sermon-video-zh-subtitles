@@ -562,11 +562,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if events:
             # Each answer is kept under a key that holds what the page offered: when the title table or a
             # default changes, the other answers stay and only that one is asked again.
-            offered = [{"id": choice["key"], "default": choice["value"]} for choice in data["choices"]] + [
-                {"id": "title", "default": {"format": data["title"]["format"], "titles": data["title"]["titles"]}},
-                {"id": "window", "default": {"start": data["window"]["start"], "end": data["window"]["end"]}},
-                {"id": "passages", "default": data["passages"]["value"]},
-                {"id": "deliverables", "default": [{"n": item["n"], "deliver": True, "reason": None} for item in data["deliverables"]]}]
+            offered = review_events.kickoff_offers(data)
             index = review_events.fields_table(data, offered, review_events.EventStore(self.store).indexes(record["production"], "l0.decisions"))
         gate = self.store.open_gate(record["production"], gate_id="l0.decisions", kind="decisions", title=T("开工确认", "Kickoff decisions"), summary=summary,
                                     bindings=self.kickoff_bindings(record), data=data, assets_root=assets, events=events, index=index)

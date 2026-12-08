@@ -274,8 +274,14 @@ ul.people { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; fo
 ul.people li[data-done="true"] { color: var(--success); }
 .review-people #done-toggle { justify-self: start; }
 ul.listeners { margin: 4px 0 8px; color: var(--muted); }
-.row .other-mark { margin: 0; padding: 6px 8px; border-radius: 9px; background: var(--danger-bg); font-size: 14px; }
-.row .other-mark .link { margin-left: 8px; }
+.row .other-mark, .field-note .other-mark { margin: 0; padding: 6px 8px; border-radius: 9px; background: var(--danger-bg); font-size: 14px; }
+.row .other-mark .link, .field-note .other-mark .link { margin-left: 8px; }
+.field-note { display: grid; gap: 4px; }
+.field-note:empty { display: none; }
+.field-note p { margin: 0; }
+.confirm-item { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--line); }
+.confirm-item .looked { margin: 0; }
+.confirm-item[data-status="pending"] .row-tools > span:first-child { color: var(--danger); font-weight: 600; }
 .actions .player #mine-line progress { accent-color: var(--success); }
 /* two lines, everyone's listening and mine: the bars line up */
 .actions .player:has(#mine-line:not([hidden])) .player-line span { flex: 0 0 19em; text-align: right; }

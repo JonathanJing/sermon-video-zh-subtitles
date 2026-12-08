@@ -47,7 +47,8 @@ def test_the_kickoff_opens_with_one_key_per_answer_and_everything_at_what_the_pa
     start(driver)
     ann = Page(driver.store, NAME, KICKOFF, ANN)
     fields = ann.gate["data"]["fields"]
-    assert [field["id"] for field in fields] == ["form", "locales", "sync", "publish", "speakerId", "title", "window", "passages", "deliverables"]
+    assert [field["id"] for field in fields] == ["form", "locales", "sync", "publish", "speakerId", "title:zh-Hans", "title:ko", "title:es",
+                                                 "titleFormat", "window", "passages", "deliverables"]
     assert all(field["key"] == review_events.field_key(field["id"], field["default"]) and not field["changed"] and field["earlierKeys"] == [] for field in fields)
     offered = {choice["key"]: choice["value"] for choice in ann.gate["data"]["choices"]}
     assert {field["id"]: field["default"] for field in fields if field["id"] in offered} == offered
@@ -62,22 +63,21 @@ def test_the_kickoff_opens_with_one_key_per_answer_and_everything_at_what_the_pa
 def test_two_reviewers_fill_in_different_answers_and_one_approval_carries_both(driver, tmp_path):
     start(driver)
     ann, ben, owner = (Page(driver.store, NAME, KICKOFF, who) for who in (ANN, BEN, OWNER))
-    title = dict(ann.field("title")["default"], titles={**ann.field("title")["default"]["titles"], "zh-Hans": "耶稣必定再来"})
     ann.choose("locales", ["zh-Hans", "ko"])
-    ben.choose("title", title)
+    ben.choose("title:zh-Hans", "耶稣必定再来")
     assert owner.state()["counts"]["reviewers"] == 2 and owner.state()["approvable"]
     ann.done(), ben.done()
     owner.decide(key="k" * 20)
     record = driver.advance(NAME)
     assert record["stages"]["gate.decisions"]["state"] == "done" and driver.store.gate(NAME, KICKOFF)["state"] == "applied"
     kept = kickoff(tmp_path)
-    assert kept["decisions"]["locales"] == ["zh-Hans", "ko"] and kept["title"]["titles"] == {"zh-Hans": "耶稣必定再来", "ko": title["titles"]["ko"]}
+    assert kept["decisions"]["locales"] == ["zh-Hans", "ko"] and kept["title"]["titles"] == {"zh-Hans": "耶稣必定再来", "ko": ann.field("title:ko")["default"]}
     assert kept["title"]["basis"] == "approved_exception" and sorted(kept["changedFromDefaults"]) == ["locales", "title"]
     assert kept["humanApproval"] is True and kept["decidedBy"]["login"] == OWNER["login"], "the approval is the one decision; the events say who chose what"
-    assert kept["reviewEvents"]["answeredBy"] == {"locales": ["ann@example.com"], "title": ["ben@example.com"]}
+    assert kept["reviewEvents"]["answeredBy"] == {"locales": ["ann@example.com"], "title:zh-Hans": ["ben@example.com"]}
     evidence = json.loads((driver.store.gate_dir(NAME, KICKOFF) / kept["reviewEvents"]["evidence"]["file"]).read_text())
     assert "humanApproval" not in evidence and evidence["answers"]["locales"] == ["zh-Hans", "ko"]
-    assert [field["status"] for field in evidence["fields"]].count("untouched") == 7
+    assert [field["status"] for field in evidence["fields"]].count("untouched") == 10
 
 
 def test_a_disagreement_on_one_answer_stops_the_kickoff_until_it_is_settled(driver, tmp_path):
@@ -104,9 +104,7 @@ def test_a_decision_that_says_something_else_than_the_shared_answers_comes_back_
     error = refused(lambda: ann.decide(key="k" * 20, state=before))
     assert error.code == "state_changed"
     assert [d for d in error.details["differences"] if d["kind"] == "field"] == [
-        {"kind": "field", "id": "locales", "expected": ["zh-Hans"], "got": ["zh-Hans", "ko", "es"]},
-        {"kind": "field", "id": "title", "expected": {"format": "title_only", "titles": {"zh-Hans": before["answers"]["title"]["titles"]["zh-Hans"]}},
-         "got": before["answers"]["title"] | {"titles": before["answers"]["title"]["titles"]}}]
+        {"kind": "field", "id": "locales", "expected": ["zh-Hans"], "got": ["zh-Hans", "ko", "es"]}], "only what differs is named"
     # a page from before the events cannot decide over them either
     gate = driver.store.descriptor(NAME, KICKOFF, ANN)
     old = {"schemaVersion": "sermon-review-decision-v1", "gateId": KICKOFF, "kind": "decisions", "production": NAME, "locale": None,
@@ -118,10 +116,10 @@ def test_a_decision_that_says_something_else_than_the_shared_answers_comes_back_
 def test_a_changed_title_table_asks_only_the_title_again_and_fills_in_the_last_choice(driver, tmp_path, monkeypatch):
     start(driver)
     ann, ben, owner = (Page(driver.store, NAME, KICKOFF, who) for who in (ANN, BEN, OWNER))
-    first = ann.field("title")
-    mine = {"format": "title_only", "titles": {**first["default"]["titles"], "zh-Hans": "主必再来"}}
-    ann.choose("title", mine)
+    first, mine = ann.field("title:zh-Hans"), "主必再来"
+    ann.choose("title:zh-Hans", mine)
     ben.choose("locales", ["zh-Hans"])
+    ben.choose("title:ko", "주께서 다시 오신다")
     row = driver.title_row("2026-11-22")
     changed = {**row, "titles": {**row["titles"], "zh-Hans": "耶稣必要再来"}}
     monkeypatch.setattr(driver, "title_row", lambda sunday: changed)       # someone corrected the title table meanwhile
@@ -132,21 +130,21 @@ def test_a_changed_title_table_asks_only_the_title_again_and_fills_in_the_last_c
     assert record["stages"]["wait.review"]["state"] == "waiting"
 
     ann, ben, owner = (Page(driver.store, NAME, KICKOFF, who) for who in (ANN, BEN, OWNER))
-    title = ann.field("title")
-    assert title["changed"] and title["earlierKeys"] == [first["key"]] and title["default"]["titles"]["zh-Hans"] == "耶稣必要再来"
-    assert [f["id"] for f in ann.gate["data"]["fields"] if f["changed"]] == ["title"], "the other answers kept their keys"
+    title = ann.field("title:zh-Hans")
+    assert title["changed"] and title["earlierKeys"] == [first["key"]] and title["default"] == "耶稣必要再来"
+    assert [f["id"] for f in ann.gate["data"]["fields"] if f["changed"]] == ["title:zh-Hans"], "the other answers kept their keys"
     state = ann.state()
-    assert state["answers"]["locales"] == ["zh-Hans"], "Ben's answer was about something that did not change"
-    asked = ann.field_state("title")
+    assert state["answers"]["locales"] == ["zh-Hans"] and state["answers"]["title:ko"] == "주께서 다시 오신다", "Ben's answers were about things that did not change"
+    asked = ann.field_state("title:zh-Hans")
     assert asked["answer"]["status"] == "untouched" and asked["earlier"]["value"] == mine and asked["earlier"]["by"] == ["ann@example.com"]
-    assert state["blockers"] == [{"code": "field_changed", "fields": ["title"]}]
+    assert state["blockers"] == [{"code": "field_changed", "fields": ["title:zh-Hans"]}]
     assert refused(lambda: owner.decide(key="m" * 20, confirm_unfinished=True)).details["blockers"][0]["code"] == "field_changed"
-    ann.choose("title", mine)                                              # looked at the new offer and kept the wording chosen before
+    ann.choose("title:zh-Hans", mine)                                      # looked at the new offer and kept the wording chosen before
     owner.decide(key="m" * 20, confirm_unfinished=True)
     driver.advance(NAME)
     kept = kickoff(tmp_path)
     assert kept["title"]["titles"] == {"zh-Hans": "主必再来"} and kept["decisions"]["locales"] == ["zh-Hans"]
-    assert kept["reviewEvents"]["answeredBy"] == {"locales": ["ben@example.com"], "title": ["ann@example.com"]}
+    assert kept["reviewEvents"]["answeredBy"] == {"locales": ["ben@example.com"], "title:ko": ["ben@example.com"], "title:zh-Hans": ["ann@example.com"]}
 
 
 def test_an_answer_after_the_kickoff_took_effect_is_kept_and_the_owner_is_told_once(driver, tmp_path):
