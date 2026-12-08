@@ -152,6 +152,18 @@ pyproject 里含 onnxruntime_gpu、tensorrt_cu12、deepspeed、verl、ttsfrd、p
 
 `--execute` 会在落盘前记录 plan hash、音频 hash、时长、控制字典与代码 commit；改 plan 或改 hash 会被拒绝覆盖。
 
+## 局域网盲听（手机/其它电脑可直接打开）
+
+    python3 serve_review.py --run-dir ../../artifacts/layer3-wordvoice-focus-poc/2026-12-08-u006 --port 8801
+
+启动后打印所有可用地址（en0 局域网 IP、第二块网卡、Tailscale 的 100.x），页面与 WAV 同目录直接服务。
+
+- 页面上的「提交这条」会 POST 到 /api/answers，按 JSONL 追加进 answers.jsonl，带设备名、客户端地址与 UTC 时间；/api/answers/summary 返回条数。
+- 端口冲突要自己避开：本机 8765 被一个 12-03 就在跑的 Python 占着，8790 被 node 占着，撞上会直接报 Errno 48。给 --port 0 可以用系统分配的临时端口，启动日志会打印实际端口。
+- 只想给局域网：--host 192.168.1.164。绑 0.0.0.0 会连 Tailscale 接口一起暴露。
+- 系统防火墙处于开启状态（stealth off）；手机打不开时先看「允许传入连接」里有没有 Python 的条目。
+- 页面里的候选身份仍然折叠，顺序在 blind-order.json；提交只带候选序号，分析时按该文件回连 armId。
+
 ## 风险与判停
 
 | 风险 | 处理 |
