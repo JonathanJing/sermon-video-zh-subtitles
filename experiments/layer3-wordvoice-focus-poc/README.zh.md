@@ -1,6 +1,6 @@
 # 单句词级焦点 POC：WordVoice x 现有讲员音色
 
-状态（2026-12-08）：第一轮（英文参考音）已被人工否决；根因是 WordVoice 要求同语参考音。第二轮改用讲员中文参考音后控制生效（焦点字 +9.8/+10.7 dB），但仍有读错、且未听审。详见 [RESULTS-2026-12-08.zh.md](RESULTS-2026-12-08.zh.md)。
+状态（2026-12-08）：第一轮（英文参考音）被人工否决，根因是 WordVoice 要求同语参考音；第二轮（讲员中文参考音）控制生效且听审为「自然但不再是同一人」；第三轮温和控制已渲染、待听审。详见 [RESULTS-2026-12-08.zh.md](RESULTS-2026-12-08.zh.md)。
 本目录是 shadow POC：`humanApproval=false`、`productionEligible=false`，不产生任何可发布音频，也不注册 adapter。
 
 ## 决策
