@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import socket
 import subprocess
 import threading
@@ -20,6 +22,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 LOCK = threading.Lock()
+RANGE_PATTERN = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 
 def lan_addresses() -> list[str]:
@@ -52,6 +55,7 @@ def make_handler(root: Path, answers_path: Path):
             super().__init__(*args, directory=str(root), **kwargs)
 
         def end_headers(self) -> None:
+            self.send_header("Accept-Ranges", "bytes")
             self.send_header("Cache-Control", "no-store")
             super().end_headers()
 
@@ -84,7 +88,46 @@ def make_handler(root: Path, answers_path: Path):
             self.end_headers()
             self.wfile.write(body)
 
+        def _maybe_range(self) -> bool:
+            """Serve byte ranges so Safari and iOS will play media from this server."""
+            header = self.headers.get("Range")
+            if not header:
+                return False
+            path = self.translate_path(self.path)
+            if not path or not os.path.isfile(path):
+                return False
+            match = RANGE_PATTERN.match(header.strip())
+            if not match:
+                return False
+            size = os.path.getsize(path)
+            start = int(match.group(1)) if match.group(1) else 0
+            end = int(match.group(2)) if match.group(2) else size - 1
+            if start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % size)
+                self.end_headers()
+                return True
+            end = min(end, size - 1)
+            length = end - start + 1
+            self.send_response(206)
+            self.send_header("Content-Type", self.guess_type(path))
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+            self.send_header("Content-Length", str(length))
+            self.end_headers()
+            with open(path, "rb") as handle:
+                handle.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = handle.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            return True
+
         def do_GET(self) -> None:  # noqa: N802 - stdlib naming
+            if self._maybe_range():
+                return
             if self.path.rstrip("/") == "/api/answers/summary":
                 count = 0
                 if answers_path.is_file():
