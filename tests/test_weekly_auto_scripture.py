@@ -212,8 +212,8 @@ def test_confirmed_verses_reach_the_chinese_speech_rows_as_cuv_and_other_languag
                 return __import__("subprocess").CompletedProcess(command, 0, stdout="", stderr="")
             return super().__call__(command, **kwargs)
 
-    home = tmp_path / "home"
-    (home / "tts-runtime" / "checkpoint-75d28").mkdir(parents=True)
+    home = tmp_path / "home"            # an empty home: the voice is only at ttsRuntime, which the kickoff and dubbing share
+    home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("SFA_CLAUDE_BIN", str(ROOT / "tests" / "fake_claude.py"))
     monkeypatch.setenv("FAKE_CLAUDE_LOG", str(tmp_path / "calls.ndjson"))

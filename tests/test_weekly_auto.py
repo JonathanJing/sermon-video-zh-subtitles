@@ -605,6 +605,54 @@ def test_title_table_and_speaker_registry_are_read_for_the_kickoff_page(driver):
     assert driver.page_url({"production": "p"}) == f"{BASE}/index.html?production=p"
 
 
+def voices_only_at(driver, tmp_path, monkeypatch, *, home_voice: bool) -> Path:
+    """Point ttsRuntime at a folder of its own and take the voice out of this checkout; the home folder is a
+    fresh one, holding the voice only when asked, so the machine's own ~/tts-runtime never counts."""
+    home = tmp_path / "home"
+    (home / "tts-runtime").mkdir(parents=True)
+    if home_voice:
+        (home / "tts-runtime" / "checkpoint-75d28").mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").rmdir()
+    runtime = tmp_path / "voices"
+    runtime.mkdir()
+    driver.local["ttsRuntime"] = str(runtime)
+    return runtime
+
+
+def test_a_voice_only_at_tts_runtime_is_offered_as_ready_and_the_kickoff_is_accepted(driver, tmp_path, monkeypatch):
+    """local.json's ttsRuntime is where dubbing looks first; the kickoff page looked only in ~/tts-runtime and refused
+    every kickoff on a machine whose voices live elsewhere."""
+    runtime = voices_only_at(driver, tmp_path, monkeypatch, home_voice=False)
+    (runtime / "checkpoint-75d28").mkdir()
+    assert driver.checkpoint_folders() == [runtime, tmp_path / "artifacts" / "model-routing" / "macbook-tts"]
+    sha = next(s for s in json.loads((ROOT / "config" / "speaker-voice-registry.json").read_text())["speakers"]
+               if s["speakerId"] == "eric_geiger")["checkpoint"]["checkpointSha256"]
+    assert driver.checkpoint_dir(sha) == runtime / "checkpoint-75d28"
+    name = start(driver)["production"]
+    speaker = next(c for c in driver.store.descriptor(name, "l0.decisions", REVIEWER)["data"]["choices"] if c["key"] == "speakerId")
+    assert speaker["value"] == "eric_geiger" and next(o for o in speaker["options"] if o["value"] == "eric_geiger")["checkpointReady"] is True
+    first = submit(driver, name, "l0.decisions", kickoff_payload(driver, name), key="a" * 20)
+    driver.advance(name)
+    assert driver.store.outcome(name, "l0.decisions", first["decisionId"])["outcome"] == "applied"
+    assert driver.store.gate(name, "l0.decisions")["state"] == "applied"
+    kickoff = json.loads((tmp_path / "artifacts/weekly-auto" / name / "kickoff.json").read_text())
+    assert kickoff["decisions"]["speakerId"] == "eric_geiger"
+
+
+def test_a_voice_dubbing_would_not_find_is_not_offered_as_ready(driver, tmp_path, monkeypatch):
+    """With ttsRuntime set, dubbing does not look in ~/tts-runtime, so a voice there does not make the kickoff ready."""
+    voices_only_at(driver, tmp_path, monkeypatch, home_voice=True)
+    options = {option["value"]: option for option in driver.speaker_options()}
+    assert options["eric_geiger"]["checkpointReady"] is False
+    name = start(driver)["production"]
+    first = submit(driver, name, "l0.decisions", kickoff_payload(driver, name), key="a" * 20)
+    driver.advance(name)
+    outcome = driver.store.outcome(name, "l0.decisions", first["decisionId"])
+    assert outcome["outcome"] == "failed" and "声音文件还没有就位" in outcome["message"]
+    assert not (tmp_path / "artifacts/weekly-auto" / name / "kickoff.json").exists()
+
+
 def test_a_production_created_before_whisperx_keeps_its_approved_l1(driver, tmp_path):
     record = {"production": "old-sermon", "rehearsal": True,
               "sourceRun": "artifacts/sentence-first-agent/old-sermon-source",
