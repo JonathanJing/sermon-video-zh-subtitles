@@ -173,10 +173,18 @@ do {
     try writePNG(poster, out.appendingPathComponent("poster.png"))
 
     let preview = try bitmap(810, 810)
+    let previewScale: CGFloat = 810.0 / CGFloat(W)
     try drawOn(preview) {
         NSImage(cgImage: poster.cgImage!, size: NSSize(width: W, height: H)).draw(
             in: NSRect(x: 0, y: 0, width: 810, height: 810), from: .zero, operation: .copy, fraction: 1,
             respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
+        // The preview is the same composition proportionally reduced, but downscaling blurs the QR modules
+        // until Vision can no longer decode the longer URL code. Re-stamp both codes at the preview scale
+        // with unscaled module edges: same positions and sizes, 1080 layout times the scale factor.
+        let previewBox = (164 * previewScale).rounded()
+        let previewY = (bandTop + 62) * previewScale
+        try placeQR(brief.storeURL, x: (636 * previewScale).rounded(), y: previewY, box: Int(previewBox))
+        try placeQR(brief.qrURL, x: (838 * previewScale).rounded(), y: previewY, box: Int(previewBox))
     }
     try writePNG(preview, out.appendingPathComponent("poster-preview.png"))
 
