@@ -1255,8 +1255,15 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 "rows": rows}
         flagged = sum(1 for row in rows if row["flags"])
         gate_id = f"l3.review.{locale}"
+        events, index = self.review_events_for("track"), None
+        if events:
+            # Content keys, computed here and nowhere else. A sentence's audio key is the hash of its own WAV, so
+            # listening recorded on an earlier version of the track still counts for every sentence not dubbed again.
+            index = review_events.track_table(
+                data, {row["id"]: sha256_file(run / row["dub"]) for row in rows if row["dub"]}, data["track"]["reviewMp3Sha256"],
+                review_events.EventStore(self.store).indexes(record["production"], gate_id))
         gate = self.store.open_gate(record["production"], gate_id=gate_id, kind="track", locale=locale, title=T("整轨听审", "Audio track review"),
-                                    bindings=self.track_hashes(run), data=data, assets_root=run,
+                                    bindings=self.track_hashes(run), data=data, assets_root=run, events=events, index=index,
                                     summary=T(f"{clock_text(summary['trackSeconds'])} · {flagged} 句有标记 · 最大落后 {summary['maxLagSeconds']:.1f} 秒",
                                               f"{clock_text(summary['trackSeconds']).en} · {flagged} flagged · largest lag {summary['maxLagSeconds']:.1f} s"))
         self.notice(record, "gate.opened", kind="track", locale=locale, gate_id=gate_id, revision=gate["revision"],
@@ -1266,13 +1273,31 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def stage_wait_tracks(self, record: dict) -> str:
         return self.wait_for(record, [f"l3.review.{locale}" for locale in self.kickoff(record)["decisions"]["locales"]])
 
+    def events_review(self, record: dict, item: dict) -> dict | None:
+        """What a decision from a page that saves review events rested on: the state computed here from
+        everyone's events, as `check_against_events` recorded it. None for a decision from a page without
+        events, whose listening is what that one page measured."""
+        decision = item["decision"]
+        if (decision["payload"].get("approval") or {}).get("mode") != "events":
+            return None
+        folder = self.store.gate_dir(record["production"], decision["gateId"])
+        path = folder / f"review-evidence-{item['decisionId']}.json"
+        if path.is_file():
+            kept = read_json(path)
+            return {"listening": kept["listening"], "counts": kept["counts"], "marks": kept["marks"],
+                    "evidence": {"file": path.name, "sha256": sha256_file(path), "eventCount": kept["eventCount"], "eventSetSha256": kept["eventSetSha256"]}}
+        state = review_events.EventStore(self.store).state(record["production"], decision["gateId"])     # nobody had sent an event
+        return {"listening": state["listening"], "counts": state["counts"], "marks": state["marks"], "evidence": None}
+
     def apply_track(self, record: dict, item: dict) -> tuple[str, str]:
         decision = item["decision"]
         locale = decision["locale"]
         run = self.locale_run(record, locale)
         if decision["bindings"] != self.track_hashes(run):
             raise StageError("stale", T("音轨或译文在提交后变了", "The track or its translation changed after the decision was submitted"))
-        listening = decision["payload"].get("listening") or {}
+        shared = self.events_review(record, item)
+        # With review events the listening is everyone's, added up here; the page's own figure is not what is recorded.
+        listening = shared["listening"] if shared else decision["payload"].get("listening") or {}
         rounds = [{"round": entry["round"], "decisionId": entry["decisionId"], "issues": entry["issues"], "rerenderedIds": entry.get("rerenderedIds") or [],
                    "listening": (read_json(run / "repair" / f"issues-{entry['round']}.json") or {}).get("listening") or {}}
                   for entry in (record.get("repairs") or {}).get(locale) or []]
@@ -1291,10 +1316,16 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "rehearsal": bool(record.get("rehearsal")), **self.track_hashes(run),
             "trackSeconds": read_json(run / "schedule.json")["summary"]["trackSeconds"],
             "reviewMode": mode, "reviewModeBasis": listening.get("basis"), "listening": listening,
-            "reviewScope": {"mode": scope.get("mode") or "page_checks", "units": scope.get("units"), "issueUnits": scope.get("issueUnits"),
-                            "heardUnits": scope.get("heardUnits"),
-                            "approvedByDefaultUnits": max(0, scope["units"] - scope["issueUnits"])
-                            if counted and scope.get("mode") == "default_approve_unmarked" else 0},
+            "reviewScope": ({"mode": "review_events", "units": shared["counts"]["rows"], "issueUnits": shared["counts"]["issues"],
+                             "heardUnits": shared["counts"]["heard"],
+                             "approvedByDefaultUnits": max(0, shared["counts"]["rows"] - shared["counts"]["issues"]),
+                             # "combined": several reviewers' listening put together reached the whole track and none of them did alone
+                             "listeningScope": listening["scope"], "listeners": [entry["actor"] for entry in listening["reviewers"]],
+                             "evidence": shared["evidence"]} if shared else
+                            {"mode": scope.get("mode") or "page_checks", "units": scope.get("units"), "issueUnits": scope.get("issueUnits"),
+                             "heardUnits": scope.get("heardUnits"),
+                             "approvedByDefaultUnits": max(0, scope["units"] - scope["issueUnits"])
+                             if counted and scope.get("mode") == "default_approve_unmarked" else 0}),
             "perSentence": decision["payload"].get("rows") or {}, "decisionId": item["decisionId"],
             "earlierRounds": rounds,
             "reviewer": item["reviewer"], "approvedAt": item["receivedAt"],
@@ -1312,14 +1343,17 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         run = self.locale_run(record, locale)
         if decision["bindings"] != self.track_hashes(run):
             raise StageError("stale", T("音轨或译文在提交后变了", "The track or its translation changed after the decision was submitted"))
-        marks, tag = decision["payload"].get("rows") or {}, f"r{decision['revision']}"
+        shared = self.events_review(record, item)
+        # with review events the marks are everyone's, as computed here; the decision was checked against them
+        marks, tag = (shared["marks"] if shared else decision["payload"].get("rows") or {}), f"r{decision['revision']}"
         rows = {unit: {"tags": (marks.get(unit) or {}).get("tags") or [], "note": (marks.get(unit) or {}).get("note") or ""}
                 for unit in decision["payload"]["issueIds"]}
         (run / "repair").mkdir(exist_ok=True)
         review_gates.write_json(run / "repair" / f"issues-{tag}.json", {
             "schemaVersion": "weekly-auto-track-issues-v1", "locale": locale, "revision": decision["revision"], "decisionId": item["decisionId"],
             "receivedAt": item["receivedAt"], "reviewer": item["reviewer"], "trackHashes": decision["bindings"],
-            "listening": decision["payload"].get("listening") or {}, "note": decision.get("note"), "rows": rows})
+            "listening": shared["listening"] if shared else decision["payload"].get("listening") or {},
+            **({"reviewEvents": shared["evidence"]} if shared else {}), "note": decision.get("note"), "rows": rows})
         record.setdefault("repairs", {}).setdefault(locale, []).append({"round": tag, "decisionId": item["decisionId"], "state": "queued", "issues": len(rows)})
         for stage in [prefix + locale for prefix in LOCALE_STAGES[1:]] + ["wait.tracks", "l3.verdict", "handoff"]:
             record["stages"].pop(stage, None)
@@ -1331,14 +1365,19 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         rehearsal = bool(record.get("rehearsal"))
         out = self.work_root / "artifacts" / "sentence-first-agent" / f"{record['production']}-review" / "human-review-verdict.json"
         first = next(iter(reviews.values()))
+        scope_of = lambda review: (review.get("reviewScope") or {}).get("listeningScope")
+        combined = [locale for locale, review in reviews.items() if scope_of(review) == "combined"]
         review_gates.write_json(out, {
             "schemaVersion": "sentence-first-human-review-verdict-v1", "pageId": None,
             "verdict": "rehearsal" if rehearsal else "approved",
             "reviewer": f"{first['reviewer'].get('name') or first['reviewer']['login']} ({first['reviewer']['source']}, review page)",
             "reviewedAt": max(review["approvedAt"] for review in reviews.values()),
-            "note": ("演练，不是人工听审，不能用于发布。" if rehearsal else "每种语言的结论在审核页提交；听审方式按页面实测记录，见各语言。"),
+            "note": ("演练，不是人工听审，不能用于发布。" if rehearsal else "每种语言的结论在审核页提交；听审方式按页面实测记录，见各语言。"
+                     + ("其中 " + "、".join(combined) + " 的整轨是几位审核人听过的部分合计，没有一位审核人单独听完整轨。" if combined else "")),
             "reviewMode": "whole_track" if all(mode == "whole_track" for mode in modes) else "flagged_only" if all(mode in ("whole_track", "flagged_only") for mode in modes) else "partial",
-            "locales": {locale: {key: review[key] for key in ("trackWavSha256", "trackSeconds", "reviewMp3Sha256", "reviewMode", "reviewModeBasis", "approvedAt", "decisionId")}
+            "locales": {locale: {**{key: review[key] for key in ("trackWavSha256", "trackSeconds", "reviewMp3Sha256", "reviewMode", "reviewModeBasis", "approvedAt", "decisionId")},
+                                 **({"listeningScope": scope_of(review), "listeners": len(review["reviewScope"]["listeners"])}
+                                    if (review.get("reviewScope") or {}).get("mode") == "review_events" else {})}
                         for locale, review in reviews.items()}})
         return "done"
 

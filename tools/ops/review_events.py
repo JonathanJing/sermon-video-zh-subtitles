@@ -136,8 +136,55 @@ def english_table(data: dict, manifest: dict, scripture: dict | None, media_sha2
     return {"schemaVersion": INDEX_SCHEMA, "kind": "english", "rows": rows, "spans": spans}
 
 
+TRACK_CHANGED_FLAGS = ("fixed", "rerendered", "unclear")    # what the last request for changes did to a sentence
+
+
+def target_basis(locale: str, sentence_id: str) -> dict:
+    return {"kind": "target", "locale": locale, "id": sentence_id}
+
+
+def dub_key(locale: str, sentence_id: str, wav_sha256: str | None, track_sha256: str) -> str:
+    """One sentence's dubbed audio: the hash of the WAV that went into the track. A sentence that is
+    not dubbed again keeps its key across versions of the track, so what was heard stays heard.
+    The sentence id is part of the key: two sentences with the same bytes are still two sentences.
+    Without the file the key follows the track, so it has to be heard again on every version."""
+    if wav_sha256:
+        return sha256_json(["audio", {"kind": "dub", "locale": locale, "id": sentence_id, "sha256": wav_sha256}])
+    return sha256_json(["audio", {"kind": "dub-in-track", "locale": locale, "id": sentence_id, "track": track_sha256}])
+
+
+def track_table(data: dict, dub_sha256: dict, review_mp3_sha256: str, earlier_indexes: list[dict]) -> dict:
+    """Add the content keys to a track page's data, in place, and return this revision's index.
+
+    Per row: textKey (language, sentence, translated text) and dubKey. The track gets its key, and
+    `earlier` lists where each sentence's audio sat on the earlier versions of the track, so listening
+    recorded there can be read as "these sentences were heard"."""
+    locale = data["locale"]
+    data["track"]["key"] = audio_file_key(review_mp3_sha256)
+    rows = []
+    for row in data["rows"]:
+        row["textKey"] = text_key(target_basis(locale, row["id"]), row["target"])
+        row["dubKey"] = dub_key(locale, row["id"], dub_sha256.get(row["id"]), review_mp3_sha256)
+        rows.append({"id": row["id"], "textKey": row["textKey"], "dubKey": row["dubKey"], "start": row["start"], "dur": row["dur"]})
+    earlier, seen = [], {data["track"]["key"]}
+    for index in earlier_indexes:
+        key = (index.get("track") or {}).get("key")
+        if index.get("kind") == "track" and key and key not in seen:
+            seen.add(key)
+            earlier.append({"trackKey": key, "rows": [{"dubKey": row["dubKey"], "start": row["start"], "dur": row["dur"]} for row in index["rows"]]})
+    data["earlier"] = earlier
+    return {"schemaVersion": INDEX_SCHEMA, "kind": "track", "locale": locale,
+            "track": {"key": data["track"]["key"], "seconds": data["track"]["seconds"], "reviewMp3Sha256": review_mp3_sha256}, "rows": rows}
+
+
 def fold_table(kind: str, data: dict) -> dict:
     """What the state function reads from a page's data. The page builds the same thing from the same data."""
+    if kind == "track":
+        return {"kind": "track", "track": {"key": data["track"]["key"], "seconds": data["track"]["seconds"]},
+                "rows": [{"id": row["id"], "key": row["textKey"], "dubKey": row["dubKey"], "start": row["start"], "dur": row["dur"],
+                          "flagged": bool(row.get("flags")), "changed": any(flag in TRACK_CHANGED_FLAGS for flag in row.get("flags") or [])}
+                         for row in data["rows"]],
+                "earlier": data.get("earlier") or [], "previousMode": (data.get("previous") or {}).get("listeningMode")}
     if kind != "english":
         raise ValueError(f"no shared state for a {kind} step yet")
     return {"kind": "english",
@@ -517,7 +564,8 @@ class EventStore:
         late_ids = {record["event"]["eventId"] for record in after}
         data = review_gates.read_json(self.store.gate_dir(production, gate_id) / "data.json")
         table, policy = fold_table(gate["kind"], data), (gate.get("events") or {}).get("policy")
-        result = lambda state: (state["edits"], state["scripture"], sorted({blocker["code"] for blocker in state["blockers"]}))
+        result = lambda state: ((state["issueIds"], state["marks"]) if state.get("kind") == "track"     # listening after an approval changes nothing
+                                else (state["edits"], state["scripture"], sorted({blocker["code"] for blocker in state["blockers"]})))
         with_them = review_fold.fold(table, records, policy)
         without = review_fold.fold(table, [record for record in records if record["event"]["eventId"] not in late_ids], policy)
         return {"events": [public_record(record) for record in after], "changes": result(with_them) != result(without)}
@@ -654,20 +702,10 @@ def check_decision(state: dict, decision: dict, *, actor: str | None, recheck: b
     if approval.get("foldVersion") != review_fold.FOLD_VERSION:
         raise GateError(409, "page_outdated", "页面版本旧，请刷新页面后再提交")
     differences = []
-    edits = payload.get("edits") or {}
-    mine, theirs = state["edits"], {"replace": {key: canonical_text(str(value)) for key, value in (edits.get("replace") or {}).items()},
-                                    "mergeWithPrevious": list(edits.get("mergeWithPrevious") or []), "drop": list(edits.get("drop") or [])}
-    expected = {key: canonical_text(value) for key, value in mine["replace"].items()}
-    for unit in sorted(set(expected) | set(theirs["replace"])):
-        if expected.get(unit) != theirs["replace"].get(unit):
-            differences.append({"kind": "text", "id": unit, "expected": mine["replace"].get(unit), "got": (edits.get("replace") or {}).get(unit)})
-    for name, kind in (("mergeWithPrevious", "join"), ("drop", "remove")):
-        for unit in sorted(set(mine[name]) ^ set(theirs[name])):
-            differences.append({"kind": kind, "id": unit, "expected": unit in mine[name], "got": unit in theirs[name]})
-    answers = (payload.get("scripture") or {}).get("spans") or {}
-    for span in sorted(set(state["scripture"]) | set(answers)):
-        if state["scripture"].get(span) != answers.get(span):
-            differences.append({"kind": "answer", "id": span, "expected": state["scripture"].get(span), "got": answers.get(span)})
+    if state.get("kind") == "track":
+        _track_differences(state, payload, differences, recheck)
+    else:
+        _english_differences(state, payload, differences)
     unfinished = [] if recheck else sorted(p["actor"] for p in state["participants"] if not p["done"] and p["actor"] != actor)
     if not recheck and sorted(approval.get("unfinished") or []) != unfinished:
         differences.append({"kind": "participants", "id": "unfinished", "expected": unfinished, "got": sorted(approval.get("unfinished") or [])})
@@ -685,6 +723,42 @@ def check_decision(state: dict, decision: dict, *, actor: str | None, recheck: b
         raise GateError(409, "state_changed", "还有没定下来的内容，不能批准", {"blockers": blockers})
 
 
+def _track_differences(state: dict, payload: dict, differences: list, recheck: bool) -> None:
+    """A track decision carries the marked sentences and how the track was heard. More listening after
+    the decision was accepted changes nothing; a new or changed problem mark does."""
+    got_ids = sorted(str(unit) for unit in payload.get("issueIds") or [])
+    if got_ids != sorted(state["issueIds"]):
+        differences.append({"kind": "issues", "id": "issueIds", "expected": sorted(state["issueIds"]), "got": got_ids})
+    rows = payload.get("rows") or {}
+    for unit in state["issueIds"]:
+        got = rows.get(unit) or {}
+        seen = {"tags": sorted(str(tag) for tag in got.get("tags") or []), "note": str(got.get("note") or "")}
+        if unit in got_ids and seen != state["marks"][unit]:
+            differences.append({"kind": "issue", "id": unit, "expected": state["marks"][unit], "got": seen})
+    listening = payload.get("listening") or {}
+    mine = state["listening"]
+    if not recheck and (listening.get("mode"), listening.get("basis")) != (mine["mode"], mine["basis"]):
+        differences.append({"kind": "listening", "id": "mode", "expected": {"mode": mine["mode"], "basis": mine["basis"]},
+                            "got": {"mode": listening.get("mode"), "basis": listening.get("basis")}})
+
+
+def _english_differences(state: dict, payload: dict, differences: list) -> None:
+    edits = payload.get("edits") or {}
+    mine, theirs = state["edits"], {"replace": {key: canonical_text(str(value)) for key, value in (edits.get("replace") or {}).items()},
+                                    "mergeWithPrevious": list(edits.get("mergeWithPrevious") or []), "drop": list(edits.get("drop") or [])}
+    expected = {key: canonical_text(value) for key, value in mine["replace"].items()}
+    for unit in sorted(set(expected) | set(theirs["replace"])):
+        if expected.get(unit) != theirs["replace"].get(unit):
+            differences.append({"kind": "text", "id": unit, "expected": mine["replace"].get(unit), "got": (edits.get("replace") or {}).get(unit)})
+    for name, kind in (("mergeWithPrevious", "join"), ("drop", "remove")):
+        for unit in sorted(set(mine[name]) ^ set(theirs[name])):
+            differences.append({"kind": kind, "id": unit, "expected": unit in mine[name], "got": unit in theirs[name]})
+    answers = (payload.get("scripture") or {}).get("spans") or {}
+    for span in sorted(set(state["scripture"]) | set(answers)):
+        if state["scripture"].get(span) != answers.get(span):
+            differences.append({"kind": "answer", "id": span, "expected": state["scripture"].get(span), "got": answers.get(span)})
+
+
 def evidence(state: dict, records: list[dict], *, gate: dict, decision_record: dict, roster_sha: str | None) -> dict:
     """What an approval rested on, per object: the result, who stands behind it, which events.
 
@@ -695,6 +769,25 @@ def evidence(state: dict, records: list[dict], *, gate: dict, decision_record: d
     for record in records:
         if record.get("actor"):
             sources.setdefault(record["actor"], set()).add((record.get("viewer") or {}).get("source") or "unknown")
+    if state.get("kind") == "track":
+        listening = state["listening"]
+        note = ("sentences nobody marked passed by default and are counted as such, not as reviewed; "
+                + ("the whole track at 1x is the listening of %d reviewers put together: no single reviewer heard the whole track"
+                   % len(listening["reviewers"]) if listening["scope"] == "combined"
+                   else "the whole track was heard at 1x by one reviewer" if listening["scope"] == "single"
+                   else "the whole track is a reviewer's own statement, not something a page measured" if listening["basis"] == "declared"
+                   else "the track was not heard in full"))
+        return {"schemaVersion": EVIDENCE_SCHEMA, "production": gate["production"], "gateId": gate["gateId"], "kind": gate["kind"],
+                "locale": gate.get("locale"), "revision": decision["revision"], "bindings": decision["bindings"],
+                "decisionId": decision_record["decisionId"], "verdict": decision["verdict"], "foldVersion": review_fold.FOLD_VERSION,
+                "policy": state["policy"], "eventSetSha256": sha256_json(sorted(record["contentSha256"] for record in records)),
+                "eventCount": len(records), "rosterSha256": roster_sha, "counts": state["counts"], "note": note,
+                "reviewers": [{"actor": actor, "identitySources": sorted(found)} for actor, found in sorted(sources.items())],
+                "participants": state["participants"], "listening": listening,
+                "rows": [{"id": row["id"], "key": row["key"], "dubKey": row["dubKey"], "heardBy": row["heardBy"], "heardAt1x": row["heardAt1x"],
+                          "issue": row["issue"], "issues": row["issues"]}
+                         for row in state["rows"] if row["issues"] or row["required"]],
+                "issueIds": state["issueIds"], "marks": state["marks"]}
     return {"schemaVersion": EVIDENCE_SCHEMA, "production": gate["production"], "gateId": gate["gateId"], "kind": gate["kind"],
             "revision": decision["revision"], "bindings": decision["bindings"], "decisionId": decision_record["decisionId"],
             "verdict": decision["verdict"], "foldVersion": review_fold.FOLD_VERSION, "policy": state["policy"],

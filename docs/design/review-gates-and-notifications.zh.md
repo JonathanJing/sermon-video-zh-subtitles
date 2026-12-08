@@ -129,7 +129,7 @@ runbook 的 handoff 表原有五个 stage。`l0.decisions` 和 `l4.device-confir
 | `decision.rejected_stale` | timeSensitive | 发 | 发 | 该步骤的审核页 | [同行] 决定没有生效 · {gateName} | 你提交的时候文件刚好变了，这一版作废，没有产生批准。麻烦打开新版本再审一次。 |
 | `decision.failed` | timeSensitive | 发 | 发 | 总览页 | [同行] 决定没能应用 · {gateName} | {reason}。决定已经保存，不用重新提交。 |
 | `decision.reopened_by_review` | timeSensitive | 发 | 发 | 该步骤的审核页 | [同行] 按新意见重开 · {gateName} | 提交之后又收到不同的审核意见，这次提交没有生效，没有产生批准。已有的审核记录都在，打开页面只需要看标出的那几处。 |
-| `decision.late_opinions` | timeSensitive | 发 | 发 | 该步骤的审核页 | [同行] 批准之后收到新意见 · {gateName} | 有 {count} 条审核意见是在批准之后到的。它们已保存，没有改动任何已生效的内容。要不要采纳由你决定；采纳英文表的意见等于各语言的翻译和配音重做。 |
+| `decision.late_opinions` | timeSensitive | 发 | 发 | 该步骤的审核页 | [同行] 批准之后收到新意见 · {gateName} | 有 {count} 条审核意见是在批准之后到的。它们已保存，没有改动任何已生效的内容。要不要采纳由你决定：采纳英文表的意见，各语言的翻译和配音都要重做；采纳音轨的意见，这种语言要改句重配、再听审一次。 |
 | `stage.failed` | timeSensitive | 发 | 发 | 总览页 | [同行] 失败 · {stageName} | {errorClass}：{message}。已停在这一步，不会自动重试。 |
 | `stage.stalled` | timeSensitive | 发 | 发 | 总览页 | [同行] 可能卡住 · {stageName} | 最后一次进展是 {age} 前。先查进程，不要重启整条流程。 |
 | `resource.blocked` | timeSensitive | 发 | 发 | 总览页 | [同行] 配音没有开始 · 内存不够 | 可用 {available} GiB，需要 {required} GiB。关掉占内存的应用后会自动再试。 |

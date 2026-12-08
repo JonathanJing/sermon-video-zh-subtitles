@@ -63,7 +63,8 @@
     "port": 8444,
     "events": {
       "kinds": [
-        "english"
+        "english",
+        "track"
       ],
       "policy": {}
     }

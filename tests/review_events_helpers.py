@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tools" / "ops"))
 import review_events  # noqa: E402
 import review_fold  # noqa: E402
 
+TRACK_CHECKS = ("translation", "voice", "sync")
 ENGLISH_CHECKS = ("sourceIdentity", "transcriptCompleteness", "wordAlignment", "sentenceAndPauseBoundaries", "window")
 _counter = itertools.count(1)
 
@@ -99,17 +100,48 @@ class Page:
         self.declared = self._post("gate", "gate", "declare", declare="done")
         return self.declared
 
+    # ---- a track step: listening is reported in stretches, a problem is marked on a sentence
+    def listen(self, start: float, end: float, *, rate: float = 1, basis: str = "timeupdate", track_key: str | None = None, step: float = 10) -> list[str]:
+        """Play the track from `start` to `end`: the page reports every ten seconds, at a pause and at the end."""
+        key, sent, at = track_key or self.gate["data"]["track"]["key"], [], start
+        while at < end:
+            upto = min(end, at + step * rate)
+            sent.append(self._post("audio", key, "listen", listen={"from": at, "to": upto, "rate": rate, "basis": basis}))
+            at = upto
+        return sent
+
+    def listen_clip(self, row_id: str) -> str:
+        row = self.row(row_id)
+        return self._post("audio", row["dubKey"], "listen", listen={"from": 0, "to": max(row["dur"], 0.1), "rate": 1, "basis": "clip"})
+
+    def issue(self, row_id: str, note: str = "", *tags: str) -> str:
+        row = self.row(row_id)
+        return self.send("text", row["textKey"], "issue", "issue", value={"tags": list(tags), "note": note, "dubKey": row["dubKey"]})
+
+    def clear_issue(self, row_id: str) -> str:
+        key = self.row(row_id)["textKey"]
+        return self.send("text", key, "retract", "issue", replaces=list(self.mine[(key, "issue")]))
+
+    def dismiss(self, row_id: str, covers: list[str]) -> str:
+        return self.send("text", self.row(row_id)["textKey"], "resolve", "resolve-issue", dimension="text", result={"issue": "dismiss"}, covers=covers)
+
+    def heard_elsewhere(self) -> str:
+        return self._post("gate", "gate", "declare", declare="heard_elsewhere")
+
     # ---- the decision, built from the shared state like the page builds it
     def decision(self, verdict: str = "approved", *, key: str, confirm_unfinished: bool = False, state: dict | None = None, **payload) -> dict:
         state = state or self.state()
         me = (self.gate.get("events") or {}).get("viewer") or {}
         unfinished = sorted(p["actor"] for p in state["participants"] if not p["done"] and p["actor"] != me.get("actor"))
-        body = {"edits": state["edits"], "scripture": {"spans": state["scripture"]},
+        track = self.gate["kind"] == "track"
+        content = ({"locale": self.gate["locale"], "rows": state["marks"], "issueIds": state["issueIds"], "listening": state["listening"]} if track
+                   else {"edits": state["edits"], "scripture": {"spans": state["scripture"]}})
+        body = {**content,
                 "approval": {"mode": "events", "foldVersion": review_fold.FOLD_VERSION, "unfinished": unfinished,
                              "approvedWithUnfinished": bool(confirm_unfinished and unfinished), "counts": state["counts"]}, **payload}
         return {"schemaVersion": "sermon-review-decision-v1", "gateId": self.gate_id, "kind": self.gate["kind"], "production": self.production,
                 "locale": self.gate["locale"], "revision": self.gate["revision"], "bindings": self.gate["bindings"], "verdict": verdict,
-                "checks": {name: verdict == "approved" for name in ENGLISH_CHECKS}, "payload": body, "note": "",
+                "checks": {name: verdict == "approved" for name in (TRACK_CHECKS if track else ENGLISH_CHECKS)}, "payload": body, "note": "",
                 "idempotencyKey": key, "client": {"submittedAt": "2026-12-06T05:30:00Z", "userAgent": "test"}}
 
     def decide(self, verdict: str = "approved", **kwargs) -> dict:
