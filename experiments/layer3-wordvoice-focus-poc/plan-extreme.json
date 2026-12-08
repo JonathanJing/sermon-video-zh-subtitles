@@ -1,0 +1,154 @@
+{
+  "schemaVersion": "wordvoice-focus-poc-spec-v1",
+  "status": "planned",
+  "productionEligible": false,
+  "humanApproval": false,
+  "targetLocale": "zh-Hans",
+  "scope": "单句词级焦点对照（shadow POC）：验证显式字级控制能否让重音落在指定中文词上，并与现有 Qwen3-TTS 单讲员音色对比。不是 Layer 3 替换，不产生可发布音频。",
+  "nonGoals": [
+    "不证明语气/语调还原，只证明焦点可被显式指定并被人耳辨认",
+    "不外推到韩语/西语（WordVoice 只支持中文与英文）",
+    "不注册新 adapter、不修改 Layer 1/2/3 冻结接口或既有 job",
+    "不把 ASR 回转写当作门禁（机器音频听审已于 2026-10-28 退役）"
+  ],
+  "binding": {
+    "sourceUnitId": "block-59-u006",
+    "sourcePlanPath": "artifacts/multilingual-prosody-poc/2026-09-20-lion-of-judah-zh-Hans-v1/plan.json",
+    "sourcePlanJsonSha256": "4602d163cfda220adecc779bab6dece7639788b2d45710695cc096f94258a115",
+    "targetText": "而他的吼声压倒了撒但的吼声。",
+    "targetTextSha256": "7eb7d55adb36aa291624f94001a3948ffdb31ea8b7851363b90fef909473582d",
+    "baseline": {
+      "path": "artifacts/multilingual-prosody-poc/2026-09-20-lion-of-judah-zh-Hans-v1/render/units/unit-0005.wav",
+      "sha256": "0fa994f41cf4596c5eeaae87e2cf478156fad37ea64bba8779fba76f65a83729",
+      "durationSeconds": 3.04,
+      "note": "现有 Qwen3-TTS Eric SFT checkpoint 的同一句自然语速基线；未重合成，直接引用既有 POC 产物"
+    },
+    "pauseEvidence": {
+      "path": "experiments/multilingual-prosody-poc/2026-09-20-zh-Hans-u006.json",
+      "sha256": "a61bee1132149adbcc41566ce13d2f25a24547b8f4372591542a9f2100b44ae5",
+      "intraSentencePauseSeconds": [
+        1.2,
+        0.61
+      ],
+      "status": "candidate",
+      "note": "1.20s / 0.61s 来自 Layer 1 英文词时间轴空档；声学低能量重合状态在 POC 中仍为待听审候选，不得当作已确认"
+    }
+  },
+  "voice": {
+    "mode": "zh_reference_from_incumbent_model",
+    "referenceAudioPath": "artifacts/multilingual-prosody-poc/2026-09-20-lion-of-judah-zh-Hans-v1/render/units/unit-0002.wav",
+    "referenceAudioSha256": "c741918e469a725630f8b9cf7013e8984d7d2c3fb83f22be228e7b7cf99ddf1a",
+    "durationSeconds": 3.28,
+    "promptText": "你有一个仇敌，是一头吼叫的狮子。",
+    "promptTextSource": "multilingual-prosody-poc 2026-09-20-lion-of-judah-zh-Hans-v1 plan.json units[2].targetText",
+    "provenance": "Qwen3-TTS Eric SFT checkpoint 的中文输出（既有 POC 单元），同语言参考音；不是讲员原始录音，也不是新的来源",
+    "authorization": "沿用既有 Eric Geiger 讲员音色授权；WordVoice 只做零样本克隆，不训练新权重",
+    "circularityWarning": "参考音本身由 A0 同源模型生成，因此本轮的音色对比不再是独立测量；只能回答「字级控制能否生效」，不能回答「WordVoice 能否替代 Qwen 保持音色」"
+  },
+  "model": {
+    "family": "WordVoice",
+    "hfModelId": "XXH333/WordVoice-base-0.5B",
+    "baseModel": "FunAudioLLM/Fun-CosyVoice3-0.5B-2512",
+    "languageCheckpoint": "checkpoints/WordVoice-base-0.5B/wordvoice_llm_zh.pt",
+    "codeRepo": "https://github.com/XXH333/WordVoice-main",
+    "codeCommit": null,
+    "license": "代码与权重 Apache-2.0（数据集另有许可，本 POC 不使用其数据集）",
+    "controls": {
+      "dur": "字符目标时长（毫秒），内部按 40ms 量化为 token 数，单字上限 1400ms",
+      "eng": "能量 0-1，内部 20 桶量化",
+      "pit": "音高 -1-1，内部 20 桶量化",
+      "bnd": "停顿类别 b0(连续) / b1(<=0.05s) / b2(<=0.18s) / b3(<=0.4s) / b4(>0.4s)",
+      "ton": "韵律形态 flat/rise/rrise/fall/ffall/peak/valley（本轮不使用）"
+    }
+  },
+  "focus": {
+    "text": "压倒了",
+    "occurrence": 1,
+    "charSpan": [
+      5,
+      7
+    ],
+    "sourceWordIds": [
+      "block-59-w0073"
+    ],
+    "operatorEvidence": "对应英文 overwhelms，Layer 1 词时间轴两侧均有真实停顿（1.20s / 0.61s），是 POC 第二轮人工确认的焦点动词；中文'压倒了'三字是完整词，可整词施加强调",
+    "note": "charSpan 以中文字符序列为准（去标点后 13 字），索引 5-7 为 压/倒/了"
+  },
+  "arms": [
+    {
+      "id": "A0",
+      "label": "baseline",
+      "engine": "qwen3_tts_sft",
+      "dims": [],
+      "note": "既有 unit-0005.wav"
+    },
+    {
+      "id": "W0",
+      "label": "wordvoice-free",
+      "engine": "wordvoice",
+      "dims": [],
+      "note": "自由模式锚点"
+    },
+    {
+      "id": "X1",
+      "label": "dur-2x",
+      "engine": "wordvoice",
+      "dims": [
+        "dur"
+      ],
+      "durFactor": 2.0,
+      "note": "焦点三字时长翻倍（约 470ms/字），能量与音高不动：测时长能否被听成重音"
+    },
+    {
+      "id": "X2",
+      "label": "dur15-eng",
+      "engine": "wordvoice",
+      "dims": [
+        "dur",
+        "eng"
+      ],
+      "durFactor": 1.5,
+      "focusEng": 0.72,
+      "neighborEng": 0.45,
+      "note": "时长 1.5 倍 + 温和能量对比"
+    },
+    {
+      "id": "X3",
+      "label": "pit-strong",
+      "engine": "wordvoice",
+      "dims": [
+        "pit"
+      ],
+      "focusPit": 0.6,
+      "neighborPit": -0.2,
+      "note": "大跨度音高（小值实测无效果），能量与时长不动"
+    }
+  ],
+  "gates": {
+    "focusHit": "母语听者盲听'重音落在哪个词'，至少一个 W 臂命中 >= 2/3 次且高于 A0；否则判 naturalness_failed 而不是继续加控制量",
+    "naturalness": "1-5 分自然度，W 臂不得低于 A0 超过 0.5 分；任何'一顿一顿 / 机械'反馈记为失败",
+    "timbre": "WavLM cosine(候选, 讲员参考) 与 A0 的差值不超过 0.05，且盲听'是否同一人' >= 2/3；不满足则本轮不能宣称'与现有讲员音色对比'成立",
+    "text": "ASR 回转写只记录为 diagnostic，不进任何门禁"
+  },
+  "execution": {
+    "host": "Spark（GPU）",
+    "note": "本机 64 GiB MacBook 无 torch、无 CUDA，Spark 当前 SSH 不可达；本轮只交付可运行脚手架与离线校验，模型执行记为 pending",
+    "estimatedCost": "单句 5 臂约 5-15 分钟 GPU（含首次模型加载）；权重下载 4-6 GB 一次性",
+    "steps": [
+      "在 GPU 主机 clone WordVoice 并建 conda python=3.10 环境",
+      "bash download_models.sh 下载 CosyVoice3-0.5B / mms_fa / WordVoice-base-0.5B",
+      "python render_wordvoice.py --plan plan.json --out-dir <run> --emit 生成 calls.json",
+      "python render_wordvoice.py --plan plan.json --out-dir <run> --execute --wordvoice-repo <repo> 跑 4 个 W 臂",
+      "python build_listen_page.py --run-dir <run> 生成盲听页",
+      "人工盲听并写 RESULTS-<date>.zh.md；未听审前 humanApproval=false"
+    ]
+  },
+  "limits": [
+    "WordVoice 只支持 zh/en：本 POC 完全不能外推到 ko/es，两侧语言需另找后端",
+    "零样本克隆 != 单讲员 SFT；音色差异可能来自'有没有训练'而非'控制机制'，因此 A0 与 W0 的差值必须单独报告",
+    "40ms 时长量化 + 单字 1400ms 上限；durFactor 只是近似，实际以生成后实测时长为准",
+    "参考片段 12.96s 含 5 句英文，MMS-FA 对齐可能失败或漂移；失败时改用首句 0-3s 片段与对应文本重试",
+    "bnd 是类别不是秒数，不能精确复制 1.20s/0.61s；本轮只测'有没有停顿'，不主张同步达标"
+  ],
+  "round": "extreme: duration-dominant and strong-pitch probes (gentle kept identity but emphasis was inaudible)"
+}

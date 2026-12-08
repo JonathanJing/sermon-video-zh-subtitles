@@ -1,6 +1,6 @@
 # 单句词级焦点 POC：WordVoice x 现有讲员音色
 
-状态（2026-12-08）：第一轮（英文参考音）被人工否决，根因是 WordVoice 要求同语参考音；第二轮（讲员中文参考音）控制生效且听审为「自然但不再是同一人」；第三轮温和控制已渲染、待听审。详见 [RESULTS-2026-12-08.zh.md](RESULTS-2026-12-08.zh.md)。
+状态（2026-12-08）：四轮已跑完。温和档保住了音色但重音听不出来；夸张档能改变声学量却破坏音色。建议停止在 WordVoice 上调参，转回 Qwen checkpoint 的字符级韵律标记微调。详见 [RESULTS-2026-12-08.zh.md](RESULTS-2026-12-08.zh.md)。
 本目录是 shadow POC：`humanApproval=false`、`productionEligible=false`，不产生任何可发布音频，也不注册 adapter。
 
 ## 决策
