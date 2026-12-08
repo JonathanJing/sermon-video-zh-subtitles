@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import threading
+import time
 
 import pytest
 
@@ -115,6 +116,10 @@ def test_a_decision_is_stored_once_and_the_same_key_returns_the_first_record(ser
     response, payload = request("POST", "/api/decisions", decision(), {"Tailscale-User-Login": "me@example.com", "Tailscale-User-Name": "Me"})
     assert response.status == 202
     reply = json.loads(payload)
+    for _ in range(200):                                    # the service replies first and then wakes the driver
+        if called:
+            break
+        time.sleep(0.01)
     assert reply["outcome"] == "queued" and reply["reviewer"] == "Me" and called == [PRODUCTION]
     files = list((store.gate_dir(PRODUCTION, "l1.english-review") / "decisions").glob("*.json"))
     assert len(files) == 1

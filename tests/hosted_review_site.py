@@ -152,6 +152,19 @@ class HostedPage:
     def done(self) -> str:
         return self.send("gate", "gate", "declare", declare="done")
 
+    def listen(self, start: float, end: float, *, rate: float = 1, step: float = 10) -> list[str]:
+        """Play a track from `start` to `end`: one event per stretch, as the track page reports them."""
+        sent, at = [], start
+        while at < end:
+            upto = min(end, at + step * rate)
+            sent.append(self.send("audio", self.gate["data"]["track"]["key"], "listen", listen={"from": at, "to": upto, "rate": rate, "basis": "timeupdate"}))
+            at = upto
+        return sent
+
+    def issue(self, row_id: str, note: str = "", *tags: str) -> str:
+        row = self.row(row_id)
+        return self.send("text", row["textKey"], "issue", value={"tags": list(tags), "note": note, "dubKey": row["dubKey"]})
+
     def pull(self) -> dict:
         """Read like apps/review-web/events.mjs does: the Mac's records by order, provisional copies until then."""
         while True:
@@ -186,7 +199,12 @@ def decision_from(gate: dict, state: dict, *, key: str, verdict: str = "approved
     """The decision apps/review-web/english.mjs builds from the state its page computed."""
     me = (gate.get("events") or {}).get("viewer") or {}
     unfinished = sorted(p["actor"] for p in state["participants"] if not p["done"] and p["actor"] != me.get("actor"))
-    payload = {"edits": state["edits"], "scripture": {"spans": state["scripture"]},
+    if gate["kind"] == "track":                               # as apps/review-web/track.mjs builds it
+        content = {"locale": gate["locale"], "rows": state["marks"], "issueIds": state["issueIds"], "listening": state["listening"]}
+        checks = ("translation", "voice", "sync")
+    else:
+        content = {"edits": state["edits"], "scripture": {"spans": state["scripture"]}}
+    payload = {**content,
                "approval": {"mode": "events", "foldVersion": state.get("foldVersion", gate["events"]["foldVersion"]), "unfinished": unfinished,
                             "approvedWithUnfinished": bool(confirm_unfinished and unfinished), "counts": state["counts"]}}
     return {"schemaVersion": "sermon-review-decision-v1", "gateId": gate["gateId"], "kind": gate["kind"], "production": gate["production"],

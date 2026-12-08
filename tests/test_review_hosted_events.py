@@ -310,3 +310,42 @@ def test_a_long_backlog_is_taken_in_and_read_in_pages(mac, site, monkeypatch):
     docs = cloud_events(site)
     assert sorted(doc["seq"] for doc in docs.values()) == list(range(1, 12)) and all(doc["queue"] is None for doc in docs.values())
     assert len(ann.records()) == 11 and ann.cursor == "11"
+
+
+def test_a_track_shared_on_the_site_adds_up_while_the_mac_is_away_and_the_mac_agrees(tmp_path, site):
+    """Two reviewers on the hosted site each play a part of one track. Their pages add the two up from
+    what the site holds; the Mac, once back, computes the same from its own log and takes the decision."""
+    from test_review_web_browser import TRACK_GATE, track_step
+    store = review_gates.Store(tmp_path)
+    store.write_production({"production": PRODUCTION, "episode": {"sunday": "2026-12-06", "title": None, "speaker": None}})
+    track_step(store, tmp_path / "run")
+    started = []
+    sync, events = make_sync(store, site, started), review_events.EventStore(store)
+    sync.once([PRODUCTION])
+    ann, ben = HostedPage(site, PRODUCTION, TRACK_GATE, "ann"), HostedPage(site, PRODUCTION, TRACK_GATE, "ben")
+    assert ann.gate["kind"] == "track" and ann.gate["events"]["policy"]["wholeTrack"] == "combined"
+    assert len(ann.gate["data"]["track"]["key"]) == 64 and all(len(row["dubKey"]) == 64 for row in ann.gate["data"]["rows"])
+    page_state = lambda page: review_fold.fold(review_events.fold_table("track", page.gate["data"]), page.records(), page.gate["events"]["policy"])
+
+    ann.listen(0, 6.6)
+    ben.listen(6, 12)
+    mark = ben.issue("s0004", "结尾有杂音", "audio")
+    seen = page_state(ann)
+    assert all(record["provisional"] for record in ann.records()), "the Mac has taken none of this in yet"
+    heard = seen["listening"]
+    assert (heard["mode"], heard["scope"], heard["wholeTrackAlone"]) == ("whole_track", "combined", [])
+    assert [(entry["actor"], entry["secondsAt1x"]) for entry in heard["reviewers"]] == [("ann@example.com", 7), ("ben@example.com", 6)]
+    assert seen["issueIds"] == ["s0004"] and seen["marks"]["s0004"] == {"tags": ["audio"], "note": "结尾有杂音"} and mark
+
+    # Ann sends the track back from the site; the Mac takes the events first and then the decision
+    status, reply = ann.decide(decision_from(ann.gate, seen, key="hosted-track-0001", verdict="changes_requested", confirm_unfinished=True))
+    assert status == 202 and reply["outcome"] == "queued"
+    sync.once([PRODUCTION])
+    assert started == [PRODUCTION] and len(events.log(PRODUCTION, TRACK_GATE).lines()) == 3
+    mine = events.state(PRODUCTION, TRACK_GATE)
+    assert mine["listening"] == page_state(ben)["listening"] and mine["marks"] == seen["marks"], "the page and the Mac computed the same thing"
+    assert not any(record.get("provisional") for record in ben.records())
+    [pending] = store.pending(PRODUCTION)
+    assert pending["reviewer"]["login"] == "ann@example.com" and pending["decision"]["payload"]["issueIds"] == ["s0004"]
+    review_events.check_decision(mine, pending["decision"], actor=None, recheck=True)
+    assert store.gate(PRODUCTION, TRACK_GATE)["state"] == "submitted"

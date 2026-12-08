@@ -273,6 +273,12 @@ pre.json { margin: 0; padding: 10px; background: var(--input); border: 1px solid
 ul.people { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 14px; }
 ul.people li[data-done="true"] { color: var(--success); }
 .review-people #done-toggle { justify-self: start; }
+ul.listeners { margin: 4px 0 8px; color: var(--muted); }
+.row .other-mark { margin: 0; padding: 6px 8px; border-radius: 9px; background: var(--danger-bg); font-size: 14px; }
+.row .other-mark .link { margin-left: 8px; }
+.actions .player #mine-line progress { accent-color: var(--success); }
+/* two lines, everyone's listening and mine: the bars line up */
+.actions .player:has(#mine-line:not([hidden])) .player-line span { flex: 0 0 19em; text-align: right; }
 .row.attention { border-left: 4px solid var(--danger); }
 .row-head .flag { white-space: normal; }
 .candidates { display: grid; gap: 6px; }

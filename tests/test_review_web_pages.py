@@ -149,15 +149,19 @@ def test_the_track_page_knows_every_flag_the_driver_puts_on_a_sentence():
     html = (WEB / "track.html").read_text(encoding="utf-8")
     assert 'data-filter="changed" aria-pressed="false" hidden' in html and 'id="previous" hidden' in html, "shown only for a repaired version"
     assert 'f === "changed"' in page and "row.fix.before" in page
-    # hearing only the changes is offered only after an earlier version that was heard properly
-    assert '["whole_track", "flagged_only"].includes(data.previous.listeningMode)' in page and '"changed_only"' in page
+    # hearing only the changes counts only after an earlier version that was heard properly: the rule is in the
+    # state function both sides run, fed with how the earlier version was heard
+    fold, events = (WEB / "fold.mjs").read_text(encoding="utf-8"), (WEB / "events.mjs").read_text(encoding="utf-8")
+    assert 'table.previousMode === "whole_track" || table.previousMode === "flagged_only"' in fold and '"changed_only"' in fold
+    assert "previousMode: (data.previous && data.previous.listeningMode) || null" in events
 
 
 def test_unmarked_items_pass_by_default_and_the_decision_says_so():
     """Only problems are marked on the row pages; the payload names the default so a receipt can tell it apart."""
     track = (WEB / "track.mjs").read_text(encoding="utf-8")
     assert '"data-act": "pass"' not in track and 'mode: "default_approve_unmarked"' in track
-    assert 'info.mode === "partial"' in track, "the measured listening requirement still blocks an approval"
+    assert 'blocker.code === "listening_partial"' in track, "the measured listening requirement still blocks an approval"
+    assert 'mode: "events"' in track and "listening: info" in track, "with review events the decision carries the shared state back"
     confirm = (WEB / "confirm.mjs").read_text(encoding="utf-8")
     assert '"default_ok"' in confirm and '"not_checked"' not in confirm
     speakers = (WEB / "speakers.mjs").read_text(encoding="utf-8")

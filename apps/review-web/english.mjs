@@ -5,8 +5,9 @@
 // seconds; the table below is the shared state computed from everyone's actions (fold.mjs). The
 // decision at the bottom carries that state back, and the Mac compares it with its own.
 import { $, h, t, list, count, sent, demo, loadGate, showFatal, setupDecision, createClipPlayer, playButton, fmtClock, fmtDuration, fmtWhen,
-  mediaUrl, signIn, refreshGate } from "./gate.mjs";
+  mediaUrl, signIn } from "./gate.mjs";
 import { createReview } from "./events.mjs";
+import { createPeople } from "./reviewers.mjs";
 
 // "reviewer" marks a sentence a person edited on the previous version: possibly another reviewer, so it is not called "yours".
 const FLAGS = { reviewer: [t("上一版人工改过", "Edited in the last review"), "good"], edited: [t("机器改过", "Machine-edited"), "warn"],
@@ -50,14 +51,9 @@ const audioKey = row => row.audioKey || `local-audio:${row.id}`;
 const myActor = () => (review.me ? review.me.actor : null);
 const open = () => gate.state === "open" && !closed;
 
-// A reviewer's name as the page shows it: the roster's name, else the name they signed in with.
-function nameOf(actor) {
-  if (actor === myActor()) return t("我", "me");
-  const roster = (gate.events && gate.events.names) || {};
-  if (roster[actor]) return roster[actor];
-  const person = shared.participants.find(p => p.actor === actor);
-  return (person && person.name) || actor;
-}
+// Who is on the step, what is saved, "I'm done", and what happens when the step moves on: shared with the track page.
+let people;
+const nameOf = actor => people.nameOf(actor);
 const names = actors => list(actors.map(nameOf));
 const mine = (stances, key = "actor") => stances.filter(stance => stance[key] === myActor());
 const others = actors => actors.filter(actor => actor !== myActor());
@@ -209,62 +205,8 @@ function renderRows() {
   $("shown").textContent = t(`显示 ${shown.length} / ${rows.length} 句`, `Showing ${shown.length} of ${rows.length}`);
 }
 
-// Who is on this step, what has been saved, and whether the step is still open.
-function renderPeople() {
-  const box = $("people");
-  if (!box) return;
-  const status = review.status, waiting = review.waiting();
-  const me = shared.participants.find(person => person.actor === myActor());
-  const lines = shared.participants.map(person => h("li", { dataset: { done: String(person.done) } },
-    h("strong", { text: nameOf(person.actor) }),
-    ` ${person.done ? t("已审完", "finished") : t("还在审", "still reviewing")} · ${t(`最近操作 ${fmtWhen(person.lastAt)}`, `last action ${fmtWhen(person.lastAt)}`)}`));
-  const saved = !review.live ? t("这一页的修改保存在这台设备上，提交时一并发出。", "Edits on this page are kept on this device and sent when the decision is submitted.")
-    : status.offline ? t(`连不上制作系统：${waiting} 条修改留在这台设备上，连上后自动保存。`, `Can't reach the production system: ${count(waiting, "change")} kept on this device and saved as soon as it is back.`)
-      : waiting ? t(`正在保存 ${waiting} 条修改……`, `Saving ${count(waiting, "change")}…`)
-        : t("所有修改都已保存，其他审核者几秒内就能看到。", "Everything is saved; other reviewers see it within seconds.");
-  box.replaceChildren(...[
-    h("p", { class: "small", id: "save-state", dataset: { waiting: String(waiting), offline: String(Boolean(status.offline)) }, text: saved }),
-    review.live && !status.canStore ? h("p", { class: "small pending-note", text: t("这个浏览器不能在本机暂存（可能是无痕模式）：断网时关掉页面，没发出的修改会丢。",
-      "This browser can't keep changes on the device (private mode?): closing the page while offline loses what was not sent.") }) : null,
-    review.live && !review.me ? h("p", { class: "small pending-note", text: t("这个账号不在审核者名单里：操作会保存，但不计入审核结果。需要参与请联系制作负责人。",
-      "This account is not on the reviewer list: what is done here is saved but does not count. Please contact the production lead to be added.") }) : null,
-    status.refused.length ? h("p", { class: "small pending-note", text: t(`有 ${status.refused.length} 条修改没有被接受，请刷新页面。`, `${count(status.refused.length, "change")} not accepted. Please refresh the page.`) }) : null,
-    lines.length ? h("ul", { class: "people" }, lines) : h("p", { class: "small muted", text: t("还没有人动过这张表。", "Nobody has worked on this transcript yet.") }),
-    review.live && review.me ? h("button", { type: "button", class: "small", id: "done-toggle", "aria-pressed": String(Boolean(me && me.done)), disabled: !open(),
-      text: me && me.done ? t("我审完了 ✓（再操作会自动取消）", "I'm done ✓ (acting again undoes this)") : t("我审完了", "I'm done reviewing") }) : null].filter(Boolean));
-}
-
-// The step ended or moved on while this page was open: stop taking input and say what happened.
-async function followGate() {
-  const status = review.status;
-  if (closed || !review.live) return;
-  if (status.outdated) {
-    closed = true;
-    notice(t("页面版本旧", "This page is out of date"), t("制作系统已经更新。已做的审核都已保存，请刷新页面再继续。", "The production system was updated. Everything reviewed so far is saved; please refresh to continue."));
-  } else if (status.revision !== gate.revision) {
-    closed = true;
-    notice(t("有新版本", "A new version is ready"), t(`这张表已更新到第 ${status.revision} 版。已做的审核都保留着，会跟到新版本里。`,
-      `The transcript is now at version ${status.revision}. Everything reviewed so far is kept and carries over to it.`));
-  } else if (status.state !== "open" && gate.state === "open") {
-    closed = true;
-    try { await refreshGate(gate); } catch { gate.state = status.state; }
-    const last = gate.lastDecision;
-    notice(t("这一步已经提交", "This step has been submitted"), last
-      ? t(`${last.reviewer || "另一位审核者"} 在 ${fmtWhen(last.submittedAt)} 提交了决定。之后的操作仍会保存，并标为「批准之后到达」。`,
-        `${last.reviewer || "Another reviewer"} submitted a decision at ${fmtWhen(last.submittedAt)}. Anything done after that is still saved, marked as arriving after the decision.`)
-      : t("另一位审核者已经提交了决定。", "Another reviewer has submitted a decision."));
-  } else return;
-  renderRows();
-  renderPeople();
-  decision.refresh();
-}
-function notice(title, text) {
-  const strip = $("label-strip");
-  strip.dataset.state = "stale";
-  strip.classList.remove("needs-review");
-  strip.replaceChildren(h("strong", { text: title }), h("span", { text }),
-    h("button", { type: "button", class: "small", id: "reload", text: t("刷新页面", "Refresh the page"), onclick: () => location.reload() }));
-}
+const renderPeople = () => people.render();
+const followGate = () => people.follow();
 
 function update() {
   refreshShared();
@@ -420,6 +362,13 @@ async function main() {
   // A reading answered on the version before keeps its answer: in live mode by its key; here by what the Mac carried over.
   if (!review.live) for (const span of spans) if (span.carried && !review.standing(spanKey(span), "answer").length) review.act("span", spanKey(span), "answer", { value: span.carried });
   refreshShared();
+  people = createPeople({ gate, review, shared: () => shared, open, close: () => { closed = true; }, isClosed: () => closed,
+    onClosed: () => { renderRows(); renderPeople(); decision.refresh(); },
+    words: { keptHere: t("这一页的修改保存在这台设备上，提交时一并发出。", "Edits on this page are kept on this device and sent when the decision is submitted."),
+      allSaved: t("所有修改都已保存，其他审核者几秒内就能看到。", "Everything is saved; other reviewers see it within seconds."),
+      nobodyYet: t("还没有人动过这张表。", "Nobody has worked on this transcript yet."),
+      newVersion: revision => t(`这张表已更新到第 ${revision} 版。已做的审核都保留着，会跟到新版本里。`,
+        `The transcript is now at version ${revision}. Everything reviewed so far is kept and carries over to it.`) } });
   const summary = gate.data.summary, flaggedAs = name => rows.filter(r => r.flags.includes(name)).length;
   if (gate.data.video && $("source-video")) { $("source-video").src = mediaUrl(gate, gate.data.video); $("source-video").hidden = false; }
   $("facts").replaceChildren(
@@ -444,10 +393,7 @@ async function main() {
     if (!heard.has(id)) review.act("audio", audioKey(row), "listen", { listen: { from: 0, to: Math.max(0.1, row.seconds), rate: 1, basis: "clip" }, seen: { rowId: id } });
   } });
   $("rows").addEventListener("click", onRowAction);
-  $("people").addEventListener("click", event => {
-    if (!event.target.closest("#done-toggle") || !open()) return;
-    review.standing("gate", "declare").length ? review.retract("gate", "gate", "declare") : review.act("gate", "gate", "declare", { declare: "done" });
-  });
+  people.bind();
   $("filters").addEventListener("click", event => {
     const button = event.target.closest("button[data-filter]");
     if (!button) return;

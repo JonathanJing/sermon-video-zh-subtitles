@@ -19,11 +19,27 @@ export function slotOf(event) {
   if (TEXT.includes(event.act)) return "text";
   if (CUT.includes(event.act)) return "cut";
   if (event.act === "resolve") return `resolve:${event.dimension}`;
+  // "I am done" and "I heard this version elsewhere" are two statements; one does not take the other's place.
+  if (event.act === "declare" && event.declare === "heard_elsewhere") return "declare:heard_elsewhere";
   return event.act; // answer, declare, issue, listen
 }
 
+const TRACK_CHANGED = ["fixed", "rerendered", "unclear"];   // what the last request for changes did to a sentence
+
 export function tableOf(gate) {
   const data = gate.data || {};
+  if (gate.kind === "track") {
+    // Without keys (a demo, or a step that still takes one decision) the events stay on this device
+    // and name things by number; nothing heard on an earlier version can then be carried over.
+    return {
+      kind: "track",
+      track: { key: data.track.key || "local:track", seconds: data.track.seconds },
+      rows: (data.rows || []).map(row => ({ id: row.id, key: row.textKey || `local:${row.id}`, dubKey: row.dubKey || `local-dub:${row.id}`,
+        start: row.start, dur: row.dur, flagged: (row.flags || []).length > 0, changed: (row.flags || []).some(flag => TRACK_CHANGED.includes(flag)) })),
+      earlier: data.earlier || [],
+      previousMode: (data.previous && data.previous.listeningMode) || null,
+    };
+  }
   return {
     kind: gate.kind,
     rows: (data.rows || []).map(row => ({ id: row.id, key: row.textKey || `local:${row.id}`, text: row.english,
@@ -82,7 +98,8 @@ export function createReview(gate, options = {}) {
   readOutbox();
 
   const records = () => [...known.values(), ...[...mine.values()].filter(record => !known.has(record.event.eventId))];
-  const state = () => fold(table, records(), settings ? settings.policy : null);
+  // `extra`: records that are not events yet (the stretch of audio being played right now), for display only.
+  const state = (extra = []) => fold(table, extra.length ? [...records(), ...extra] : records(), settings ? settings.policy : null);
 
   // My events on one subject that still stand, by slot: what a new event of that slot replaces.
   function standing(key, slot) {
@@ -105,7 +122,7 @@ export function createReview(gate, options = {}) {
   // One action. A new position replaces my earlier one of the same kind on the same thing; saying
   // "I am done" is taken back first, because acting again means not done.
   function act(type, key, name, fields = {}) {
-    const slot = slotOf({ act: name, dimension: fields.dimension });
+    const slot = slotOf({ act: name, dimension: fields.dimension, declare: fields.declare });
     if (name !== "listen" && name !== "declare") {
       const done = standing("gate", "declare");
       if (done.length) push("gate", "gate", "retract", {}, done);
@@ -228,6 +245,6 @@ export function createReview(gate, options = {}) {
   function stop() { if (timer) clearInterval(timer); timer = null; }
   function clearLocal() { if (!live) { outbox = []; mine.clear(); try { storage.removeItem(storeKey); } catch { /* nothing kept */ } } }
 
-  return { live, me, table, status, state, records, act, retract, propose, standing, sync, start, stop, clearLocal,
+  return { live, me, table, status, state, records, act, retract, propose, standing, sync, start, stop, clearLocal, wrap,
     waiting: () => (live ? outbox.length : 0), foldVersion: FOLD_VERSION };
 }
