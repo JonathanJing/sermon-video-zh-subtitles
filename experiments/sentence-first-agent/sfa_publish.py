@@ -958,6 +958,16 @@ def cmd_assets(cfg: PageConfig, out: Path, *, allow_missing_journal_gates: bool 
                               "textGroupId": "translation-" + s["sourceUnitId"]} for s in sent]}
         write_json(out / f"public/captions/{cfg.page_id}/{locale}.json", captions)
         meta = cfg.meta[locale]
+        # The ASR sentence table can carry sub-50 ms overlaps from word rounding. Content cues are
+        # display-only (source clock) and the iOS reader rejects any overlap, so each cue starts no
+        # earlier than the previous cue's end. Captions (dub clock) come from the schedule.
+        content_cues, previous_end = [], 0.0
+        for s in sent:
+            start = max(round(cfg.window_start + s["start"], 3), previous_end)
+            end = max(round(cfg.window_start + s["end"], 3), round(start + 0.001, 3))
+            content_cues.append({"start": start, "end": end, "sourceUnitIds": [s["sourceUnitId"]],
+                                 "text": tr[s["id"]]["target"], "textGroupId": "translation-" + s["sourceUnitId"]})
+            previous_end = end
         content = {"schemaVersion": "sermon-full-video-text-content-v2", "pageId": cfg.page_id, "locale": locale,
                    "targetLocale": locale, "sourceLocale": "en", "status": "human_reviewed",
                    "contentStatus": "human_reviewed", "audioStatus": "human_reviewed", "reviewMode": "formal",
@@ -969,10 +979,7 @@ def cmd_assets(cfg: PageConfig, out: Path, *, allow_missing_journal_gates: bool 
                    "englishSourcePackageJsonSha256": esp_sha, "sourceMediaSha256": media,
                    "targetLanguageCandidateJsonSha256": candidate_sha,
                    "targetLanguageAudioPackageJsonSha256": audio_sha,
-                   "cues": [{"start": round(cfg.window_start + s["start"], 3),
-                             "end": round(cfg.window_start + s["end"], 3),
-                             "sourceUnitIds": [s["sourceUnitId"]], "text": tr[s["id"]]["target"],
-                             "textGroupId": "translation-" + s["sourceUnitId"]} for s in sent]}
+                   "cues": content_cues}
         ios_cue_check(content["cues"], content["durationSeconds"], True)
         ios_cue_check(captions["cues"], audio_seconds, False)
         write_json(out / f"public/content/{cfg.page_id}/{locale}.json", content)

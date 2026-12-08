@@ -44,3 +44,13 @@
 | 4 | 耶稣审判，也保守 | 耶稣审判并保守 |
 | 5 | 耶稣发出警戒 | 耶稣警告 |
 | 6 | 耶稣差遣属祂的人，并使他们复活 | 耶稣差遣并使属祂的人复活 |
+
+## 意想不到的圣诞（`shocking-christmas`）
+
+来源：[官方系列页](https://www.marinerschurch.org/series/shocking-christmas/)（2026-12-03–13）与 2026-12-05 官方 Week 1 小组教材（路加福音 2:8–12，Main Point「God is for the unwanted and the unworthy」）。三语系列名由用户 2026-12-05 审定：中文「意想不到的圣诞」、韩语「뜻밖의 크리스마스」、西语「Una Navidad sorprendente」。
+
+英文本篇标题目前来自 2026-12-05 19:00 PT 发布的 If I Had More Time 第 190 集与系列简介，官网 `/message/` 页面尚未上线；讲员与经文范围也待官网核对。若上线后的英文标题与本表不符，按「使用方式」重新确认，不静默套用。
+
+| 周次 | 日期 | 英文原标题 | 经文 | 讲员 | 中文 | 韩文 | 西班牙语 |
+|---|---|---|---|---|---|---|---|
+| 1 | 2026-12-06 | Our loving God wants the unwanted | 路 2:8–12 | 待核 | 爱我们的神看重被轻看的人 | 사랑의 하나님은 아무도 원하지 않는 사람들을 원하십니다 | Nuestro Dios de amor quiere a quienes nadie quiere |
