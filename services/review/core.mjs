@@ -1,10 +1,16 @@
 // The hosted review site's API: the same three routes the Mac's review_gate_server.py serves
-// (GET api/gates, GET api/gate, GET files/..., POST api/decisions), plus Google sign-in.
+// (GET api/gates, GET api/gate, GET files/..., POST api/decisions), the review events of a step
+// (POST and GET api/events), plus Google sign-in.
 //
 // Nothing here approves anything. The Mac mirrors its gates into Firestore; a decision posted
 // here is stored as `queued` and the Mac's sync (tools/ops/review_cloud_sync.py) hands it to
 // the same local store and driver as a decision posted over Tailscale, which check the hashes
 // against the files again before any receipt is written.
+//
+// Review events are stored here as they arrive, so reviewers on the hosted site see each other at
+// once and nothing is lost while the Mac is away. The function computes no keys and no state: the
+// Mac's sync takes each stored event into its own log, where it gets its reviewer, its keys and its
+// place in the order, and writes that record back. Until then a page sees the event as provisional.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const PRODUCTION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
@@ -13,6 +19,10 @@ export const VERDICTS = ['approved', 'changes_requested'];
 export const MAX_NOTE = 4000;
 export const MAX_BODY = 2 * 1024 * 1024;
 export const SESSION_DAYS = 14;
+export const MAX_EVENTS = 200;
+export const MAX_EVENT_BYTES = 16 * 1024;
+export const EVENT_PAGE = 500;
+const EVENT_ID = /^[A-Za-z0-9][A-Za-z0-9-]{15,63}$/;
 const LOGIN_MINUTES = 10;
 const ACTIVE = ['queued', 'claimed'];
 
@@ -87,6 +97,38 @@ export function validateDecision(gate, decision) {
   if (decision.revision !== gate.revision || !sameBindings(decision.bindings, gate.bindings)) bad('页面展示的版本已经过期，请刷新后重新审', 409, 'stale');
 }
 
+// ---- review events
+// Who a signed-in reviewer is on a step, from the list the Mac mirrors next to the step. With no
+// roster on the Mac every whitelisted sign-in is its own reviewer who may review and approve.
+export function actorFor(mirror, login) {
+  let reviewers = null;
+  try { reviewers = JSON.parse(mirror.reviewersJson || 'null'); } catch { reviewers = null; }
+  const key = String(login || '').toLowerCase();
+  if (!reviewers || !key) return null;
+  const known = (reviewers.byLogin || {})[key];
+  if (known) return { actor: known.actor, name: known.name, roles: known.roles || [] };
+  return reviewers.open ? { actor: key, name: null, roles: ['review', 'approve'] } : null;
+}
+
+// The envelope only: enough to store the event under the right step. The Mac checks the whole
+// shape when it takes the event in, and an event it refuses never counts anywhere.
+export function eventProblem(event, production, gateId) {
+  if (!event || typeof event !== 'object' || Array.isArray(event)) return 'an event is a JSON object';
+  if (event.schemaVersion !== 'sermon-review-event-v1') return 'unknown event version';
+  if (typeof event.eventId !== 'string' || !EVENT_ID.test(event.eventId)) return 'eventId must be 16 to 64 letters, digits or hyphens';
+  if (event.production !== production || event.gateId !== gateId) return 'the event names another production or step';
+  const subject = event.subject;
+  if (!subject || typeof subject !== 'object' || typeof subject.type !== 'string' || typeof subject.key !== 'string') return 'subject needs a type and a key';
+  if (typeof event.act !== 'string') return 'an event says what was done';
+  if (Buffer.byteLength(JSON.stringify(event)) > MAX_EVENT_BYTES) return 'the event is too large';
+  return null;
+}
+
+export function eventDocId(production, gateId, event, login) {
+  const digest = createHash('sha256').update(JSON.stringify([event, String(login || '').toLowerCase()])).digest('hex').slice(0, 16);
+  return `${production}~${gateId}~${event.eventId}~c${digest}`;
+}
+
 // What the page sees as the gate's last decision: a decision still waiting in the cloud wins over
 // the Mac's mirror (the Mac has not seen it yet); a refused one shows why; otherwise the mirror.
 export function presentGate(mirror, decisions, viewer, production, gateId) {
@@ -106,6 +148,7 @@ export function presentGate(mirror, decisions, viewer, production, gateId) {
       receiptSha256: null, nextStage: null,
     };
   }
+  if (gate.events && gate.events.enabled) gate.events = { ...gate.events, viewer: actorFor(mirror, viewer && viewer.login) };
   return {
     ...gate, state, viewer,
     assetsBase: `files/${encodeURIComponent(production)}/${encodeURIComponent(gateId)}/`,
@@ -196,11 +239,82 @@ export function createService({ store, config, secrets, verifyGoogleCode, now = 
     return { status: 302, redirect: await store.signedUrl(asset.object, asset.contentType) };
   }
 
-  async function decide(request) {
+  function requireJsonPost(request) {
     const viewer = requireViewer(request);
     if (request.origin !== origin) fail(403, 'forbidden_origin', '不接受来自其他网站的提交');
     if ((request.contentType || '').split(';')[0].trim().toLowerCase() !== 'application/json') fail(415, 'unsupported_type', '只接受 JSON');
     if (!(request.rawBytes > 0 && request.rawBytes <= MAX_BODY)) fail(413, 'too_large', '提交内容为空或太大');
+    return viewer;
+  }
+
+  async function eventGate(production, gateId) {
+    const mirror = await loadMirror(production, gateId);
+    const gate = JSON.parse(mirror.gateJson);
+    if (!gate.events || !gate.events.enabled) fail(409, 'events_disabled', '这一步没有启用逐步保存');
+    return { mirror, gate };
+  }
+
+  // Store what can be stored. A step that is submitted, a new version or a sentence that has since
+  // changed are not reasons to refuse: the event is a fact, and the Mac decides what it counts for.
+  async function postEvents(request) {
+    const viewer = requireJsonPost(request);
+    const body = request.body && typeof request.body === 'object' && !Array.isArray(request.body) ? request.body : {};
+    const { production, gate: gateId, events } = body;
+    const { mirror, gate } = await eventGate(production, gateId);
+    if (!Array.isArray(events) || events.length < 1 || events.length > MAX_EVENTS) fail(400, 'invalid_events', 'events 必须是 1 到 200 条事件');
+    const key = gateKey(production, gateId);
+    const receivedAt = new Date(now()).toISOString();
+    const stored = [], refused = [], docs = [];
+    for (const event of events) {
+      const problem = eventProblem(event, production, gateId);
+      if (problem) { refused.push({ eventId: event && typeof event.eventId === 'string' ? event.eventId : null, code: 'invalid_event', message: problem }); continue; }
+      stored.push(event.eventId);
+      docs.push([eventDocId(production, gateId, event, viewer.login), {
+        schemaVersion: 'sermon-review-cloud-event-v1', gateKey: key, production, gateId, eventId: event.eventId, state: 'queued', queue: key,
+        eventJson: JSON.stringify(event), reviewer: viewer, receivedAt, expiresAt: new Date(now() + 60 * 86400000),
+      }]);
+    }
+    const added = docs.length ? await store.createEvents(docs) : 0;   // create only: the same event sent again changes nothing
+    return { status: 200, json: { stored, refused, added, foldVersion: gate.events.foldVersion, counted: actorFor(mirror, viewer.login) !== null,
+      gate: { state: gate.state, revision: gate.revision } } };
+  }
+
+  // Everyone's events on a step: first the ones the Mac has taken in, in the Mac's order after the
+  // cursor, then the ones still waiting for the Mac, marked provisional.
+  async function getEvents(request) {
+    const viewer = requireViewer(request);
+    const { production, gate: gateId } = request.query;
+    const { mirror, gate } = await eventGate(production, gateId);
+    const text = request.query.cursor === undefined || request.query.cursor === '' ? '0' : request.query.cursor;
+    if (typeof text !== 'string' || !/^[0-9]{1,9}$/.test(text)) fail(400, 'bad_cursor', 'cursor 不对');
+    const key = gateKey(production, gateId);
+    // Waiting ones are read first: an event the Mac records between the two reads is then in the second.
+    const waiting = await store.listQueuedEvents(key, EVENT_PAGE);
+    const recorded = await store.listEventsAfter(key, Number(text), EVENT_PAGE);
+    const decisions = await store.listDecisions(key);
+    let cursor = Number(text);
+    const events = [];
+    for (const doc of recorded) {
+      const record = JSON.parse(doc.recordJson);
+      if (record.actor == null) {                           // stored before the sender was on the roster: resolved as the roster is now
+        const actor = actorFor(mirror, doc.login);
+        if (actor) Object.assign(record, { actor: actor.actor, actorName: actor.name, roles: actor.roles });
+      }
+      events.push(record);
+      cursor = Math.max(cursor, doc.seq);
+    }
+    for (const doc of waiting) {
+      const actor = actorFor(mirror, doc.reviewer && doc.reviewer.login);
+      events.push({ event: JSON.parse(doc.eventJson), actor: actor ? actor.actor : null, actorName: actor ? (actor.name || doc.reviewer.name || null) : null,
+        roles: actor ? actor.roles : [], receivedAt: doc.receivedAt, contentSha256: null, provisional: true });
+    }
+    const presented = presentGate(mirror, decisions, viewer, production, gateId);
+    return { status: 200, json: { events, cursor: String(cursor), more: recorded.length >= EVENT_PAGE, foldVersion: gate.events.foldVersion,
+      gate: { state: presented.state, revision: gate.revision } } };
+  }
+
+  async function decide(request) {
+    const viewer = requireJsonPost(request);
     const decision = request.body;
     if (!decision || typeof decision !== 'object' || Array.isArray(decision)) fail(400, 'invalid_decision', '决定必须是一个 JSON 对象');
     const key = gateKey(decision.production, decision.gateId);
@@ -233,6 +347,8 @@ export function createService({ store, config, secrets, verifyGoogleCode, now = 
     if ((method === 'GET' || method === 'HEAD') && path === '/api/gate') return gate(request);
     if ((method === 'GET' || method === 'HEAD') && path.startsWith('/files/')) return file(request);
     if (method === 'POST' && path === '/api/decisions') return decide(request);
+    if (method === 'POST' && path === '/api/events') return postEvents(request);
+    if ((method === 'GET' || method === 'HEAD') && path === '/api/events') return getEvents(request);
     return fail(404, 'not_found', '没有这个接口');
   };
 }

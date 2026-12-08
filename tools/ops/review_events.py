@@ -459,9 +459,17 @@ class EventStore:
             start = max(0, int(cursor or 0))
         except ValueError as exc:
             raise GateError(400, "bad_cursor", "cursor 不对") from exc
+        total, tail = self.tail(production, gate_id, start)
+        return {"events": [public_record(record) for record in tail], "cursor": str(total), "foldVersion": review_fold.FOLD_VERSION,
+                "gate": {"state": gate["state"], "revision": gate["revision"]}}
+
+    def tail(self, production: str, gate_id: str, start: int = 0) -> tuple[int, list[dict]]:
+        """(lines in the log, the records after the first `start` of them), each with its reviewer and
+        result key as the roster and the revisions say now. A record's place in the log is its order
+        on every machine: the hosted copy carries the same number."""
+        gate = self.store.gate(production, gate_id)
         lines = self.log(production, gate_id).lines()
         roster, bases = Roster.load(self.store), None
-        out = []
         for record in lines[start:]:
             if record.get("actor") is None:
                 actor = roster.actor(record.get("viewer") or {}, gate_id, gate.get("locale"))
@@ -471,9 +479,20 @@ class EventStore:
                 bases = self.bases(production, gate_id) if bases is None else bases
                 basis = bases.get(record["event"]["subject"]["key"])
                 record["resultKey"] = text_key(basis, record["event"]["text"]) if basis else None
-            out.append(public_record(record))
-        return {"events": out, "cursor": str(len(lines)), "foldVersion": review_fold.FOLD_VERSION,
-                "gate": {"state": gate["state"], "revision": gate["revision"]}}
+        return len(lines), lines[start:]
+
+    def hosted_reviewers(self, production: str, gate_id: str) -> dict:
+        """Who each sign-in is on this step, for the hosted site: it stores an event before this Mac
+        has seen it and has to show whose it is meanwhile. `open` means there is no roster, so every
+        whitelisted sign-in is its own reviewer."""
+        gate = self.store.gate(production, gate_id)
+        roster = Roster.load(self.store)
+        people = {}
+        for login in sorted(roster.by_login):
+            actor = roster.actor({"login": login, "source": "google"}, gate_id, gate.get("locale"))
+            if actor:
+                people[login] = {"actor": actor["id"], "name": actor["name"], "roles": actor["roles"]}
+        return {"open": roster.value is None, "byLogin": people}
 
     # ---- state
     def state(self, production: str, gate_id: str) -> dict:

@@ -7,13 +7,23 @@
 
 The Mac stays the authority. Every pass does two things, in this order:
 
-  pull   decisions stored by the hosted site as `queued` go through the same local store as a
-         decision posted over Tailscale (review_gates.Store.record_decision: open revision,
-         echoed hashes, one per revision). The cloud copy is then marked `recorded` or
-         `refused` with the reason, and the driver is started exactly as the local service does.
+  pull   review events the hosted site stored go into this Mac's log first (review_events.EventStore:
+         that is where an event gets its reviewer, its keys and its place in the order). Then the
+         decisions stored as `queued` go through the same local store and the same check as a
+         decision posted over Tailscale (review_gates.Store.record_decision: open revision, echoed
+         hashes, one per revision, and on a step with events the state this Mac computes). The
+         cloud copy is then marked `recorded` or `refused` with the reason, and the driver is
+         started exactly as the local service does.
   push   the overview (progress) and each step of the recent productions are written to the
          review database; the data each page shows and the media it lists are uploaded to the
-         private bucket under their SHA-256, never overwritten, never public.
+         private bucket under their SHA-256, never overwritten, never public. Every event in this
+         Mac's log, whichever way it came in, is written to the review database with its record,
+         in the log's order, so both entries end up holding the same events.
+
+Events on the hosted site are off until the config says `"reviewEvents": true`: turn it on only
+after the hosted function and pages that know api/events are deployed. While it is off the hosted
+page takes one decision per step as before, and a decision that ignores events other reviewers
+made over Tailscale is refused here with the reason.
 
 Nothing here writes a receipt or sets humanApproval: the driver still checks the hashes against
 the files before it acts. Credentials come from Application Default Credentials on this Mac
@@ -37,6 +47,7 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import notify  # noqa: E402
 import production_notices as notices  # noqa: E402
+import review_events  # noqa: E402
 import review_gates  # noqa: E402
 from review_gates import GateError, Store  # noqa: E402
 
@@ -47,6 +58,8 @@ LABEL = "org.sermonvideo.weekly-auto.cloud-sync"
 SUPPORT = Path.home() / "Library" / "Application Support" / "org.sermonvideo.weekly-auto"
 HEARTBEAT_SECONDS = 60
 RETAIN_DAYS = 60
+EVENT_PULL_PAGES = 10                                       # pages of queued events taken in one pass
+EVENT_PUSH_BATCH = 200                                      # records written in one atomic commit
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -88,9 +101,11 @@ class Sync:
     """One Mac, one work root, one cloud. `cloud` is FirebaseCloud in use and a fake in tests."""
 
     def __init__(self, store: Store, cloud, *, allow_logins: set[str] | None = None, on_decision=None,
-                 owner_emails: set[str] | None = None, notify_other=None,
+                 owner_emails: set[str] | None = None, notify_other=None, events: bool = False,
                  now=lambda: dt.datetime.now(dt.timezone.utc)):
         self.store, self.cloud = store, cloud
+        self.events = review_events.EventStore(store)
+        self.hosted_events = bool(events)                   # the hosted site takes and shows review events
         self.allow_logins = {login.lower() for login in (allow_logins or set())}
         self.owner_emails = {email.lower() for email in (owner_emails or set())}
         self.notify_other = notify_other
@@ -106,6 +121,7 @@ class Sync:
         self.state.setdefault("pushed", {})      # doc key -> fingerprint
         self.state.setdefault("beats", {})       # production -> last heartbeat epoch seconds
         self.state.setdefault("reviewerNotices", {})   # local decisionId -> the other-reviewer notice already sent
+        self.state.setdefault("events", {})      # doc key -> lines of that step's event log already written to the cloud
 
     def save(self) -> None:
         review_gates.write_json(self.state_path, self.state)
@@ -117,8 +133,58 @@ class Sync:
         return self.now() + dt.timedelta(days=RETAIN_DAYS)
 
     # ---- pull
+    def pull_events(self) -> list[str]:
+        """Events the hosted site stored, taken into this Mac's log and written back with their record.
+        Returns the productions where an opinion arrived after its step was applied: the driver has to
+        tell the owner."""
+        late: list[str] = []
+        limit = getattr(self.cloud, "EVENT_QUERY_LIMIT", 300)
+        for _ in range(EVENT_PULL_PAGES):
+            queued = self.cloud.queued_events()
+            taken: dict[tuple[str, str], set] = {}          # step -> cloud documents already in its log
+            for cloud_id, doc in queued:
+                reviewer = doc.get("reviewer") or {}
+                login = str(reviewer.get("login") or "").lower()
+                try:
+                    if reviewer.get("source") != "google" or not login:
+                        raise GateError(403, "not_a_reviewer", "云端事件没有带 Google 身份")
+                    if self.allow_logins and login not in self.allow_logins:
+                        raise GateError(403, "not_a_reviewer", "这个身份不能提交审核事件")
+                    event = json.loads(doc["eventJson"])
+                    step = (str(doc["production"]), str(doc["gateId"]))
+                    self.store.gate(*step)
+                    if step not in taken:
+                        taken[step] = {record.get("cloudId") for record in self.events.log(*step).lines()}
+                    if cloud_id in taken[step]:
+                        continue                            # in the log already; only its record is still to be written
+                    result = self.events.accept(*step, [event], {"login": login, "name": reviewer.get("name") or login, "source": "google"},
+                                                entry="cloud", received_at=doc.get("receivedAt") or None, cloud_id=cloud_id)
+                    if result["refused"]:
+                        raise GateError(400, result["refused"][0]["code"], result["refused"][0]["message"])
+                except GateError as error:
+                    self.cloud.mark_event(cloud_id, "refused", refusal={"code": error.code, "message": error.message}, at=self.iso())
+                    continue
+                except (KeyError, TypeError, ValueError):
+                    self.cloud.mark_event(cloud_id, "refused", refusal={"code": "invalid_event", "message": "云端事件读不出来"}, at=self.iso())
+                    continue
+                if not result["added"]:
+                    # The same event already came in another way; its record is under that copy's document.
+                    self.cloud.mark_event(cloud_id, "duplicate", at=self.iso())
+                    continue
+                taken[step].add(cloud_id)
+                if result["gate"]["state"] == "applied" and step[0] not in late:
+                    late.append(step[0])
+            for step in taken:
+                self.push_events(*step)                     # the record goes onto the same document and takes it out of the queue
+            if len(queued) < limit:
+                break
+        return late
+
+    def decision_viewer(self, reviewer: dict, login: str) -> dict:
+        return {"login": login, "name": reviewer.get("name") or login, "source": "google"}
+
     def pull(self) -> list[str]:
-        touched: list[str] = []
+        touched: list[str] = self.pull_events() if self.hosted_events else []
         for cloud_id, record in self.cloud.queued_decisions():
             reviewer = record.get("reviewer") or {}
             decision = record.get("decision")
@@ -130,7 +196,8 @@ class Sync:
                     raise GateError(403, "not_a_reviewer", "这个身份不能提交决定")
                 if not isinstance(decision, dict):
                     raise GateError(400, "invalid_decision", "决定必须是一个 JSON 对象")
-                local = self.store.record_decision(decision, {"login": login, "name": reviewer.get("name") or login, "source": "google"})
+                viewer = self.decision_viewer(reviewer, login)
+                local = self.store.record_decision(decision, viewer, check=review_events.decision_check(self.store, viewer))
             except GateError as error:
                 self.cloud.mark_decision(cloud_id, "refused", refusal={"code": error.code, "message": error.message}, at=self.iso())
                 continue
@@ -213,8 +280,35 @@ class Sync:
             for name in pool.map(lambda item: (self.cloud.put_object(*item), item[0])[1], todo):
                 self.state["uploaded"][name] = True
 
+    def push_events(self, production: str, gate_id: str) -> int:
+        """This step's log lines the cloud does not have yet, written in order. One commit is
+        all-or-nothing, so a page reading by order never sees a gap it would skip for good."""
+        key = f"{production}~{gate_id}"
+        done = int(self.state["events"].get(key, 0))
+        total, tail = self.events.tail(production, gate_id, done)
+        written = 0
+        for start in range(0, len(tail), EVENT_PUSH_BATCH):
+            docs = []
+            for offset, record in enumerate(tail[start:start + EVENT_PUSH_BATCH]):
+                seq = done + start + offset + 1
+                event_id = record["event"]["eventId"]
+                doc_id = record.get("cloudId") or f"{key}~{event_id}~m{record['contentSha256'][:16]}"
+                docs.append((doc_id, {"schemaVersion": "sermon-review-cloud-event-v1", "gateKey": key, "production": production,
+                                      "gateId": gate_id, "eventId": event_id, "state": "recorded", "queue": None, "seq": seq,
+                                      "order": f"{key}#{seq:09d}", "login": (record.get("viewer") or {}).get("login"),
+                                      "recordJson": json.dumps(review_events.public_record(record), ensure_ascii=False),
+                                      "recordedAt": self.iso(), "expiresAt": self.expires()}))
+            self.cloud.put_events(docs)
+            written += len(docs)
+            self.state["events"][key] = done + written
+        return written
+
     def push_gate(self, production: str, gate_id: str) -> bool:
-        descriptor = self.store.descriptor(production, gate_id, {"login": None, "name": None, "source": "local"})
+        gate = self.store.gate(production, gate_id)
+        live = self.hosted_events and self.events.enabled(gate)
+        viewer = {"login": None, "name": None, "source": "local"}
+        descriptor = self.store.descriptor(production, gate_id, viewer,
+                                           events=self.events.describe(production, gate_id, viewer) if live else None)
         data = descriptor.pop("data")
         last = descriptor.pop("lastDecision")
         for name in ("viewer", "assetsBase"):
@@ -236,6 +330,10 @@ class Sync:
         fields = {"production": production, "gateId": gate_id, "state": descriptor["state"], "revision": descriptor["revision"],
                   "gateJson": json.dumps(descriptor, ensure_ascii=False), "lastDecisionJson": json.dumps(last, ensure_ascii=False) if last else None,
                   "dataSha256": data_sha, "assets": assets}
+        if live:
+            # who each sign-in is on this step; the function never sends this list to a page
+            fields["reviewersJson"] = json.dumps(self.events.hosted_reviewers(production, gate_id), ensure_ascii=False, sort_keys=True)
+            self.push_events(production, gate_id)
         fingerprint = sha256_bytes(canonical(fields))
         if self.state["pushed"].get(key) == fingerprint:
             return False
@@ -334,14 +432,39 @@ class FirebaseCloud:
     def put_gate(self, key: str, fields: dict) -> None:
         self._patch(f"reviewGates/{key}", fields)
 
-    def queued_decisions(self):
-        query = {"structuredQuery": {"from": [{"collectionId": "reviewDecisions"}], "limit": 50,
+    EVENT_QUERY_LIMIT = 300
+
+    def _queued(self, collection: str, limit: int):
+        query = {"structuredQuery": {"from": [{"collectionId": collection}], "limit": limit,
                                      "where": {"fieldFilter": {"field": {"fieldPath": "state"}, "op": "EQUAL", "value": {"stringValue": "queued"}}}}}
         response = self.http.post(f"{self.base}:runQuery", json=query, timeout=30)
         response.raise_for_status()
         rows = [row["document"] for row in response.json() if "document" in row]
         rows.sort(key=lambda doc: doc.get("createTime", ""))
         return [(doc["name"].rsplit("/", 1)[1], self.decode({"mapValue": {"fields": doc.get("fields", {})}})) for doc in rows]
+
+    def queued_decisions(self):
+        return self._queued("reviewDecisions", 50)
+
+    def queued_events(self):
+        return self._queued("reviewEvents", self.EVENT_QUERY_LIMIT)
+
+    def mark_event(self, cloud_id: str, state: str, *, at: str, refusal: dict | None = None) -> None:
+        fields = {"state": state, "queue": None, "handledAt": at}
+        if refusal:
+            fields["refusal"] = refusal
+        self._patch(f"reviewEvents/{cloud_id}", fields, must_exist=True)
+
+    def put_events(self, docs: list[tuple[str, dict]]) -> None:
+        """One commit: every record is written or none is. Only the named fields are set, so the event
+        the hosted function stored (eventJson, reviewer, receivedAt) stays as it was."""
+        if not docs:
+            return
+        prefix = self.base.split("/v1/", 1)[1]              # projects/<p>/databases/<d>/documents
+        writes = [{"update": {"name": f"{prefix}/reviewEvents/{doc_id}", "fields": {name: self.encode(value) for name, value in fields.items()}},
+                   "updateMask": {"fieldPaths": sorted(fields)}} for doc_id, fields in docs]
+        response = self.http.post(f"{self.base}:commit", json={"writes": writes}, timeout=60)
+        response.raise_for_status()
 
     def mark_decision(self, cloud_id: str, state: str, *, at: str, local_decision_id: str | None = None, refusal: dict | None = None) -> None:
         fields = {"state": state, "handledAt": at}
@@ -429,7 +552,7 @@ def make_sync(args, config: dict) -> Sync:
     cloud = FirebaseCloud(config["projectId"], config["databaseId"], config["bucket"])
     apply = None if args.no_apply else review_gate_server.spawn_apply(args.work_root)
     owners = configured_owners(config)
-    return Sync(store, cloud, allow_logins=set(config.get("reviewers") or []), on_decision=apply,
+    return Sync(store, cloud, allow_logins=set(config.get("reviewers") or []), on_decision=apply, events=config.get("reviewEvents") is True,
                 owner_emails=set(owners), notify_other=other_reviewer_notifier(config, owners) if owners else None)
 
 

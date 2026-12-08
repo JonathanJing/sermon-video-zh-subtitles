@@ -166,17 +166,31 @@ export function createReview(gate, options = {}) {
     }
   }
 
+  // The hosted site shows an event before the production Mac has taken it in: such a copy is
+  // provisional (no keys yet, reviewer as the site knows them) and gives way to the Mac's record.
   async function pull() {
-    const reply = await request("GET", `api/events?production=${encodeURIComponent(gate.production)}&gate=${encodeURIComponent(gate.gateId)}&cursor=${encodeURIComponent(cursor)}`);
-    for (const record of reply.events || []) {
-      const held = known.get(record.event.eventId);
-      // two contents under one id: every machine keeps the same one (the smaller content hash)
-      if (!held || (record.contentSha256 || "") < (held.contentSha256 || "")) known.set(record.event.eventId, record);
-      mine.delete(record.event.eventId);
+    for (let more = true; more;) {
+      const reply = await request("GET", `api/events?production=${encodeURIComponent(gate.production)}&gate=${encodeURIComponent(gate.gateId)}&cursor=${encodeURIComponent(cursor)}`);
+      const waiting = new Set();
+      for (const record of reply.events || []) {
+        const id = record.event.eventId, held = known.get(id);
+        if (record.provisional) {
+          waiting.add(id);
+          if (!held) known.set(id, record);
+        } else if (!held || held.provisional || (record.contentSha256 || "") < (held.contentSha256 || "")) {
+          // two contents under one id: every machine keeps the same one (the smaller content hash)
+          known.set(id, record);
+        }
+        mine.delete(id);
+      }
+      // A provisional copy the site no longer lists was recorded (its record is in this reply or an
+      // earlier one) or refused by the Mac: either way the provisional copy no longer counts.
+      for (const [id, record] of known) if (record.provisional && !waiting.has(id)) known.delete(id);
+      cursor = reply.cursor;
+      more = reply.more === true;
+      if (reply.foldVersion !== FOLD_VERSION) status.outdated = true;
+      if (reply.gate) Object.assign(status, { state: reply.gate.state, revision: reply.gate.revision });
     }
-    cursor = reply.cursor;
-    if (reply.foldVersion !== FOLD_VERSION) status.outdated = true;
-    if (reply.gate) Object.assign(status, { state: reply.gate.state, revision: reply.gate.revision });
   }
 
   // Send what is waiting, then read what is new. One at a time; a failure leaves everything where it was.

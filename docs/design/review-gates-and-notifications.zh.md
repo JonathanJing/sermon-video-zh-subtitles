@@ -71,6 +71,8 @@ runbook 的 handoff 表原有五个 stage。`l0.decisions` 和 `l4.device-confir
 
 任务的状态：`pending`（机器还在准备）、`open`（等人）、`submitted`、`applied`、`changes_requested`（退回修改，改完出新版本）、`stale`（文件变了，这一版作废）、`skipped`（本期不需要）。
 
+**逐步保存的步骤（2026-12-08 起：英文表）。** 步骤启用审核事件后，审核者的每个动作单独保存，几位审核者可以同时审同一张表，页面上的状态由所有人的事件算出；决定仍然只有一个，生产机在第 1 步多做一次核对：用自己的事件重新算出结果，与决定里带的不一致就拒收并指出差异（`state_changed`）。驱动在第 2 步应用之前再算一次：提交之后又到了不同的意见，这次提交不生效，步骤按原版本内容重开（`decision.reopened_by_review`）；批准并应用之后才到的意见保存下来、不改动已生效的内容，只通知负责人（`decision.late_opinions`）。事件不是收据，`humanApproval` 仍只由收据给出。模型和规则见[多人同时审核](multi-reviewer-review-events.zh.md)。
+
 结论只有两种：`approved` 和 `changes_requested`。`approved` 要求确认项全部为真，schema 会拒绝带着假值的批准；页面在批准时把列出的确认项都记为真。按语言给结论的页面（发布后确认）把每种语言的结论放在内容里。
 
 ## 四、通知
@@ -126,6 +128,8 @@ runbook 的 handoff 表原有五个 stage。`l0.decisions` 和 `l4.device-confir
 | `decision.changes_requested` | passive | 发 | 不发 | 总览页 | [同行] 已收到修改要求 · {gateName} | {count} 处要改。改完会出新版本，再请你审。 |
 | `decision.rejected_stale` | timeSensitive | 发 | 发 | 该步骤的审核页 | [同行] 决定没有生效 · {gateName} | 你提交的时候文件刚好变了，这一版作废，没有产生批准。麻烦打开新版本再审一次。 |
 | `decision.failed` | timeSensitive | 发 | 发 | 总览页 | [同行] 决定没能应用 · {gateName} | {reason}。决定已经保存，不用重新提交。 |
+| `decision.reopened_by_review` | timeSensitive | 发 | 发 | 该步骤的审核页 | [同行] 按新意见重开 · {gateName} | 提交之后又收到不同的审核意见，这次提交没有生效，没有产生批准。已有的审核记录都在，打开页面只需要看标出的那几处。 |
+| `decision.late_opinions` | timeSensitive | 发 | 发 | 该步骤的审核页 | [同行] 批准之后收到新意见 · {gateName} | 有 {count} 条审核意见是在批准之后到的。它们已保存，没有改动任何已生效的内容。要不要采纳由你决定；采纳英文表的意见等于各语言的翻译和配音重做。 |
 | `stage.failed` | timeSensitive | 发 | 发 | 总览页 | [同行] 失败 · {stageName} | {errorClass}：{message}。已停在这一步，不会自动重试。 |
 | `stage.stalled` | timeSensitive | 发 | 发 | 总览页 | [同行] 可能卡住 · {stageName} | 最后一次进展是 {age} 前。先查进程，不要重启整条流程。 |
 | `resource.blocked` | timeSensitive | 发 | 发 | 总览页 | [同行] 配音没有开始 · 内存不够 | 可用 {available} GiB，需要 {required} GiB。关掉占内存的应用后会自动再试。 |
@@ -165,6 +169,8 @@ runbook 的 handoff 表原有五个 stage。`l0.decisions` 和 `l4.device-confir
 - 接收决定的本机服务 `tools/ops/review_gate_server.py`（只绑本机回环，由 Tailscale Serve 提供仅 tailnet 可见的 HTTPS）和审核任务存储 `tools/ops/review_gates.py`。
 - 自动驱动 `tools/ops/weekly_auto.py`，接了开工确认、英文表批准、整轨听审、发布授权和发布后确认；已装在生产机上并做过演练，见[周六自动开工](../weekly-auto-production.zh.md)。
 - 播客驱动 `tools/ops/sfa_review.py`（2026-12-01）：把一个播客 run 登记到同一个审核存储，打开 `l1.speakers`，批准后核对四个哈希、写回每种语言的句表，并生成 `sentence-first-speaker-mapping-v1` 收据；本机审核服务、决定提交与自动应用已用 2026-11-08 那期的副本演练通过。
+
+- 英文表的多人同时审核和逐步保存（2026-12-08，代码和测试；还没有装到生产机，也没有部署到托管站点）：审核事件、共享状态、批准前后的两次核对、审核证据文件、两条新通知，本机入口和托管入口都有。验证范围和没有验证的部分见[多人同时审核](multi-reviewer-review-events.zh.md)的「实现进度」。
 
 还没有：
 

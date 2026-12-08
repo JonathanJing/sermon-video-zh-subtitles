@@ -1,20 +1,27 @@
 // Two reviewers on the English table at the same time, in a real browser against the real service.
 // Run by tests/test_review_web_browser.py, which starts the service on a table made for the test:
-//   node tests/browser/english_two_reviewers.mjs <base url> <production> <gate id>
+//   node tests/browser/english_two_reviewers.mjs <base url> <production> <gate id> [hosted]
+// With `hosted` the base url is the hosted site's stand-in (tests/support/hosted_review_site.mjs): the two
+// sign in with a Google session there instead of coming in over Tailscale, and the same steps must hold.
 // Prints one JSON line with what was seen; exits non-zero on the first thing that is not as expected.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
-const [base, production, gateId] = process.argv.slice(2);
+const [base, production, gateId, entry] = process.argv.slice(2);
 const url = `${base}/english.html?production=${encodeURIComponent(production)}&gate=${encodeURIComponent(gateId)}`;
 const WAIT = { timeout: 15000 };                 // a page reads the other reviewer's events every 5 seconds
 
 const browser = await chromium.launch();
 const problems = [];
 async function reviewer(login, name) {
-  const context = await browser.newContext({ extraHTTPHeaders: { "Tailscale-User-Login": login, "Tailscale-User-Name": name }, viewport: { width: 420, height: 900 } });
+  const hosted = entry === "hosted";
+  const context = await browser.newContext({ extraHTTPHeaders: hosted ? {} : { "Tailscale-User-Login": login, "Tailscale-User-Name": name }, viewport: { width: 420, height: 900 } });
+  if (hosted) {
+    const reply = await (await fetch(`${base}/admin/session`, { method: "POST", body: JSON.stringify({ email: login, name }) })).json();
+    await context.addCookies([{ name: "__session", value: reply.cookie.slice("__session=".length), url: base }]);
+  }
   const page = await context.newPage();
   page.on("console", message => { if (message.type() === "error") problems.push(`${name}: ${message.text()}`); });
   page.on("pageerror", error => problems.push(`${name}: ${error.message}`));
