@@ -1,6 +1,6 @@
 # 单句词级焦点 POC：WordVoice x 现有讲员音色
 
-状态（2026-12-08）：脚手架、离线测试与调用冻结已通过；**模型未执行**（本机无 torch/CUDA，Spark SSH 超时）。
+状态（2026-12-08）：已在 mbp16（Apple Silicon，CPU 推理）跑通五臂并生成盲听页；**人工听审 pending**；声学 shadow 诊断显示焦点未按预期落位（见「本机实测」）。
 本目录是 shadow POC：`humanApproval=false`、`productionEligible=false`，不产生任何可发布音频，也不注册 adapter。
 
 ## 决策
@@ -59,13 +59,83 @@ ASR 回转写**只**作为 diagnostic 记录：机器音频听审已于 2026-10-
     W2  eng={"4": 0.38, "5": 0.88, "6": 0.88, "7": 0.88, "8": 0.38}  pit={"4": -0.1, "5": 0.3, "6": 0.3, "7": 0.3, "8": -0.1}
     W3  eng=(同 W2)  bnd={"4": "b4", "7": "b4"}
 
-## 本轮未执行（不要当作已验证）
+## 本机（mbp16，Apple Silicon）实测
 
-- **模型没有跑**：本机 64 GiB MacBook 无 torch、无 CUDA；ssh spark 连接超时。因此本目录没有音频、没有听审、没有 RESULTS 文件。
-- **没有验证「控制真的落在那三个字上」**：这只能由人耳判断；WordVoice 官方 demo 不是本项目的证据。
-- 没有做 W0 之外的音色对标；A0 的音色基线来自既有 POC，不是本轮的独立测量。
+环境：macOS 27.2.1 / arm64 / 10 核 / 64 GiB；torch 2.3.1（MPS 可用，但 CosyVoice 代码只认 cuda/cpu，本轮走 CPU）。
 
-## 在 GPU 主机上执行
+### 安装（不要 pip install -e .）
+
+pyproject 里含 onnxruntime_gpu、tensorrt_cu12、deepspeed、verl、ttsfrd、piper_phonemize 等 Linux-only 依赖，直接安装会在 macOS 失败。实测可用集合：
+
+    uv python install 3.10 && uv venv --python 3.10 .venv-wv
+    uv pip install --python .venv-wv/bin/python "torch==2.3.1" "torchaudio==2.3.1" "numpy<2"
+    uv pip install --python .venv-wv/bin/python onnxruntime openai-whisper inflect hyperpyyaml \
+      modelscope wetext torchcrepe "librosa==0.10.2" scipy matplotlib pypinyin cn2an \
+      "num2words==0.5.14" einops omegaconf conformer diffusers "transformers==4.51.3" \
+      safetensors tokenizers tiktoken "x_transformers==2.11.24" pyyaml regex rich six \
+      hydra-core "lightning==2.2.4" gdown pyarrow jiwer kaldialign s3tokenizer rootutils \
+      wget zhon pyworld "setuptools==75.8.0"
+
+四个必须记住的坑：
+
+1. setuptools 84 起移除了 pkg_resources，而 Matcha-TTS 的 instantiators 还在 import 它；必须锁 setuptools==75.8.0。
+2. hydra-core、lightning、gdown 不在 pyproject 的显式安装路径上，但 import 链会缺；缺一个就报 ModuleNotFoundError。
+3. get_dsp.extract_words_dsp 把 CREPE 的 device 硬编码成 cuda；本仓用 wordvoice_local.py 在进程内替换该函数，不修改上游文件。
+4. 权重共约 3.9 GB（mms_fa 1.26 GB + Fun-CosyVoice3-0.5B 2.7 GB + WordVoice 0.5B），实测下载约 3 分钟。
+
+### 运行
+
+    cd experiments/layer3-wordvoice-focus-poc
+    ../../artifacts/layer3-wordvoice-focus-poc/.venv-wv/bin/python render_wordvoice.py \
+      --plan plan.json --out-dir ../../artifacts/layer3-wordvoice-focus-poc/2026-12-08-u006 \
+      --allow-missing-source-plan --execute \
+      --wordvoice-repo ../../artifacts/layer3-wordvoice-focus-poc/WordVoice-main --device cpu
+    ../../artifacts/layer3-wordvoice-focus-poc/.venv-wv/bin/python diagnose_focus.py \
+      --plan plan.json --run-dir ../../artifacts/layer3-wordvoice-focus-poc/2026-12-08-u006 \
+      --wordvoice-repo ../../artifacts/layer3-wordvoice-focus-poc/WordVoice-main
+    python3 build_listen_page.py --run-dir ../../artifacts/layer3-wordvoice-focus-poc/2026-12-08-u006
+
+单臂约 53 秒（含约 12 秒模型加载，RTF 约 5.7）；五臂合计约 5 分钟；--arms 可只跑子集，收据会合并而不是覆盖。
+
+### 五臂产物（24 kHz）
+
+| 臂 | 时长 | RMS | 峰值 | 控制维度 |
+|---|---:|---:|---:|---|
+| A0 | 3.04s | 0.126 | 0.86 | 无（既有 Qwen 音频） |
+| W0 | 4.20s | 0.152 | 0.99 | 自由模式 |
+| W1 | 3.64s | 0.166 | 0.99 | dur |
+| W2 | 4.32s | 0.147 | 0.91 | eng, pit |
+| W3 | 5.56s | 0.136 | 0.99 | bnd, eng, pit |
+
+盲听页：artifacts/layer3-wordvoice-focus-poc/2026-12-08-u006/listen.html（5 候选、顺序按 plan hash 打乱、答案折叠）。
+
+### 声学 shadow 诊断（不是门线）
+
+用 MMS-FA 对每条音频做字级对齐后统计焦点字（压/倒/了）与邻字（声/撒）的 RMS 与中位 F0：
+
+| 臂 | 焦点减邻字 | 焦点 F0 | 邻字 F0 |
+|---|---:|---:|---:|
+| A0 | -0.08 dB | 117.8 Hz | 138.4 Hz |
+| W0 | +2.02 dB | 139.5 Hz | 141.6 Hz |
+| W1 | +1.10 dB | 136.1 Hz | 151.6 Hz |
+| W2 | -2.80 dB | 196.2 Hz | 216.4 Hz |
+| W3 | -3.60 dB | 210.5 Hz | 179.3 Hz |
+
+三条读出来的事实：
+
+1. W2/W3 的焦点字比邻字更轻，与请求方向相反；不能声称控制生效。
+2. W2/W3 的整句 F0 从约 130 Hz 抬到约 200 Hz，同一讲员不该有这种位移；显式 pit/eng 改变的是整句发声方式，而不是三个字。
+3. W1 反而比 W0 更短（3.64s vs 4.20s），说明 dur 值进入了整句规划，不是只作用于焦点词。
+
+注意：这些数字依赖 MMS-FA 对生成音频的字级对齐（无人工 Gold），只作弱证据；强调本身仍只能由人耳判断。
+
+### 仍未验证
+
+- **没有任何人工听审**：五条音频都还没被听过，音色像不像讲员、有没有接缝、重音听感如何，全部 pending。
+- 没有做 ABX 或 MUSHRA，也没有 WavLM 相似度（本机没有那份权重）。
+- 上表的三条读法还须先排除对齐误差：若 MMS-FA 在这几条音频上对错位，焦点字的 RMS 就不可信。
+
+## 在其它主机上执行（Linux + GPU）
 
     # 1) 环境（一次性）
     git clone https://github.com/XXH333/WordVoice-main.git && cd WordVoice-main

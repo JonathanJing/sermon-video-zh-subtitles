@@ -23,10 +23,16 @@ def sha256_file(path: Path) -> str:
 
 
 def wav_duration(path: Path) -> float:
-    import wave
+    """WordVoice writes float32 WAV, which the stdlib wave module rejects."""
+    try:
+        import soundfile
 
-    with wave.open(str(path), "rb") as handle:
-        return handle.getnframes() / float(handle.getframerate())
+        return float(soundfile.info(str(path)).duration)
+    except Exception:  # noqa: BLE001 - fall back to 16-bit PCM handling
+        import wave
+
+        with wave.open(str(path), "rb") as handle:
+            return handle.getnframes() / float(handle.getframerate())
 
 
 def build_calls(plan: dict, resolved: dict, run_dir: Path) -> list[dict]:
@@ -80,8 +86,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--root", type=Path, default=fc.REPO_ROOT)
     parser.add_argument("--allow-missing-source-plan", action="store_true")
-    parser.add_argument("--execute", action="store_true", help="needs a WordVoice checkout and GPU")
+    parser.add_argument("--execute", action="store_true", help="needs a WordVoice checkout")
     parser.add_argument("--wordvoice-repo", type=Path)
+    parser.add_argument("--device", default="cpu", help="cpu (default) or cuda:0")
+    parser.add_argument("--arms", nargs="*", help="subset of arm ids to render")
     args = parser.parse_args(argv)
 
     plan = json.loads(args.plan.read_text(encoding="utf-8"))
@@ -92,6 +100,11 @@ def main(argv: list[str] | None = None) -> int:
     run_dir.mkdir(parents=True, exist_ok=True)
 
     calls = build_calls(plan, resolved, run_dir)
+    if args.arms:
+        wanted = set(args.arms)
+        calls = [call for call in calls if call["armId"] in wanted]
+        if not calls:
+            raise SystemExit("--arms matched no wordvoice arm: %s" % sorted(wanted))
     manifest_path = run_dir / "manifest.json"
     plan_sha = hashlib.sha256(args.plan.read_bytes()).hexdigest()
     if manifest_path.exists():
@@ -115,11 +128,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.wordvoice_repo is None:
         raise SystemExit("--execute needs --wordvoice-repo")
     repo = args.wordvoice_repo.resolve()
-    sys.path.insert(0, str(repo))
     try:
-        import wordvoice_infer as wv  # type: ignore[import-not-found]
+        from wordvoice_local import prepare  # imported lazily: needs torch
+
+        wv = prepare(repo, device=args.device)
     except Exception as error:  # noqa: BLE001
-        raise SystemExit("cannot import wordvoice_infer from %s: %s" % (repo, error))
+        raise SystemExit("cannot prepare WordVoice from %s: %s" % (repo, error))
 
     receipts = []
     for call in calls:
@@ -161,8 +175,22 @@ def main(argv: list[str] | None = None) -> int:
     (run_dir / "receipt-A0.json").write_text(
         json.dumps(baseline, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    # merge with any receipts from earlier partial runs so a subset run does not drop arms
+    by_id = {}
+    for receipt_path in sorted(run_dir.glob("receipt-*.json")):
+        try:
+            payload = json.loads(receipt_path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        by_id[payload.get("armId")] = payload
+    by_id["A0"] = baseline
+    for receipt in receipts:
+        by_id[receipt["armId"]] = receipt
+    arm_order = [arm["id"] for arm in plan["arms"]]
     manifest["status"] = "rendered"
-    manifest["arms"] = [baseline] + receipts
+    manifest["arms"] = sorted(
+        by_id.values(), key=lambda row: arm_order.index(row["armId"]) if row.get("armId") in arm_order else 99
+    )
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("done: %d arms in %s" % (len(manifest["arms"]), run_dir))
     return 0
