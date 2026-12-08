@@ -349,3 +349,53 @@ def test_a_track_shared_on_the_site_adds_up_while_the_mac_is_away_and_the_mac_ag
     assert pending["reviewer"]["login"] == "ann@example.com" and pending["decision"]["payload"]["issueIds"] == ["s0004"]
     review_events.check_decision(mine, pending["decision"], actor=None, recheck=True)
     assert store.gate(PRODUCTION, TRACK_GATE)["state"] == "submitted"
+
+
+def test_answers_given_on_the_site_are_shared_while_the_mac_is_away_and_the_mac_agrees(tmp_path, site):
+    """The check after publishing through the hosted site: two reviewers each look at a language on
+    the site, one reports a problem, a third reads the other way on the same item. Their pages
+    compute the answers from what the site holds; the Mac, once back, computes the same and takes
+    the report."""
+    confirm = "l4.device-confirm"
+    store = review_gates.Store(tmp_path)
+    store.write_production({"production": PRODUCTION, "episode": {"sunday": "2026-12-06", "title": None, "speaker": None}})
+    bindings = {"pageId": "page-20261206", "contentSha256": "c" * 64}
+    data = {"pageId": "page-20261206", "locales": [{"locale": "zh-Hans"}, {"locale": "ko"}], "items": [{"key": "plays"}, {"key": "captions"}]}
+    index = review_events.fields_table(data, [{"id": f"{entry['locale']}:{item['key']}", "default": "default_ok", "about": bindings, "allowed": ["ok", "problem"]}
+                                              for entry in data["locales"] for item in data["items"]], [])
+    store.open_gate(PRODUCTION, gate_id=confirm, kind="confirm", title="发布后确认", bindings=bindings, data=data,
+                    events={"enabled": True, "policy": {}}, index=index)
+    started = []
+    sync, events = make_sync(store, site, started), review_events.EventStore(store)
+    sync.once([PRODUCTION])
+    ann, ben, cam = (HostedPage(site, PRODUCTION, confirm, name) for name in ("ann", "ben", "cam"))
+    assert ann.gate["kind"] == "confirm" and [field["id"] for field in ann.gate["data"]["fields"]] == ["zh-Hans:plays", "zh-Hans:captions", "ko:plays", "ko:captions"]
+    key = {field["id"]: field["key"] for field in ann.gate["data"]["fields"]}
+    page_state = lambda page: review_fold.fold(review_events.fold_table("confirm", page.gate["data"]), page.records(), page.gate["events"]["policy"])
+
+    ann.send("field", key["zh-Hans:plays"], "answer", value="ok")
+    ben.send("field", key["ko:plays"], "answer", value="ok")
+    ben.send("field", key["ko:captions"], "answer", value="problem", note="字幕慢了两句")
+    seen = page_state(ann)
+    assert all(record["provisional"] for record in ann.records()), "the Mac has taken none of this in yet"
+    assert seen["answers"] == {"zh-Hans:plays": "ok", "zh-Hans:captions": "default_ok", "ko:plays": "ok", "ko:captions": "problem"}
+    assert [(p["actor"], p["events"]) for p in seen["participants"]] == [("ann@example.com", 1), ("ben@example.com", 2)]
+    cam.send("field", key["ko:captions"], "answer", value="ok")              # it was fine on Cam's phone: the two differ
+    seen = page_state(ben)
+    assert seen["blockers"] == [{"code": "field_pending", "fields": ["ko:captions"]}] and "ko:captions" not in seen["answers"]
+
+    # Ben reports the problem from the site; the Mac takes the events first and then the report
+    local = Page(store, PRODUCTION, confirm, viewer("ben", "google"))
+    report = local.decision("changes_requested", key="hosted-confirm-0001", confirm_unfinished=True, state=seen)
+    report["payload"]["locales"]["ko"]["items"]["captions"] = "disputed"       # as confirm.mjs sends an item two reviewers answered differently
+    status, reply = ben.decide(report)
+    assert status == 202 and reply["outcome"] == "queued", reply
+    sync.once([PRODUCTION])
+    assert started == [PRODUCTION] and len(events.log(PRODUCTION, confirm).lines()) == 4
+    mine = events.state(PRODUCTION, confirm)
+    assert mine["answers"] == seen["answers"] and mine["blockers"] == seen["blockers"], "the page and the Mac computed the same thing"
+    assert not any(record.get("provisional") for record in ann.records())
+    [pending] = store.pending(PRODUCTION)
+    assert pending["reviewer"]["login"] == "ben@example.com" and pending["decision"]["kind"] == "confirm"
+    review_events.check_decision(mine, pending["decision"], actor=None, recheck=True)
+    assert store.gate(PRODUCTION, confirm)["state"] == "submitted"

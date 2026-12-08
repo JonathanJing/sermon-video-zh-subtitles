@@ -183,7 +183,10 @@ FIELD_KINDS = ("decisions", "confirm")                     # steps made of a few
 def fields_table(data: dict, offered: list[dict], earlier_indexes: list[dict]) -> dict:
     """The answers a step asks for, each with its content key, written into the page data.
 
-    `offered` is [{id, default, required?, about?}]. A field's key holds its id and the value the
+    `offered` is [{id, default, required?, about?, allowed?, multi?}]. `allowed` lists the values the
+    page offers for a question that is a choice (`multi`: any non-empty selection of them); an answer
+    outside them is kept like any other and stands in the way of an approval (not_offered), because
+    the driver would read a value it does not know as "none of these". A field's key holds its id and the value the
     page offers (or `about`, when the question is about something that is not a default: the
     published files of a check after publishing). A changed offer is a new key, so only that field
     is asked again; the keys the field had in earlier versions let the page show what was chosen then.
@@ -196,9 +199,26 @@ def fields_table(data: dict, offered: list[dict], earlier_indexes: list[dict]) -
         before = [found for found in before if found]
         fields.append({"id": entry["id"], "key": key, "default": entry["default"], "required": bool(entry.get("required")),
                        "changed": bool(before) and before[0] != key,
-                       "earlierKeys": list(dict.fromkeys(found for found in before if found != key))})
+                       "earlierKeys": list(dict.fromkeys(found for found in before if found != key)),
+                       **({"allowed": list(entry["allowed"]), "multi": bool(entry.get("multi"))} if "allowed" in entry else {})})
     data["fields"] = fields
     return {"schemaVersion": INDEX_SCHEMA, "kind": "fields", "fields": [{"id": field["id"], "key": field["key"]} for field in fields]}
+
+
+def not_offered(fields: list[dict], answers: dict) -> list[str]:
+    """The questions whose shared answer is not one of the values the page offers."""
+    found = []
+    for field in fields:
+        if "allowed" not in field or field["id"] not in answers:
+            continue
+        value, allowed = answers[field["id"]], field["allowed"]
+        if field.get("multi"):
+            ok = isinstance(value, list) and bool(value) and all(item in allowed for item in value)
+        else:
+            ok = value in allowed
+        if not ok and value != field.get("default"):
+            found.append(field["id"])
+    return sorted(found)
 
 
 KICKOFF_CHOICES = ("form", "locales", "sync", "publish", "speakerId")
@@ -208,7 +228,8 @@ def kickoff_offers(data: dict) -> list[dict]:
     """The answers a kickoff page asks for, from its data. Each language's title is its own answer, so
     a corrected title asks only that language again, and two reviewers can each fix a language."""
     locales = [option["value"] for choice in data["choices"] if choice["key"] == "locales" for option in choice["options"]]
-    return ([{"id": choice["key"], "default": choice["value"]} for choice in data["choices"]]
+    return ([{"id": choice["key"], "default": choice["value"], "allowed": [option["value"] for option in choice["options"]],
+              "multi": bool(choice.get("multi"))} for choice in data["choices"]]
             + [{"id": f"title:{locale}", "default": str(data["title"]["titles"].get(locale) or "")} for locale in locales]
             + [{"id": "titleFormat", "default": data["title"]["format"]},
                {"id": "window", "default": {"start": data["window"]["start"], "end": data["window"]["end"]}},
@@ -623,6 +644,12 @@ class EventStore:
         records, conflicts = self.records(production, gate_id)
         folded = review_fold.fold(fold_table(gate["kind"], data), records, (gate.get("events") or {}).get("policy"))
         folded["conflictingCopies"] = len(conflicts)
+        if folded.get("kind") == "fields":
+            # a check of the Mac's own, outside the shared state function: no page can send such an answer
+            unknown = not_offered(data.get("fields") or [], folded["answers"])
+            if unknown:
+                folded["blockers"] = folded["blockers"] + [{"code": "not_offered", "fields": unknown}]
+                folded["approvable"] = False
         return folded
 
     def late(self, production: str, gate_id: str) -> dict:
@@ -658,6 +685,42 @@ class EventStore:
                 "policy": review_fold.policy_with_defaults((gate.get("events") or {}).get("policy")),
                 "viewer": {"actor": me["id"], "name": me["name"], "roles": me["roles"]} if me else None,
                 "names": roster.names()}
+
+
+# ---- what the driver tells people about while a step is open
+DISAGREEMENTS = ("disagree", "resolve_conflict")
+
+
+def disagreements(state: dict) -> list[str]:
+    """The places where reviewers hold different positions that somebody has to settle before the
+    step can be approved, as stable labels. A question one reviewer left open, or one reviewer's
+    own two answers, is not a disagreement between people and is not listed."""
+    def differs(position: dict | None) -> bool:
+        return bool(position) and position.get("status") == "pending" and position.get("reason") in DISAGREEMENTS
+
+    found = []
+    for row in state.get("rows") or []:
+        found += [f"{name}:{row['id']}" for name in ("text", "cut") if differs(row.get(name) if isinstance(row.get(name), dict) else None)]
+    found += [f"span:{span['spanId']}" for span in state.get("spans") or [] if differs(span.get("answer"))]
+    found += [f"field:{field['id']}" for field in state.get("fields") or [] if differs(field.get("answer"))]
+    return sorted(found)
+
+
+def masked_login(login: str) -> str:
+    """A sign-in as a notice may show it: enough for the owner to tell which whitelist entry it is."""
+    name, at, domain = str(login or "").partition("@")
+    return (name[:1] + "***" + at + domain) if name else "***"
+
+
+def unlisted(records: list[dict]) -> dict:
+    """sign-in -> how many of its actions are kept without being counted, because the roster does
+    not name that sign-in as a reviewer of this step."""
+    found: dict[str, int] = {}
+    for record in records:
+        login = str((record.get("viewer") or {}).get("login") or "").lower()
+        if not record.get("actor") and login:
+            found[login] = found.get(login, 0) + 1
+    return found
 
 
 def public_record(record: dict) -> dict:

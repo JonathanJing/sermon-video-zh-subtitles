@@ -640,7 +640,7 @@ class PublishStages:
         if events:
             # One answer per language and item, about these published files: reviewers can each take a
             # language, and the page shows who looked at what. An item nobody answered is normal by default.
-            offered = [{"id": f"{locale}:{item['key']}", "default": "default_ok", "about": bindings}
+            offered = [{"id": f"{locale}:{item['key']}", "default": "default_ok", "about": bindings, "allowed": ["ok", "problem"]}
                        for locale in page["locales"] for item in data["items"]]
             index = review_events.fields_table(data, offered, review_events.EventStore(self.store).indexes(record["production"], "l4.device-confirm"))
         gate = self.store.open_gate(record["production"], gate_id="l4.device-confirm", kind="confirm", title=T("发布后确认", "After-publish check"),

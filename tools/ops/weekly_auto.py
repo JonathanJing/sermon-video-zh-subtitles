@@ -92,6 +92,7 @@ NEXT_AFTER_TRACKS = T("发布授权（还没有自动化，按 runbook 第 10 �
 def locale_name(locale: str) -> T:
     return T(notices.LOCALE_NAMES.get(locale, locale), review_gates.LOCALE_NAMES_EN.get(locale, locale))
 SUFFIX = {"zh-Hans": "zh", "ko": "ko", "es": "es"}
+NOTICE_GAP_MINUTES = 10                        # one notice per step and kind within this long (several reviewers on one step)
 LOCALE_STAGES = ("l3.tts.", "l3.repair.", "l3.finish.", "l3.sync.", "gate.track.")   # one of each per language, in kickoff order
 LAG_THRESHOLD = 8.0
 
@@ -1439,8 +1440,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             except StageError as exc:
                 if exc.error_class == "stale":
                     done("rejected_stale", message=exc.message)
-                    self.notice(record, exc.event if exc.event.startswith("decision.") else "decision.rejected_stale",
-                                kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"stale:{item['decisionId']}")
+                    if not (exc.event == "decision.reopened_by_review" and self.hold_reopened(record, gate_id)):
+                        self.notice(record, exc.event if exc.event.startswith("decision.") else "decision.rejected_stale",
+                                    kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"stale:{item['decisionId']}")
                     # the notice says "open the new version": build that version from what the files are now
                     again = {"decisions": ["gate.decisions", "wait.review"], "english": ["l1.scripture", "l1.rows", "gate.english", "wait.review"],
                              "track": [f"gate.track.{decision.get('locale')}", "wait.tracks"],
@@ -1454,6 +1456,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.log(record["production"], "decision.handled", decisionId=item["decisionId"], gate=gate_id,
                      outcome=self.store.outcome(record["production"], gate_id, item["decisionId"])["outcome"])
         self.late_review_events(record)
+        try:
+            self.review_step_notices(record)
+        except Exception as exc:  # noqa: BLE001 - telling people about a step never stops the production
+            self.log(record["production"], "notice.failed", noticeEvent="review.step_notices", error=type(exc).__name__)
 
     def check_against_events(self, record: dict, item: dict) -> None:
         """Before acting on a decision of a step that saves review events: compute the shared state
@@ -1485,21 +1491,95 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def late_review_events(self, record: dict) -> None:
         """Opinions that arrived after a step was approved are kept and applied to nothing. When they
-        would have changed the result, the owner is told once per new batch, with what acting on them costs."""
+        would have changed the result, the publish authorization lists them at once and the owner is
+        told: one notice per step for a burst, with the count as it is when the notice goes out."""
         events = review_events.EventStore(self.store)
-        told = record.setdefault("lateReviewEvents", {})
+        told, shown, fresh = record.setdefault("lateReviewEvents", {}), record.setdefault("lateOpinionsShown", {}), False
         for gate in self.store.gates(record["production"]):
             if not events.enabled(gate) or gate["state"] != "applied":
                 continue
             late = events.late(record["production"], gate["gateId"])
             count = len(late["events"])
-            if not late["changes"] or count <= told.get(gate["gateId"], 0):
+            if not late["changes"]:
                 continue
-            told[gate["gateId"]] = count
-            self.publish_sees_late_opinions(record)
+            if count > shown.get(gate["gateId"], 0):
+                shown[gate["gateId"]], fresh = count, True
+            if count <= told.get(gate["gateId"], 0):
+                continue
+            slot = self.notice_slot(record, gate["gateId"], "late")
+            if self.told_recently(slot):
+                continue                                       # more within a few minutes: the next pass tells it with the rest
+            slot["at"], told[gate["gateId"]] = review_gates.now_iso(), count
             self.log(record["production"], "decision.late_opinions", gate=gate["gateId"], count=count)
             self.notice(record, "decision.late_opinions", kind=gate["kind"], gate_id=gate["gateId"], locale=gate.get("locale"),
                         once=f"late:{gate['gateId']}:{gate['revision']}:{count}", count=count)
+        if fresh:
+            self.publish_sees_late_opinions(record)
+
+    # ---- notices about several reviewers on one step: one per step for a burst
+    def notice_slot(self, record: dict, gate_id: str, name: str) -> dict:
+        return record.setdefault("reviewNotices", {}).setdefault(gate_id, {}).setdefault(name, {})
+
+    def told_recently(self, slot: dict) -> bool:
+        """Whether this step got this kind of notice within the last few minutes (config
+        review.events.noticeGapMinutes). What is held back goes out with the driver's next pass
+        after that; the driver's LaunchAgent runs every five minutes."""
+        minutes = ((self.config.get("review") or {}).get("events") or {}).get("noticeGapMinutes", NOTICE_GAP_MINUTES)
+        at = slot.get("at")
+        return bool(at) and dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(at) < dt.timedelta(minutes=float(minutes))
+
+    def hold_reopened(self, record: dict, gate_id: str) -> bool:
+        """A step that was reopened by a new opinion a few minutes ago and is reopened again: the
+        second notice waits (review_step_notices sends one for all of them if the step still waits)."""
+        slot = self.notice_slot(record, gate_id, "reopened")
+        if self.told_recently(slot):
+            slot["held"] = slot.get("held", 0) + 1
+            self.log(record["production"], "notice.held", noticeEvent="decision.reopened_by_review", gate=gate_id, held=slot["held"])
+            return True
+        slot.update(at=review_gates.now_iso(), held=0)
+        return False
+
+    def review_step_notices(self, record: dict) -> None:
+        """What the people who are not on the page have to hear about a step that several reviewers
+        work on: that two of them disagree and somebody has to settle it (once per new place, one
+        notice per step for a burst), that the step was reopened again (held back by hold_reopened),
+        and that somebody's saved actions are not counted because the roster does not list them."""
+        events, production = review_events.EventStore(self.store), record["production"]
+        for gate in self.store.gates(production):
+            if not events.enabled(gate):
+                continue
+            gate_id, about = gate["gateId"], {"kind": gate["kind"], "gate_id": gate["gateId"], "locale": gate.get("locale")}
+            records, _ = events.records(production, gate_id)
+            for login, count in sorted(review_events.unlisted(records).items()):
+                tag = hashlib.sha256(login.encode("utf-8")).hexdigest()[:12]         # the sign-in itself stays out of the log
+                key = f"unlisted:{gate_id}:{tag}"
+                if key in record.setdefault("notices", {}):
+                    continue
+                self.log(production, "review.unlisted_reviewer", gate=gate_id, signIn=tag, count=count)
+                self.notice(record, "review.unlisted_reviewer", **about, once=key, who=review_events.masked_login(login), count=count)
+            held = (record.get("reviewNotices") or {}).get(gate_id, {}).get("reopened") or {}
+            if gate["state"] == "applied":
+                held.pop("held", None)                         # it went through since: nothing left to say
+            if gate["state"] != "open":
+                continue
+            now = review_gates.now_iso()
+            if held.get("held") and not self.told_recently(held):
+                held.update(at=now, held=0, told=held.get("told", 0) + 1)
+                self.notice(record, "decision.reopened_by_review", **about, once=f"reopened:{gate_id}:{held['told']}")
+            if not records:
+                continue
+            places = review_events.disagreements(events.state(production, gate_id))
+            slot = (record.get("reviewNotices") or {}).get(gate_id, {}).get("disagreement") or {}
+            if not places and not slot:
+                continue
+            slot = self.notice_slot(record, gate_id, "disagreement")
+            # a place that was settled and is disputed again is news again; one that stays disputed is not
+            known = [place for place in slot.get("places", []) if place in places] if slot.get("revision") == gate["revision"] else []
+            slot.update(revision=gate["revision"], places=known)
+            if set(places) - set(known) and not self.told_recently(slot):
+                slot.update(places=places, at=now, told=slot.get("told", 0) + 1)
+                self.log(production, "review.disagreement", gate=gate_id, revision=gate["revision"], count=len(places))
+                self.notice(record, "review.disagreement", **about, once=f"disagreement:{gate_id}:{slot['told']}", count=len(places))
 
     def rebuild_english(self, record: dict, item: dict, edits: dict | None = None) -> None:
         """Apply the edits of a request for changes to the candidate it was about, and queue the next review round."""

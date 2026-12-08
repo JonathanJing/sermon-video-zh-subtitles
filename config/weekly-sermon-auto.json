@@ -68,7 +68,8 @@
         "decisions",
         "confirm"
       ],
-      "policy": {}
+      "policy": {},
+      "noticeGapMinutes": 10
     }
   },
   "authorizations": {

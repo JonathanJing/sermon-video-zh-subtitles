@@ -147,7 +147,9 @@ async function onRefused(reply) {
     if (entry.kind === "field") marked.set(entry.id, t("提交时这一项刚有变化，请再看一眼", "This item changed just as you submitted; please look again"));
   }
   for (const blocker of details.blockers || []) {
-    const text = blocker.code === "problem_marked" ? t("这一项标了「有问题」", "This item is marked as a problem") : t("这一项看到的结果不一致", "The results for this item differ");
+    const text = blocker.code === "problem_marked" ? t("这一项标了「有问题」", "This item is marked as a problem")
+      : blocker.code === "not_offered" ? t("这一项记下的结果不是「正常」或「有问题」，请重新选一次", "The result recorded for this item is neither “fine” nor “problem”; please choose again")
+      : t("这一项看到的结果不一致", "The results for this item differ");
     for (const id of blocker.fields || []) marked.set(id, text);
   }
   update();

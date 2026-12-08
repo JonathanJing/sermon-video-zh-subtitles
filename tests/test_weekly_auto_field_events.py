@@ -160,6 +160,27 @@ def test_an_answer_after_the_kickoff_took_effect_is_kept_and_the_owner_is_told_o
     assert [title for title in titles(driver) if "批准之后收到新意见" in title] == ["[同行] 批准之后收到新意见 · 开工决定"]
 
 
+def test_an_answer_the_page_never_offered_is_kept_and_cannot_be_approved(driver, tmp_path):
+    """Found by the whole-Saturday simulation: a publish value the driver does not know was approved
+    and read as "no page", without a word. The Mac now refuses to approve on such an answer."""
+    start(driver)
+    ann, owner = Page(driver.store, NAME, KICKOFF, ANN), Page(driver.store, NAME, KICKOFF, OWNER)
+    field = ann.field("publish")
+    assert field["allowed"] == ["production_page", "dev_review", "none"] and field["multi"] is False
+    assert ann.field("locales")["multi"] is True and "allowed" not in ann.field("title:ko")
+    ann.choose("publish", "somewhere_else")
+    ann.choose("locales", [])
+    state = owner.state()
+    assert not state["approvable"] and state["blockers"] == [{"code": "not_offered", "fields": ["locales", "publish"]}]
+    error = refused(lambda: owner.decide(key="k" * 20, confirm_unfinished=True))
+    assert error.code == "state_changed" and error.details["blockers"][0] == {"code": "not_offered", "fields": ["locales", "publish"]}
+    ann.choose("publish", "dev_review"), ann.take_back("locales")
+    assert owner.state()["approvable"]
+    owner.decide(key="l" * 20, confirm_unfinished=True)
+    driver.advance(NAME)
+    assert kickoff(tmp_path)["decisions"]["publish"] == "dev_review"
+
+
 # ---------------------------------------------------------------- publish authorization
 def mark_late(driver, note="这一句的声音断了"):
     page = Page(driver.store, PUBLISHED, ZH, ANN)

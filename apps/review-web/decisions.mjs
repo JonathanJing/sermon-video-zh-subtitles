@@ -271,7 +271,9 @@ async function onRefused(reply) {
     if (entry.kind === "field") marked.set(entry.id, t("提交时这一项刚有变化，请再看一眼", "This changed just as you submitted; please look again"));
   }
   for (const blocker of details.blockers || []) {
-    const text = blocker.code === "field_changed" ? t("这一项的默认值变了，需要重新确认", "The default for this changed; it has to be confirmed again") : t("这一项选的不一样，需要先定下来", "This was chosen differently and has to be settled first");
+    const text = blocker.code === "field_changed" ? t("这一项的默认值变了，需要重新确认", "The default for this changed; it has to be confirmed again")
+      : blocker.code === "not_offered" ? t("这一项记下的答案不在页面给出的选项里，请重新选一次", "The answer recorded for this is not one of the options offered here; please choose again")
+      : t("这一项选的不一样，需要先定下来", "This was chosen differently and has to be settled first");
     for (const id of blocker.fields || []) marked.set(id, text);
   }
   update();
