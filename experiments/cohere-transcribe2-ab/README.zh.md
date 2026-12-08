@@ -7,11 +7,13 @@
 在 2026-12-02 这期播客证道（`if-i-had-more-time-jesus-will-begin-a-better-beginning`，2,318.164 秒、7,544 词、582 个单元）上，对同一份已人工批准的英文表：
 
 1. **时间戳：Cohere Transcribe 2 的强制对齐是本次四个臂里最准的。** 以 WhisperX 强制对齐为模型参照，词中点误差 P50/P95：生产时间轴（`whisper-1`）0.040/0.306 秒，Cohere 强制对齐 **0.031/0.144 秒**，Cohere 自出转写的时间戳 0.034/0.189 秒。Cohere 强制对齐 92.3% 的词落在参照的 0.1 秒内，生产时间轴为 75.3%。句首 P50 从 0.149 秒降到 0.061 秒。
+
+   2026-11-08 那期的三方定标（MFA 为参照）进一步确认了排序，而且差距比预期大：Cohere 强制对齐离 MFA 的词中点误差 P50/P95 = **0.010/0.055 秒**，WhisperX 0.033/0.103 秒，生产时间轴 0.055/0.235 秒；Cohere 在 5,080 个可比较词中更接近 MFA 的有 3,802 个（75%）。详见下文“三方定标”。
 2. **文本：不能取代现有 `gpt-transcribe` + 人工校正链路。** 对人工批准英文的 WER：`gpt-transcribe` 原始文本 0.895%、`whisper-1` 原始文本 4.765%、Cohere 逐字（verbatim）7.437%、Cohere 清理（clean）6.187%；按生产归一化（展开 gonna/wanna 等缩写、剔除语气词）后分别是 0.895%、4.752%、5.818%、6.147%。但见下面的口径警告：0.895% 这个数被“参考文本来自 `gpt-transcribe` 输出”严重压低，`whisper-1` 的 4.7% 才是可比的独立系统基线，Cohere 比它差约 1 个百分点。
 3. **clean 模式不一定更贴近人工稿。** 人工稿里没有任何 `um`/`uh`，但保留了 “I mean” 这类话语标记；clean 模式会把它们删掉，反而制造删除错误，所以生产归一化下 verbatim 更好。
 4. **成本与部署：全本地、Apache 2.0、单机可用。** M1 Max（MPS、float32）上整片转写 2,318 秒音频用 77.0 秒（30.1× 实时），强制对齐 137.8 秒（16.8× 实时）；权重 4.29 GB，无需 API 费用。
 
-**建议**：文本链路不动；时间轴把 Cohere 强制对齐作为 WhisperX 的并行候选（shadow）跑 2 期并人工抽查争议词，通过后再谈是否切默认。若要更快更小，先测 450M 的 Nano。
+**建议**：文本链路不动；时间轴**直接把 Cohere 强制对齐作为候选生产者**（它与 MFA 的一致性已超过 WhisperX：P95 0.055 对 0.103 秒），仍按既有门禁走人工批准后再切默认，不用先做两期 shadow。若要更快更小，先测 450M 的 Nano。
 
 ## 输入
 
@@ -90,13 +92,48 @@
 | 冷加载 | — | 约 45 秒 | — |
 | bf16 单次 60 秒调用 | 60 秒 | 5.13 秒 | 11.7×（同片 float32 为 10.4×） |
 
+## 三方定标（2026-11-08，有 MFA 参照）
+
+2026-12-02 那期的“谁更准”只能相对 WhisperX 说，因为该期没有第三方参照。2026-11-08 那期有 MFA 3.4.2 的独立对齐（460 单元 / 6,136 词），且本仓库此前已用它给 WhisperX 定过标，所以在这一期上重跑同口径的三方对比。
+
+- 参照：MFA 3.4.2，5,760 词；按既有口径剔除距 MFA 分块边缘 0.75 秒内的词，可比较 5,080 词。
+- 三个臂都对齐同一份人工批准英文、同一段 16 kHz 音频（2,147.05 秒）。
+- 本轮的 B 臂（WhisperX）和 C 臂（Cohere）都用本次 harness 重跑，保证词索引一致；A 臂是生产清单里的时间。
+
+| 臂 | 词数 | 词中点 P50 | P90 | P95 | ≤0.1 秒 | ≤0.2 秒 | 零/负时长 | 相邻重叠 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A 生产 `whisper-1` | 5,080 | 0.055 | 0.190 | 0.235 | 72.3% | 91.4% | 2 | 243 |
+| B WhisperX | 5,080 | 0.033 | 0.073 | 0.103 | 94.6% | 98.1% | 0 | 39 |
+| **C Cohere 强制对齐** | 5,080 | **0.010** | **0.030** | **0.055** | **97.9%** | **99.3%** | 0 | 31 |
+
+| 更接近 MFA 的词数 | A 生产 | B WhisperX | C Cohere |
+|---|---:|---:|---:|
+| 词中点 | 566 | 712 | **3,802** |
+| 词起点 | 594 | 433 | **4,053** |
+| 词终点 | 532 | 1,088 | **3,460** |
+
+| 句级边界（216 个双端被 MFA 覆盖的单元） | 句首 P50 / P95 / ≤0.2 秒 | 句尾 P50 / P95 / ≤0.2 秒 |
+|---|---|---|
+| A 生产 `whisper-1` | 0.100 / 0.463 / 72.2% | 0.065 / 0.265 / 90.7% |
+| B WhisperX | 0.051 / 0.421 / 84.7% | 0.044 / 0.501 / 84.7% |
+| **C Cohere 强制对齐** | **0.020 / 0.233 / 94.0%** | **0.010 / 0.160 / 95.8%** |
+
+补充证据：
+
+- **生产合成时间的 100 个词**（清单里 `synthetic_span`）：A 0.077/1.465 秒、B 0.043/0.338 秒、C 0.020/0.315 秒。生产时间轴的历史弱点在这批词上被放大到 1.5 秒。
+- **参照无关校验**：把每个词的跨度与音频能量对照，整词落在静音里——A 105 词（1.71%）、B 91 词（1.48%）、C **23 词（0.37%）**。这一项不依赖 MFA，独立支持同一排序。
+- **耗时**：B 臂 74.1 秒、C 臂 92.3 秒（同一台机器，C 在 MPS 上、B 在 CPU 上）。
+- **口径警告不变**：MFA 是第三方模型估计，不是人工 Gold；一致性不等于正确性。但两个独立对齐器在 5,080 个词上中位数只差 10 毫秒，比“Cohere 恰好和 MFA 犯同一个错”更可能解释为两者都贴近真实发声时刻。
+
 ## 口径与局限
 
 - **WER 参照有偏。** 人工批准英文是在 `gpt-transcribe` 输出上改的（人工只改了 0.9% 的 token），所以 0.895% 不是跨系统公平分数；`whisper-1` 与 Cohere 都被这个“锚定”文献压分。判断 Cohere 文本能否用，需要人工听读抽查，不能只看 WER。
 - **时间戳参照是模型，不是真值。** WhisperX 自身对 MFA 的 P95 是 0.092 秒，所以 Cohere 的真实误差可能比 0.144 秒更大；但排序（Cohere ≈ WhisperX 级、明显好于 `whisper-1` 时间轴）在 7,597 个词上稳定。
 - **强制对齐窗口带 0.35 秒 padding。** 83/582 个单元的首词贴在窗口起点；剔除这些单元后 P95 从 0.144 秒变为 0.140 秒，说明窗口边缘不是误差主因。
 - **转写按 240 秒分段。** 模型内部再按 35 秒静音点切分，接缝处可能把一个词切成两个 token；共约 66 个接缝，量级 <1% token。
-- **单期、双人播客音频。** 未覆盖多堂点远场、诗班音乐、会场 PA 回声等形态；未测 Nano（450M）。
+- **两期音频、两种形态。** 12-02 是双人播客，11-08 是整堂证道（含音乐与多人），但都来自同一系列、同一批麦克风；未覆盖其他堂点远场、诗会/合唱音乐、会场 PA 回声。未测 Nano（450M）。
+- **清单存在一处文本不一致（与本次打分无关，但值得修）。** 11-08 的 `u0021`：`english` 字段写 "Ophaug"，`words[].text` 与 `case.json` 写 "Opaag"；时间相同、词数相同，本次按位置映射，不影响结果。
+- **对齐窗口**：C 臂每个单元用 ±0.35 秒 padding 的窗口；11-08 的 460 个单元里没有出现首词贴窗沿的情况（12-02 那期是 83/582，剔除后 P95 不变）。
 
 ## 复现
 
@@ -142,6 +179,33 @@ python3 experiments/cohere-transcribe2-ab/score.py \
 python3 experiments/cohere-transcribe2-ab/variants.py   # 两档归一化的 WER
 ```
 
+三方定标（2026-11-08，复用既有 MFA 对齐）：
+
+```bash
+# WhisperX 与 Cohere 都在这一期上重跑，保证词索引一致
+python3 experiments/cohere-transcribe2-ab/build_whisperx_request.py \
+  --manifest artifacts/sentence-first-agent/20261108-sermon-source/layer1/anchor-manifest.json \
+  --audio artifacts/sentence-first-agent/20261108-sermon-source/media/sermon-16k.wav \
+  --out artifacts/cohere-transcribe2-ab/calib-1108/whisperx-request.json
+artifacts/whisperx-timeline-ab/runtime/bin/python tools/ops/whisperx_align_runtime.py \
+  --request artifacts/cohere-transcribe2-ab/calib-1108/whisperx-request.json \
+  --out artifacts/cohere-transcribe2-ab/calib-1108/whisperx-result.json
+cd artifacts/cohere-transcribe2-ab
+./runtime/bin/python cohere_fa.py --audio ../../artifacts/sentence-first-agent/20261108-sermon-source/media/sermon-16k.wav \
+  --manifest ../../artifacts/sentence-first-agent/20261108-sermon-source/layer1/anchor-manifest.json \
+  --out calib-1108/cohere-fa.json
+cd ../../..
+python3 experiments/cohere-transcribe2-ab/three_way.py \
+  --manifest artifacts/sentence-first-agent/20261108-sermon-source/layer1/anchor-manifest.json \
+  --whisperx artifacts/cohere-transcribe2-ab/calib-1108/whisperx-result.json \
+  --cohere artifacts/cohere-transcribe2-ab/calib-1108/cohere-fa.json \
+  --mfa artifacts/whisperx-timeline-ab/mfa-all-v3/mfa-aligned.json \
+  --out artifacts/cohere-transcribe2-ab/calib-1108/three-way.json \
+  --markdown artifacts/cohere-transcribe2-ab/calib-1108/three-way.md
+# 参照无关的静音校验
+artifacts/cohere-transcribe2-ab/runtime/bin/python artifacts/cohere-transcribe2-ab/calib-1108/silence_check.py
+```
+
 ## 产物（`artifacts/`，不入库）
 
 | 文件 | SHA-256 |
@@ -152,9 +216,13 @@ python3 experiments/cohere-transcribe2-ab/variants.py   # 两档归一化的 WER
 | `asr/full-clean-mps.json` | `c0413dfc…` |
 | `fa/full.json` | `f069b278…` |
 | `score.json` / `score.md` | `a68f378d…` / 见文件 |
+| `calib-1108/whisperx-result.json` | 见文件 |
+| `calib-1108/cohere-fa.json` | 见文件 |
+| `calib-1108/three-way.json` / `.md` | 见文件 |
 
 ## 下一步（未做）
 
-1. Nano（450M）同口径对比：本地听写与低配机部署。
-2. Cohere 强制对齐 vs WhisperX 在 2026-11-08 那期（有 MFA 参照）上的三方对比，补齐“谁更接近 MFA”。
-3. 人工听读抽查 Cohere 文本的替换/插入点，判断其文本能否进入 Layer 1 候选。
+1. **把 Cohere 强制对齐做成可插拔的候选生产者**：在 `source.whisperx_timeline` 上加 aligner 后端，候选包仍 `translationEligible=false`，走既有听审批准（时间轴变更会让 Layer 1 身份变化、所有 locale 下游失效，必须新 run）。
+2. **边界吸附规则**：约 24% 的句界附近有 ≥0.15 秒静音，可把切点吸附到静音中点；其余保留首词 `start`。切片 pad 从 0.08 秒提到 0.25–0.30 秒。
+3. Nano（450M）同口径对比：本地听写与低配机部署。
+4. 人工听读抽查 Cohere 文本的替换/插入点，判断其文本能否进入 Layer 1 候选。
