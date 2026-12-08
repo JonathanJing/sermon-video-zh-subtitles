@@ -200,6 +200,21 @@ def main() -> int:
     if edge_squeezed:
         attempts["word_squeezed_at_chunk_edge"] = edge_squeezed
 
+    # Global pass: chunk-local clamping can leave a tail word with no room at a
+    # chunk edge. Push the stream forward so the whole timeline is monotonic,
+    # positive and inside the audio; the shift is bounded by those edge cases.
+    cursor_time = 0.0
+    for chunk in out_chunks:
+        for word in chunk["words"]:
+            start = max(float(word["start"]), cursor_time)
+            end = max(float(word["end"]), start + 0.001)
+            end = min(end, audio_duration)
+            if end <= start:
+                start = max(0.0, end - 0.001)
+            word["start"] = round(start, 6)
+            word["end"] = round(end, 6)
+            cursor_time = end
+
     payload = {
         "schemaVersion": RESULT_SCHEMA,
         "model": {

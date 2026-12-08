@@ -29,7 +29,8 @@
 | 角色 | 组件 | 身份绑定 |
 |---|---|---|
 | 主选 | Cohere Transcribe 2 强制对齐（`CohereLabs/cohere-transcribe-2.0`） | HF revision + 权重 SHA-256 + 独立 runtime + 适配器 SHA-256 |
-| 备选/回退 | WhisperX 3.8.6 + `WAV2VEC2_ASR_BASE_960H` | 同上（已有生产实现） |
+| 默认 | Cohere 强制对齐（`--aligner` 默认值，2026-12-07 起） | 同上 |
+| 备选/回退 | WhisperX 3.8.6 + `WAV2VEC2_ASR_BASE_960H`（`--aligner whisperx`） | 同上（已有生产实现） |
 | 不选 | `whisper-1` 时间轴 | 仅作为历史父包保留 |
 
 依据（11-08 三方定标，MFA 参照，5,080 可比较词）：Cohere 词中点 P50/P95 = 0.010/0.055 秒，WhisperX 0.033/0.103，`whisper-1` 0.055/0.235；句首 P50/P95：0.020/0.233、0.051/0.421、0.100/0.463。参照无关的静音校验同向（整词落静音 0.37% / 1.48% / 1.71%）。
@@ -90,6 +91,7 @@ S 层产出的目录（不改名、不迁移旧包）：
 | 规则 | `packages/production/src/tongxing_production/source/timeline_rules.py` | 纯函数：静音解析、吸附（可选）、归一化、结构统计；`layer1-timeline-rules-v1` |
 | 生产者 | `source/whisperx_timeline.py` | `--aligner cohere|whisperx`、规则参数；收据写 `aligner` 与 `rules` 块 |
 | 播客入口 | 同一生产者的 `--anchor-manifest` 模式 | 没有 English Source Package 时直接修订锚点清单；`--approve` 写 `anchor-manifest.approved.json` |
+| 首轮词时间 | `tools/ops/cohere_asr_runtime.py` | 默认替代 OpenAI `whisper-1`：本地、无 API 费，输出 `build_anchor_manifest.py` 需要的 `{"word","start","end"}` 形状；粗时间只用于切句，最终时间仍由第二遍强制对齐决定 |
 | 切片 | `experiments/sentence-first-agent/slice_sentences.py`、`prepare_clip.py` | `--pad` 默认 0.25 秒、夹在 0.08–0.50；`slices.json` 记左右边距 |
 | 测试 | `tests/test_timeline_rules.py` | 13 项：静音解析、吸附边界、归一化、切片边距 |
 

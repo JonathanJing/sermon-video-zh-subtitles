@@ -45,6 +45,7 @@
 ### 1. 窗口与英文转写
 
 - 窗口由人工批准；片头片尾的纯音乐和赞助口播是否进窗口，由操作员明确决定并写进收据。
+- **2026-12-07 起默认首轮词时间用本地 Cohere ASR**（`tools/ops/cohere_asr_runtime.py`，Apache 2.0、无 API 费；M1 Max 上整期实测 43× 实时，约 54 秒），不再需要 OpenAI `whisper-1`。英文文本仍走 gpt-transcribe + 人工校正；`whisper-1` 只用于复现 2026-12-07 之前的 run。实测同一期只换首轮时间源：切出 580 单元（原 582）、7,544 词不变、90.4% 的句首差异在 0.5 秒内——句界本来就每周重新人工审，门禁不变。
 - 英文转写与词时间走正式入口：`tools/ops/run.py source.unified_stage` 加上既有 MFA，按计算策略 Spark 优先。不用说话人区分模型输出的文字代替正式 ASR。正式 ASR 若返回说话人轮次，只是按每个 180 秒分块各自编号的匿名标签，不能跨分块判断是不是同一人；整期的说话人归属由下面的独立说话人区分提供。
 
 ### 2. 说话人区分
@@ -76,6 +77,20 @@
 - 英文人工审核在同一轮里加审说话人归属；审核收据绑定路由文件的哈希。
 
 ### 7. 时间轴修订：用 Cohere 强制对齐重排词时间
+
+播客 Layer 1 的默认顺序（两遍 Cohere，全本地）：
+
+```bash
+# 1. 首轮：粗词时间（替代 whisper-1），产出 build_anchor_manifest.py 需要的 raw
+<cohere-runtime>/bin/python tools/ops/cohere_asr_runtime.py --media <source>/episode.mp4 \
+  --out <layer1>/cohere-raw.json
+# 2. 用 gpt-transcribe 文本 + 上一步词时间建锚点（脚本照常）
+python3 <layer1>/build_anchor_manifest.py --raw <layer1>/cohere-raw.json \
+  --text <layer1>/raw-gpt-transcribe.txt --segments <layer1>/diarization/segments-wrapped.json \
+  --mapping <layer1>/mapping.json --media <source>/episode.mp4 --out <layer1> \
+  --source-url <url> --date <date>
+# 3. 英文听审后，用批准文本做第二遍强制对齐，见下节
+```
 
 文本、单元、说话人、窗口都不变，只换词级时间轴时走[三层解耦](layer1-three-layer-decoupling.zh.md)的 S 层。播客链路的 Layer 1 通常只有锚点清单、没有 English Source Package，所以用 `--anchor-manifest` 模式：
 

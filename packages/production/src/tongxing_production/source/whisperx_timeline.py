@@ -1269,8 +1269,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--media", type=Path, help="override media path (must match the parent hash)")
     parser.add_argument("--window-start", type=float, help="must match the parent window")
     parser.add_argument("--window-end", type=float, help="must match the parent window")
-    parser.add_argument("--aligner", choices=("whisperx", "cohere"), default="whisperx",
-                        help="forced-alignment backend (default whisperx; new candidates should pass cohere)")
+    parser.add_argument("--aligner", choices=("whisperx", "cohere"), default="cohere",
+                        help="forced-alignment backend (default cohere; pass whisperx for the legacy path)")
     parser.add_argument("--runtime-python", default="",
                         help="isolated Python for the aligner (or WHISPERX_PYTHON / COHERE_PYTHON)")
     parser.add_argument("--adapter", type=Path, default=None,
@@ -1311,6 +1311,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.approve:
         _require(bool(args.approved_at), "approval_time_required")
         return approve(args)
+    if not args.runtime_python:
+        args.runtime_python = os.environ.get(
+            "COHERE_PYTHON" if args.aligner == "cohere" else "WHISPERX_PYTHON", "")
     _require(bool(args.runtime_python), "runtime_python_required")
     if args.anchor_manifest:
         _require(args.media is not None, "media_required_for_anchor_mode")

@@ -78,14 +78,14 @@ python3 experiments/sentence-first-agent/sfa.py start \
 
 生产者支持两个对齐后端，契约相同，只有身份和产物文件名不同：
 
-| 项 | `--aligner whisperx`（默认） | `--aligner cohere`（推荐用于新候选） |
+| 项 | `--aligner cohere`（默认，2026-12-07 起） | `--aligner whisperx`（旧路径/回退） |
 |---|---|---|
-| 适配器 | `tools/ops/whisperx_align_runtime.py` | `tools/ops/cohere_align_runtime.py` |
-| runtime | `WHISPERX_PYTHON` 或 `--runtime-python` | `COHERE_PYTHON` 或 `--runtime-python` |
-| 词文件 | `whisperx-words.json` | `cohere-words.json` |
-| 分段文件 | `whisperx-aligned-segments.json` | `cohere-aligned-segments.json` |
-| 收据 | `whisperx-timeline-receipt.json` | `cohere-timeline-receipt.json` |
-| 收据身份 | `runtime` 块 | `runtime` 块含 `weightsSha256` |
+| 适配器 | `tools/ops/cohere_align_runtime.py` | `tools/ops/whisperx_align_runtime.py` |
+| runtime | `COHERE_PYTHON` 或 `--runtime-python` | `WHISPERX_PYTHON` 或 `--runtime-python` |
+| 词文件 | `cohere-words.json` | `whisperx-words.json` |
+| 分段文件 | `cohere-aligned-segments.json` | `whisperx-aligned-segments.json` |
+| 收据 | `cohere-timeline-receipt.json` | `whisperx-timeline-receipt.json` |
+| 收据身份 | `runtime` 块含 `weightsSha256` | `runtime` 块 |
 
 两者都跑同一套确定性规则（`layer1-timeline-rules-v1`，见[三层解耦](layer1-three-layer-decoupling.zh.md)）：
 
@@ -100,13 +100,14 @@ python3 experiments/sentence-first-agent/sfa.py start \
 ### 1. 生成候选
 
 ```bash
+# 默认：Cohere 强制对齐（runtime 里装 transformers + torch）
 PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
   --english-source <layer1>/english-source.json \
-  --out <layer1>/layer1-whisperx \
-  --runtime-python "$WHISPERX_PYTHON"
+  --out <layer1>/layer1-cohere \
+  --runtime-python "$COHERE_PYTHON" --device mps
 ```
 
-`WHISPERX_PYTHON` 指向独立 runtime（Python 3.11 + `whisperx==3.8.6` + torch 2.8；本机为 `artifacts/whisperx-timeline-ab/runtime/bin/python`）。不要把它装进生产轻量 `.venv`。模型缓存约 3.3 GB（faster-whisper-large-v3 2.9 GB + wav2vec2 360 MB）。
+`COHERE_PYTHON` 指向独立 runtime（Python 3.11 + `transformers` main 分支 + torch；本机为 `artifacts/cohere-transcribe2-ab/runtime/bin/python`），权重约 4.3 GB。回退到 WhisperX 时显式传 `--aligner whisperx --runtime-python "$WHISPERX_PYTHON"`（Python 3.11 + `whisperx==3.8.6` + torch 2.8，模型缓存约 3.3 GB）。两者都不要装进生产轻量 `.venv`。
 
 ### 2. 检查与听审
 
