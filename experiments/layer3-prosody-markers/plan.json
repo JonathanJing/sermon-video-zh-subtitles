@@ -1,0 +1,155 @@
+{
+  "schemaVersion": "sermon-prosody-marker-plan-v1",
+  "status": "stage0-done",
+  "productionEligible": false,
+  "humanApproval": false,
+  "targetLocale": "zh-Hans",
+  "goal": "在既有讲员 Qwen3-TTS SFT checkpoint 上，用字符级韵律标记让焦点词可被听出，同时保持讲员音色",
+  "nonGoals": [
+    "不换模型、不引入第二个参考音",
+    "不做时间拉伸或事后拼接",
+    "不修改已批准的 Layer 2 文本",
+    "不用自动指标替代人工听审（机器音频听审已于 2026-10-28 退役）"
+  ],
+  "corpus": {
+    "stage1": {
+      "path": "artifacts/sermon-dubbing/2026-09-05-corpus-expansion",
+      "segments": 63,
+      "speechSeconds": 487.4,
+      "source": "experiments/sermon-dubbing-poc/TRAINING.zh.md 记录的扩充语料",
+      "note": "8.1 分钟，只够冒烟；Stage 1 只开 dur + pause"
+    },
+    "stage2": {
+      "target": "20-40 分钟已授权讲员中文录音",
+      "source": "TRAINING.zh.md 的可行性目标；需先盘点与逐段准入"
+    },
+    "requirement": "每条样本必须有经人工确认的中文朗读稿；英文原文或机器初翻不算"
+  },
+  "alphabet": {
+    "puaBase": "U+E000",
+    "order": [
+      "dur:0-4",
+      "f0:0-4",
+      "eng:0-2",
+      "pause:0-4",
+      "shape:0-2"
+    ],
+    "total": 21,
+    "stage1Dims": [
+      "dur",
+      "pause"
+    ],
+    "stage1Total": 10,
+    "placement": "pre-character for dur/f0/eng/shape; post-character for pause"
+  },
+  "thresholds": {
+    "dur_ratio": [
+      0.6,
+      0.9,
+      1.2,
+      1.6
+    ],
+    "f0_semitones": [
+      -3,
+      -1,
+      1,
+      3
+    ],
+    "eng_db": [
+      -3,
+      3
+    ],
+    "shape_semitone_per_sec": [
+      -0.5,
+      0.5
+    ],
+    "pause_seconds": [
+      0.05,
+      0.18,
+      0.4,
+      1
+    ]
+  },
+  "defaults": {
+    "dur": 2,
+    "f0": 2,
+    "eng": 1,
+    "shape": 1,
+    "pause": 0
+  },
+  "sparsity": "只在偏离默认档时写标记；无标记表示自然说话",
+  "refs": {
+    "stage0": "句内中位（占位，见于 extract_markers.py speaker_refs）",
+    "production": "讲员级中位，按讲员冻结并写进收据"
+  },
+  "split": {
+    "rule": "按整篇证道切 train/dev/test；同一篇的相邻片段不得跨 split",
+    "frozenTest": "沿用既有 untouched_test，不参与选 checkpoint"
+  },
+  "training": {
+    "entry": "Qwen3-TTS 官方 finetuning：prepare_data.py 编码音频 token，再对 Base 1.7B 做单讲员 SFT",
+    "firstRound": {
+      "batch": 1,
+      "lr": 0.000002,
+      "epochs": 1,
+      "attention": "sdpa"
+    },
+    "tokenizerCheck": "同一标记必须稳定映射到同一 token 序列；不稳定则改用 special token + resize embedding",
+    "hardware": "需要 GPU；Spark 当前不可达，本机（64 GiB，无 CUDA）只做 Stage 0"
+  },
+  "inference": {
+    "contract": "批准文本不变；标记写入独立口播形式，沿用 spokenText 机制并按 hash 绑定",
+    "planner": "确定性映射，不含 LLM：Layer 1 焦点证据 -> 目标语对齐 -> dur/pause 档位",
+    "outputs": [
+      "prosodyPlan",
+      "markedSpokenText"
+    ],
+    "forbidden": [
+      "改字",
+      "增删内容",
+      "改数字读法",
+      "时间拉伸"
+    ]
+  },
+  "gates": {
+    "reconstruction": "训练集外句子：字符时长 MAE <= 25ms、停顿位置 F1 >= 0.8；Stage 2 另加 F0 相关 >= 0.6",
+    "perceptibility": "盲听焦点词命中 >= 2/3（至少 6 条 held-out），同一人 >= 2/3，自然度不低于无标记版 -0.5",
+    "noRegression": "无标记文本输出与现 checkpoint 盲听无差异；读错不增加（ASR 仅诊断）",
+    "hardFail": "任一同一人 < 2/3 即判失败",
+    "labels": {
+      "reconstruction": "reconstruction_failed",
+      "perceptibility": "focus_not_perceivable",
+      "regression": "regression"
+    }
+  },
+  "stages": {
+    "s0": {
+      "scope": "抽标记 + 分布检查 + tokenizer 稳定性",
+      "hardware": "本机 CPU",
+      "estimate": "8 分钟语料约 10-20 分钟",
+      "status": "done"
+    },
+    "s1": {
+      "scope": "8 分钟语料，dur+pause，1 epoch",
+      "hardware": "GPU",
+      "status": "blocked-no-gpu"
+    },
+    "s2": {
+      "scope": "20-40 分钟语料，五维",
+      "hardware": "GPU 数小时",
+      "status": "pending"
+    }
+  },
+  "evidence": {
+    "stage0": {
+      "sample": "artifacts/layer3-prosody-markers/sample-unit0005-full.json",
+      "chars": 13,
+      "markers": 33,
+      "tests": "11 passed",
+      "observations": [
+        "unit-0005（Qwen 基线）的时长档位把重量放在 吼(3)/声(4)，压倒了 反而是 2/3/1；说明自然焦点未必落在我们原以为的动词上，抽取出的证据本身对 Layer 1 有价值",
+        "MMS-FA 对 3.04 秒 13 字的分配只覆盖约 1.3 秒语音，未分配的部分是静音与停顿；因此时长档位只能相对比较，不能当绝对时长"
+      ]
+    }
+  }
+}
