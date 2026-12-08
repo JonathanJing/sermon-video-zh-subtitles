@@ -12,7 +12,8 @@
 |---|---|---|---|
 | L1 英文转录 | OpenAI API（`--environment prod`） | `whisper-1` 提供词级时间；`gpt-4o-transcribe` 提供文本 | whisper-1：`verbose_json`，`timestamp_granularities=["word","segment"]`，`language=en`；gpt-4o-transcribe：`response_format=text`，每 240 s 在最近词界切块，单块上限 1400 s |
 | L2 逐句翻译 | Claude Code CLI | 2.1.325；`--model opus` → `claude-opus-5-5` | 每语 4 片、4 并发；`--permission-mode acceptEdits`；合并后另一 Opus 子代理只读审计 |
-| L3 Spark TTS | Qwen3-TTS 12Hz 1.7B Base | Registry revision `fd4b254…`；镜像 `nvcr.io/nvidia/pytorch:26.06-py3` | batch 8、seed 7、`--steps tts`；ASR 已退役；独占会话最低 96 GiB |
+| L3 Spark TTS（回退） | Qwen3-TTS 12Hz 1.7B Base | Registry revision `fd4b254…`；镜像 `nvcr.io/nvidia/pytorch:26.06-py3` | batch 8、seed 7、`--steps tts`；ASR 已退役；独占会话最低 96 GiB |
+| L3 本机 TTS（2026-12-08 起默认） | 同一模型的 MLX 8bit 转换版 | mlx-audio 0.6.10 + mlx 0.32.5；权重 `model.safetensors` sha256 `a5dc8be7…` | 逐句流式、seed 由句 id 决定、起跑 8 GiB；实测峰值 6.59 GB |
 
 ## L1 OpenAI 转录
 

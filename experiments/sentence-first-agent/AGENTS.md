@@ -155,7 +155,7 @@ artifacts/sentence-first-agent/<run>/
 2. 确认环境与导入：推荐 `tools/ops/bootstrap_sentence_first_env.sh` 建 `.venv-sfa`（uv + 锁定 `requirements-sfa.lock`，不做 editable 安装），本机脚本用 `PYTHONPATH="packages/production/src:." .venv-sfa/bin/python ...`；`--check` 会打印并校验 `tongxing_production` 的路径在 checkout 内。主 checkout 的 `.venv` 是 editable 安装（指向旧包），只作兜底；用 worktree 时务必用 `PYTHONPATH` 把当前 checkout 放最前。
 3. 确认 run 目录位置：`slices/slices.json` 存仓库相对路径（`artifacts/sentence-first-agent/<run>/slices/...`），所以 run 放在主 checkout 的 `artifacts/sentence-first-agent/`，所有本机步骤从仓库根运行；不要放 worktree。
 4. 要发布时确认 Firebase 与 ADC：`XDG_CONFIG_HOME=<可写 configstore 副本> firebase login:list` 和 ADC token 各一次；沙箱下 `~/.config/configstore` 不可写会让 firebase 报 “credentials no longer valid”。
-5. 确认配音机（mbp14）运行时与 checkpoint 存在（§1）。**本机内存是硬约束**：单副本 batch 8 要 free+inactive+speculative ≥ 15 GiB 才加载模型（2026-11-21 实测冷首窗峰值 15.6 GiB、13.7 GiB 起跑也能完成），`tts_sentences.py` 默认按设备取 15 GiB，不够就带着数字退出；开工前退出 Chrome 等重活，36 GiB 机身只允许一路。Spark 回退时另按会话预算（24 GiB 保留 + 每副本 9 GiB，8 副本 96 GiB），判断预算要在 `begin` 之后做（2026-10-30 实测带 llama-server 时 `inspect` 只看到 76 GiB 可用）。
+5. 确认配音机（mbp14）运行时与 checkpoint 存在（§1）。**本机内存是硬约束**：MLX 8bit 要 free+inactive+speculative ≥ 8 GiB 才加载模型（实测峰值 6.59 GB、驻留 3.14 GB），`tts_mlx.py` 不足就带着数字退出；开工前退出 Chrome 等重活，36 GiB 机身只允许一路。Spark 回退时另按会话预算（24 GiB 保留 + 每副本 9 GiB，8 副本 96 GiB），判断预算要在 `begin` 之后做（2026-10-30 实测带 llama-server 时 `inspect` 只看到 76 GiB 可用）。
 6. 确认发布与翻译的 CLI：`firebase --version`（发布用 `firebase deploy`；没有就 `npm i -g firebase-tools@15.29.0`）并 `firebase login:list`；`claude --version` 与 `claude auth status`（翻译用 Claude Code CLI；没有就 `npm i -g @anthropic-ai/claude-code@2.1.325`，再 `claude auth login`）。OpenAI 转录用 `--environment prod` 的启动器；`--check` 只验本地配置，模型可见性另用 models 列表确认 `gpt-transcribe`（还跑 timing 遍时加 `whisper-1`）。
 7. 确认 Synology 镜像没有漏点目录：`firebase/dev/public/.well-known/apple-app-site-association` 与 `firebase/production-overlay/public/.well-known/apple-app-site-association` 必须在；缺了就从锁定 checkout 复制（Synology 不落点目录），否则 baseline 的规范 AASA 覆盖会静默缺失。
 8. **仅 Spark 回退时**：Spark 上未登记的容器或服务会挡住独占会话：`h3image` 容器与 `h3-image-studio.service` 要在 `begin` 前停；`begin`/`resume-begin` 停 `spark-api`/`llama-server` 后单元可能是 `failed`（OOM-kill），用 `systemctl --user reset-failed <unit>` → `reconcile` → `resume-begin` 继续，不要新开 session。
@@ -309,12 +309,12 @@ python3 $EXP/tts_sentences.py --speech $RUN/speech.jsonl --checkpoint <checkpoin
 
 ### 1 开本机配音运行（不再需要 Spark 会话）
 
-2026-11-21 起本线配音在本机跑：第 6 步直接调用 `tts_sentences.py`，不需要 Spark 独占会话、上传或容器。
+2026-12-08 起本线配音在本机跑 MLX：第 6 步直接调用 `tts_mlx.py`，不需要 Spark 独占会话、上传或容器。
 
-1. 确认运行时：本机 `artifacts/model-routing/macbook-tts/runtime/bin/python`（符号链接到 `~/tts-runtime/venv`：CPython 3.12.16、torch 2.14.0、qwen-tts 0.1.1，2026-11-21 建，`torch.backends.mps.is_available()` 为 True），checkpoint 在 `artifacts/model-routing/macbook-tts/checkpoint-75d28`（→ `~/tts-runtime/checkpoint-75d28`）。这两个链接指向仓库外的 `~/tts-runtime`，清 `artifacts/` 不影响它们；2026-11-09 的 A/B 副本 `artifacts/local-tts-ab-20261109/{venv,inputs/checkpoint-eric}` 版本相同，只作备份，不再作为默认路径。
+1. 确认运行时：MLX 用 `~/tts-runtime/mlx/venv/bin/python`（mlx-audio 0.6.10 + mlx 0.32.5，2026-12-08 建），转换后的权重是 `~/tts-runtime/checkpoint-75d28-mlx8bit`（Eric）与 `checkpoint-b480bc6a-mlx8bit`（Steve）；仓库内的 `artifacts/model-routing/macbook-tts/runtime` 是 torch 回退运行时。这两个链接指向仓库外的 `~/tts-runtime`，清 `artifacts/` 不影响它们；2026-11-09 的 A/B 副本 `artifacts/local-tts-ab-20261109/{venv,inputs/checkpoint-eric}` 版本相同，只作备份，不再作为默认路径。
 2. 核对 checkpoint：按 Registry（`config/speaker-voice-registry.json`）的 `checkpointRef` 哈希逐个核对——Eric `75d28ce6…`、Steve `b480bc6a…`、John `3f722b17…`；第 6 步的 `--expect-checkpoint-sha256` 会在加载前直接拒绝不符的权重。本机已备 Eric（`checkpoint-75d28`，`75d28ce6…`）与 **Steve**（`checkpoint-b480bc6a`，`b480bc6a…`，2026-11-21 从 mbp16 的 Spark 备份拷入并核对）；John（`3f722b17…`）尚未落地，需要时先取到本机并核对哈希。
 3. 确认内存：`vm_stat` 的 free+inactive+speculative ≥ 15 GiB；不够就退出 Chrome 等重活，不要改门槛。36 GiB 机身只允许一路。
-4. 把渲染身份写进每个 run 的 `run.md`：模型 Registry `fd4b254…`、speaker checkpoint 哈希、`device=mps dtype=float32 seed=7 batch=8`、开始/结束时间、`tts-log.jsonl` 的内存首尾值。
+4. 把渲染身份写进每个 run 的 `run.md`：模型 Registry `fd4b254…`、MLX 8bit 权重哈希（`a5dc8be7…`）、mlx-audio/mlx 版本、`seed=7 streaming=1.0s`、开始/结束时间、`tts-log.jsonl` 的内存首尾值。
 5. **Spark 回退**（只有用户明确要求，或本机内存长期不够时）：用会话工具（`packages/production/src/tongxing_production/compute/spark_exclusive_session.py`）`status` 看有没有别人的会话，有就问用户，不要收尾别人的会话；`begin`/`finish` 开收自己的会话（`--session-id sfa-<run> --owner sentence-first-agent`），预算 96 GiB（24 + 9×8），`begin` 默认要 110 GiB 可用，腾不出就加 `--minimum-available-gib 96`。`begin` 会停 llama-server 等服务，判断预算要在 `begin` 之后做。停 `spark-api`/`llama-server` 后单元可能 `failed`，按 §0.5 第 8 条 reset-failed → reconcile → resume-begin，不要新开 session。所有容器经 `spark_queue.py`／`spark_session_job.py` 登记，收尾 `finish` 并按会话标签删掉停止的容器。
 
 ### 2 裁音频、拆句（本机）

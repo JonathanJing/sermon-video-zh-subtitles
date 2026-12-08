@@ -124,7 +124,7 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 - 发布后确认之前没有浏览器冒烟；回读和门禁只核对文件。
 - 转写提示词只有通用人名加当周英文讲题；两遍转写不一致的句子会在英文表页上标出来。机器不会自己改英文。
 - 本篇用词约定由 Opus 根据英文表写出，必须沿用 [`established-terms.json`](../experiments/sentence-first-agent/established-terms.json) 里已发布页面用过的写法；这个文件要在每次发布出现新的固定译名时补一行。约定里和它不一致的写法会被改回已发布的写法，改动记在约定文件的 `correctedToEstablished` 里。
-- 讲员的声音文件要先在生产机上：2026-11-25 mbp16 上只有 Eric Geiger 和 John Thomas 的，选其他讲员会被拦下。开工页判断「声音就位」和配音找声音文件看的是同一组文件夹：先是 `local.json` 的 `ttsRuntime`（没写就是 `~/tts-runtime`），再是部署检出的 `artifacts/model-routing/macbook-tts`；写了 `ttsRuntime` 就不再看 `~/tts-runtime`。放进或挪走声音文件会改变开工页给出的选项，已经提交、还没应用的开工决定随之作废，开工页重新打开。
+- 讲员的声音文件要先在生产机上：2026-11-25 mbp16 上只有 Eric Geiger 和 John Thomas 的，选其他讲员会被拦下。开工页判断「声音就位」和配音找声音文件看的是同一组文件夹：先是 `local.json` 的 `ttsRuntime`（没写就是 `~/tts-runtime`），再是部署检出的 `artifacts/model-routing/macbook-tts`；写了 `ttsRuntime` 就不再看 `~/tts-runtime`。放进或挪走声音文件会改变开工页给出的选项，已经提交、还没应用的开工决定随之作废，开工页重新打开。2026-12-08 起配音走 MLX：local.json 还要 ttsMlxPython，声音文件是 checkpoint-<sha 前缀>-mlx8bit（不是 torch checkpoint）；ttsBackend=torch 才回到旧的 batch 8 路径。
 - 驱动的阶段记录写在生产目录的 `journal.ndjson` 和 `outcome.json`；各语言运行目录里的脚本仍各自写 `run_status` 的记录，两边没有合并成一个面板。
 
 ## 出问题时
