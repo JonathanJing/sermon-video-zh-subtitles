@@ -1005,10 +1005,29 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def checkpoint_dir(self, sha: str) -> Path | None:
         for folder in self.checkpoint_folders():
             for path in sorted(folder.glob("checkpoint-*")) if folder.is_dir() else []:
+                if "mlx" in path.name:
+                    continue
                 prefix = path.name.removeprefix("checkpoint-")
                 if prefix and sha.startswith(prefix):
                     return path
         return None
+
+    def mlx_checkpoint_dir(self, sha: str) -> Path | None:
+        """The converted MLX model beside the torch checkpoint: checkpoint-<sha>-mlx8bit or -mlx."""
+        for folder in self.checkpoint_folders():
+            for path in sorted(folder.glob("checkpoint-*")) if folder.is_dir() else []:
+                if "mlx" not in path.name:
+                    continue
+                prefix = path.name.removeprefix("checkpoint-")
+                for suffix in ("-mlx8bit", "-mlx-bf16", "-mlx"):
+                    prefix = prefix.removesuffix(suffix)
+                if prefix and sha.startswith(prefix) and (path / "model.safetensors").is_file():
+                    return path
+        return None
+
+    def tts_runtime(self) -> str:
+        """MLX is the production renderer since 2026-12-08; torch stays as an explicit rollback."""
+        return (self.local.get("ttsBackend") or "mlx").lower()
 
     def series_names(self, zh_series: str | None) -> dict:
         """The series name per language, from the newest published page config of the same series."""
@@ -1183,6 +1202,13 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def tts_command(self, record: dict, locale: str) -> list:
         run, speaker = self.locale_run(record, locale), self.speaker(record)
+        if self.tts_runtime() == "mlx":
+            checkpoint = self.mlx_checkpoint_dir(speaker["sha"])
+            if checkpoint is None:
+                raise StageError("voice", f"{speaker['name']} 的 MLX 声音文件不在这台机器上", stageName=f"{notices.LOCALE_NAMES.get(locale, locale)}配音")
+            python = self.local.get("ttsMlxPython") or str(Path.home() / "tts-runtime" / "mlx" / "venv" / "bin" / "python")
+            return [python, EXP / "tts_mlx.py", "--speech", run / "speech.jsonl", "--checkpoint", checkpoint, "--out", run / "tts",
+                    "--seed", "7", "--streaming-interval", "1.0", "--min-available-gib", "8"]
         checkpoint = self.checkpoint_dir(speaker["sha"])
         if checkpoint is None:
             raise StageError("voice", f"{speaker['name']} 的声音文件不在这台机器上", stageName=f"{notices.LOCALE_NAMES.get(locale, locale)}配音")
@@ -1265,6 +1291,31 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.save(record)
         changed = worded["retranslate"] + worded["rerender"]
         if changed:
+            if self.tts_runtime() == "mlx":
+                # MLX has no batch identity to preserve: a changed sentence is re-synthesized on
+                # its own with its per-sentence seed. No window lookups, no batch log.
+                if not self.memory_admitted(record, locale, base):
+                    return "waiting"
+                self.restore_raw(run)
+                speaker, done = self.speaker(record), todo.setdefault("rendered", [])
+                for index, unit in enumerate(changed):
+                    if unit in done:
+                        continue
+                    self.worker(record, T(f"{name}重配", f"{name.en} re-dub"),
+                                T(f"第 {index + 1} / {len(changed)} 句", f"sentence {index + 1} of {len(changed)}"))
+                    self.step(record, f"重配 {locale} {unit}", [base[0], EXP / "repair_sentence.py", "--run", run, "--id", unit,
+                                                                "--locale", locale,
+                                                                "--voice", f"{speaker['key']}={base[base.index('--checkpoint') + 1]}",
+                                                                "--python", str(base[0]), "--apply"],
+                              cwd=self.work_root)
+                    for stale in ("tts-raw-before-trim", "tts-before-speed"):
+                        (run / stale / f"{unit}.wav").unlink(missing_ok=True)
+                    done.append(unit)
+                    self.save(record)
+                todo["rerenderedIds"] = sorted(set(changed))
+                todo["state"] = "done"
+                self.save(record)
+                return "done"
             batches = [json.loads(line) for line in (run / "tts" / "tts-batches.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
             windows = []
             for unit in changed:                            # the batch a sentence was first rendered in, as repair_sentence.py finds it

@@ -235,6 +235,8 @@ def main() -> int:
     parser.add_argument("--device", default="mps", help="with --local: torch device (default mps)")
     parser.add_argument("--dtype", choices=("float32", "bfloat16"), default="float32", help="with --local")
     parser.add_argument("--seed", type=int, default=7, help="with --local: base seed (same default as the queue)")
+    parser.add_argument("--python", default=str(Path.home() / "tts-runtime" / "mlx" / "venv" / "bin" / "python"),
+                        help="with --local: the MLX runtime python (tts_mlx.py)")
     parser.add_argument("--min-available-gib", type=float, default=15.0,
                         help="with --local: refuse to start below this much host memory")
     parser.add_argument("--checkpoint", help="legacy single-speaker checkpoint; use --voice for anything else")
@@ -296,10 +298,10 @@ def main() -> int:
                 subprocess.run(["ssh", *SSH_OPTIONS, remote_host, f"rm -rf {remote_dir}/tts"], check=True, timeout=120)
         if args.local:
             for key, checkpoint in voices:
-                run([sys.executable, str(HERE / "tts_sentences.py"),
+                run([args.python, str(HERE / "tts_mlx.py"),
                      "--speech", str(run_dir / "speech.jsonl"), "--checkpoint", str(checkpoint),
-                     "--out", str(run_dir / "tts"), "--device", args.device, "--dtype", args.dtype,
-                     "--seed", str(args.seed), "--batch-size", "8", "--only-speaker", key,
+                     "--out", str(run_dir / "tts"), "--seed", str(args.seed),
+                     "--only-speaker", key,
                      "--min-available-gib", str(args.min_available_gib)])
             run([sys.executable, str(HERE / "finish_run.py"), "--run", str(run_dir),
                  "--gap", "0.05", "--no-video"])

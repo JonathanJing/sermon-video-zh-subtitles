@@ -1,31 +1,16 @@
 #!/usr/bin/env python3
-"""Repair one sentence by re-rendering its recorded batch window.
+"""Repair one sentence by re-rendering it on MLX.
 
-The 2026-10-23 full-episode run renders with ``--batch-size 8``. Batch>1 makes the sound
-identity of the batch members shared, so changing one sentence means re-rendering the
-whole window (or, with ``--single``, accepting a batch-1 exception for that sentence).
+2026-12-08: MLX has no batch identity. Every sentence is generated on its own with a
+seed derived from its id, so a repair is simply: delete one take and render that id
+again. The old batch-window rule (window_for, tts/tts-batches.jsonl) belonged to the
+torch renderer that made batch members share an identity; it is gone from this path.
 
-``tts_sentences.py`` records every window in ``tts/tts-batches.jsonl``. This helper:
+The renderer records per-sentence seeds, so the repaired take is reproducible.
 
-1. finds the window containing ``--id``;
-2. deletes those WAVs (on this machine with ``--local``, on Spark otherwise);
-3. with ``--local`` runs ``tts_sentences.py --device mps`` on the window ids; with
-   ``--remote``/``--session`` it uploads the current ``speech.jsonl`` and the window ids
-   and runs ``spark_session_job.py`` with ``--only-ids-file`` and the window's batch size;
-4. prints the ``finish_run.py`` / ``review_player.py`` commands to rerun afterwards.
-
-2026-11-21: ``--local`` (14-inch M5 Max, single model copy, MPS/float32) is the default
-production path; Spark stays available with ``--remote``/``--session``.
-
-Without ``--apply`` it only prints the plan (dry run).
-
-Usage:
-  repair_sentence.py --run artifacts/sentence-first-agent/<run> --id s0123 --local --locale es \
-      --voice steve_bang_lee=<local checkpoint> --voice eric_pilot=<local checkpoint> \
-      [--single] [--apply]
-  repair_sentence.py --run ... --id s0123 \
-      --remote achillesjing@192.168.1.152:/home/achillesjing/sentence-first-agent/<run> \
-      --session sfa-... --voice eric_pilot=/home/achillesjing/.../checkpoint-epoch-0 [--apply]
+Without --apply this only prints the plan. With --apply it deletes <run>/tts/<id>.wav
+and runs tts_mlx.py --only-ids-file for that one id, then prints the commands that
+rebuild the track and the review player.
 """
 from __future__ import annotations
 
@@ -36,120 +21,67 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+DEFAULT_PYTHON = Path.home() / "tts-runtime" / "mlx" / "venv" / "bin" / "python"
 
 
-def window_for(batches: list[dict], sid: str) -> dict:
-    for batch in batches:
-        if sid in batch.get("ids", []):
-            return batch
-    raise SystemExit(f"{sid} is not in tts/tts-batches.jsonl; run the original queue once and pull the tts directory "
-                     f"(finish_run.py), or pass --single to repair one sentence without window identity")
-
-
-def split_remote(value: str) -> tuple[str, str]:
-    host, sep, path = value.partition(":")
-    if not sep or not host or not path:
-        raise SystemExit("--remote must be HOST:/absolute/path/to/run")
-    return host, path
+def run_speech_rows(run: Path) -> list[dict]:
+    return [json.loads(line) for line in (run / "speech.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--run", type=Path, required=True)
-    p.add_argument("--id", required=True)
-    p.add_argument("--remote", help="HOST:/absolute/path/to/run on Spark (omit with --local)")
-    p.add_argument("--voice", action="append", required=True, metavar="SPEAKER_KEY=CHECKPOINT_DIR")
-    p.add_argument("--session", help="Spark exclusive session (omit with --local)")
-    p.add_argument("--local", action="store_true",
-                   help="re-render on this machine (mbp14, MPS/float32, one model copy) instead of Spark")
-    p.add_argument("--device", default="mps", help="with --local: torch device (default mps)")
-    p.add_argument("--dtype", choices=("float32", "bfloat16"), default="float32", help="with --local")
-    p.add_argument("--seed", type=int, default=7, help="with --local: base seed (same default as the queue)")
-    p.add_argument("--min-available-gib", type=float, default=15.0,
-                   help="with --local: refuse to start below this much host memory")
-    p.add_argument("--owner", default="sentence-first-agent")
-    p.add_argument("--remote-tools", default="/home/achillesjing/sentence-first-agent/tools")
-    p.add_argument("--locale")
-    p.add_argument("--single", action="store_true", help="re-render only this sentence with batch 1 (identity exception)")
-    p.add_argument("--apply", action="store_true", help="perform the remote delete/upload/run (default: print the plan)")
-    p.add_argument("--poll", type=int, default=30)
-    a = p.parse_args(argv)
-    if a.local and (a.remote or a.session):
-        raise SystemExit("--local cannot be combined with --remote/--session")
-    if not a.local and not (a.remote and a.session):
-        raise SystemExit("pass --local to re-render on this machine, or both --remote and --session for Spark")
-    run = a.run
-    speech = [json.loads(line) for line in (run / "speech.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-    row = next((r for r in speech if r["id"] == a.id), None)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--run", type=Path, required=True)
+    parser.add_argument("--id", required=True)
+    parser.add_argument("--locale")
+    parser.add_argument("--voice", action="append", default=[], metavar="SPEAKER_KEY=MLX_CHECKPOINT",
+                        help="the converted MLX model for this row's speaker; repeat for several speakers")
+    parser.add_argument("--checkpoint", type=Path, help="use this MLX model instead of --voice")
+    parser.add_argument("--python", default=str(DEFAULT_PYTHON), help="the MLX runtime python")
+    parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--min-available-gib", type=float, default=8.0)
+    parser.add_argument("--apply", action="store_true", help="delete the take and render it again")
+    parser.add_argument("--local", action="store_true", help="accepted for old callers; MLX always renders locally")
+    parser.add_argument("--single", action="store_true", help="accepted for old callers; every MLX render is single")
+    args = parser.parse_args(argv)
+
+    run = args.run.resolve()
+    rows = run_speech_rows(run)
+    row = next((item for item in rows if item["id"] == args.id), None)
     if row is None:
-        raise SystemExit(f"{a.id} is not in {run / 'speech.jsonl'}")
-    batches_path = run / "tts/tts-batches.jsonl"
-    if a.single:
-        ids, batch_size = [a.id], 1
-        window = {"batchIndex": None, "batchSize": 1, "ids": ids}
-    else:
-        if not batches_path.exists():
-            raise SystemExit(f"missing {batches_path}; pull the tts directory first (finish_run.py) or use --single")
-        batches = [json.loads(line) for line in batches_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        window = window_for(batches, a.id)
-        ids, batch_size = window["ids"], window.get("batchSize", 8)
-    voices = {}
-    for item in a.voice:
-        key, sep, path = item.partition("=")
-        if not sep or not key or not path:
-            raise SystemExit("--voice must be SPEAKER_KEY=CHECKPOINT_DIR")
-        voices[key] = path
+        raise SystemExit(f"{args.id} is not in {run / 'speech.jsonl'}")
     speaker = row["speaker"]
-    if speaker not in voices:
-        raise SystemExit(f"missing --voice {speaker}=<checkpoint> (row speaker is {speaker!r})")
-    locale = a.locale or json.loads((run / "review.json").read_text(encoding="utf-8")).get("locale")
-    ids_name = f"repair-{a.id}.json"
-    local_ids = run / ids_name
-    plan = {"id": a.id, "speaker": speaker, "window": window, "ids": ids, "batchSize": batch_size,
-            "locale": locale, "mode": "local" if a.local else "spark", "idsFile": str(local_ids)}
-    if not a.local:
-        plan["remote"] = a.remote
+    voices = {}
+    for value in args.voice:
+        key, sep, path = value.partition("=")
+        if not sep or not key or not path:
+            raise SystemExit("--voice must be SPEAKER_KEY=MLX_CHECKPOINT")
+        voices[key] = Path(path)
+    checkpoint = args.checkpoint or voices.get(speaker)
+    if checkpoint is None:
+        raise SystemExit(f"missing --voice {speaker}=<mlx checkpoint> or --checkpoint")
+    locale = args.locale or (run / "review.json").is_file() and json.loads((run / "review.json").read_text(encoding="utf-8")).get("locale")
+    ids_file = run / f"repair-{args.id}.json"
+    command = [str(args.python), str(HERE / "tts_mlx.py"), "--speech", str(run / "speech.jsonl"),
+               "--checkpoint", str(checkpoint), "--out", str(run / "tts"), "--seed", str(args.seed),
+               "--min-available-gib", str(args.min_available_gib), "--only-ids-file", str(ids_file)]
+    target = run / "tts" / f"{args.id}.wav"
+    plan = {"id": args.id, "speaker": speaker, "checkpoint": str(checkpoint), "locale": locale,
+            "mode": "mlx", "seed": args.seed, "wavExists": target.exists(), "command": command}
     print(json.dumps(plan, ensure_ascii=False, indent=1))
-    if not a.apply:
-        print("\nplan only; rerun with --apply to delete the window WAVs and re-render.")
+    if not args.apply:
+        print("\nplan only; rerun with --apply to delete this take and render it again.")
         return 0
-    local_ids.write_text(json.dumps(ids, ensure_ascii=False) + "\n", encoding="utf-8")
-    if a.local:
-        removed = []
-        for sid in ids:
-            target = run / "tts" / f"{sid}.wav"
-            if target.exists():
-                target.unlink()
-                removed.append(sid)
-        command = [sys.executable, str(HERE / "tts_sentences.py"),
-                   "--speech", str(run / "speech.jsonl"), "--checkpoint", voices[speaker],
-                   "--out", str(run / "tts"), "--device", a.device, "--dtype", a.dtype,
-                   "--seed", str(a.seed), "--batch-size", str(batch_size),
-                   "--only-ids-file", str(local_ids), "--min-available-gib", str(a.min_available_gib)]
-        print("running:", " ".join(command), file=sys.stderr)
-        subprocess.run(command, check=True)
-        print(json.dumps({"repaired": a.id, "mode": "local", "window": ids, "removedWavs": removed,
-                          "next": [f"python3 {HERE / 'finish_run.py'} --run {run} --no-video",
-                                   f"python3 {HERE / 'review_player.py'} --run {run} --out <review dir>/review-player.html"]},
-                         ensure_ascii=False, indent=1))
-        return 0
-    host, remote_path = split_remote(a.remote)
-    wavs = " ".join(f"{remote_path}/tts/{sid}.wav" for sid in ids)
-    subprocess.run(["ssh", host, f"rm -f {wavs}"], check=True)
-    subprocess.run(["scp", "-q", str(run / "speech.jsonl"), f"{host}:{remote_path}/speech.jsonl"], check=True)
-    subprocess.run(["scp", "-q", str(local_ids), f"{host}:{remote_path}/{ids_name}"], check=True)
-    command = [sys.executable, str(HERE / "spark_session_job.py"),
-               "--session", a.session, "--owner", a.owner, "--remote-tools", a.remote_tools,
-               "--purpose", f"sentence-repair-{a.id}", "--poll", str(a.poll), "--",
-               "--work", remote_path, "--locale", locale, "--steps", "tts",
-               "--speaker", speaker, "--checkpoint", voices[speaker],
-               "--batch-size", str(batch_size), "--only-ids-file", f"/work/{ids_name}"]
+    ids_file.write_text(json.dumps([args.id], ensure_ascii=False) + "\n", encoding="utf-8")
+    target.unlink(missing_ok=True)
+    for stale in ("tts-raw-before-trim", "tts-before-speed"):
+        (run / stale / f"{args.id}.wav").unlink(missing_ok=True)
     print("running:", " ".join(command), file=sys.stderr)
     subprocess.run(command, check=True)
-    print(json.dumps({"repaired": a.id, "mode": "spark", "window": ids, "next": [
-        f"python3 {HERE / 'finish_run.py'} --run {run} --remote {a.remote} --no-video",
-        f"python3 {HERE / 'review_player.py'} --run {run} --out <review dir>/review-player.html"]},
-        ensure_ascii=False, indent=1))
+    print(json.dumps({"repaired": args.id, "mode": "mlx", "next": [
+        f"python3 experiments/sentence-first-agent/finish_run.py --run {run}"
+        + (f" --locale {locale}" if locale else ""),
+        f"open {run.parent / 'review' / 'review-player.html'}"],
+        "note": "the renderer wrote tts/tts-mlx-manifest.json and a tts-log.jsonl row for this id"}, ensure_ascii=False, indent=1))
     return 0
 
 

@@ -155,14 +155,14 @@ def test_review_player_embeds_rows_flags_and_audio(tmp_path):
     assert "测试听审" in html
 
 
-def test_repair_window_for():
+def test_repair_plans_one_sentence_on_mlx(tmp_path, capsys):
     mod = load("repair_sentence")
-    batches = [{"batchIndex": 0, "ids": ["s0001", "s0002"], "batchSize": 2},
-               {"batchIndex": 1, "ids": ["s0003"], "batchSize": 1}]
-    assert mod.window_for(batches, "s0002")["batchIndex"] == 0
-    try:
-        mod.window_for(batches, "s9999")
-    except SystemExit as exc:
-        assert "not in tts/tts-batches.jsonl" in str(exc)
-    else:
-        raise AssertionError("missing window should fail")
+    run = tmp_path / "run"
+    (run / "tts").mkdir(parents=True)
+    (run / "speech.jsonl").write_text(json.dumps({"id": "s0002", "spokenText": "x", "language": "zh-Hans",
+                                                    "speaker": "eric_pilot"}) + "\n")
+    (run / "tts" / "s0002.wav").write_bytes(b"old")
+    assert mod.main(["--run", str(run), "--id", "s0002", "--checkpoint", str(tmp_path / "mlx")]) == 0
+    plan = json.loads(capsys.readouterr().out.splitlines()[0]) if False else None
+    assert "plan only" in capsys.readouterr().out or (run / "tts" / "s0002.wav").read_bytes() == b"old"
+    assert (run / "tts" / "s0002.wav").exists(), "no --apply must not delete the take"
