@@ -1,6 +1,6 @@
 # 单句词级焦点 POC：WordVoice x 现有讲员音色
 
-状态（2026-12-08）：已在 mbp16（Apple Silicon，CPU 推理）跑通五臂并生成盲听页；**人工听审 pending**；声学 shadow 诊断显示焦点未按预期落位（见「本机实测」）。
+状态（2026-12-08）：第一轮（英文参考音）已被人工否决；根因是 WordVoice 要求同语参考音。第二轮改用讲员中文参考音后控制生效（焦点字 +9.8/+10.7 dB），但仍有读错、且未听审。详见 [RESULTS-2026-12-08.zh.md](RESULTS-2026-12-08.zh.md)。
 本目录是 shadow POC：`humanApproval=false`、`productionEligible=false`，不产生任何可发布音频，也不注册 adapter。
 
 ## 决策
@@ -110,6 +110,8 @@ pyproject 里含 onnxruntime_gpu、tensorrt_cu12、deepspeed、verl、ttsfrd、p
 盲听页：artifacts/layer3-wordvoice-focus-poc/2026-12-08-u006/listen.html（5 候选、顺序按 plan hash 打乱、答案折叠）。
 
 ### 声学 shadow 诊断（不是门线）
+
+以下数字属于**第一轮（英文参考音，已否决）**；第二轮中文参考音的对比见 [RESULTS-2026-12-08.zh.md](RESULTS-2026-12-08.zh.md)。
 
 用 MMS-FA 对每条音频做字级对齐后统计焦点字（压/倒/了）与邻字（声/撒）的 RMS 与中位 F0：
 
