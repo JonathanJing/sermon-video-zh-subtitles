@@ -1,6 +1,6 @@
 # WhisperX Layer 1 时间轴：生产默认、批准与首次生产测试
 
-状态：`default_and_weekly_auto_deployed_pending_20261128_test`。生产工具、真实候选包、结构门禁、`prepare_clip` 消费验证和人工批准均已完成；逐句优先生产路线的默认时间轴已切到 WhisperX，周六 Drive 自动流程也已在英文表前接入 WhisperX（生产 worktree `d8460c90`，2026-11-27 部署），**2026-11-28 做第一次真实生产测试**。
+状态：`weekly_auto_deployed_20261128_test_passed_v3_pending_real_run`。生产工具、真实候选包、结构门禁、`prepare_clip` 消费验证和人工批准均已完成；逐句优先生产路线的默认时间轴已切到强制对齐的批准包，周六 Drive 自动流程也在英文表前接入（生产 worktree `d8460c90`，2026-11-27 部署）。**2026-11-28 的第一次真实周六自动运行已通过并发布**（[复盘](reports/runs/20261128-weekly-auto/RETROSPECTIVE.md)：英文表审核页开出时 WhisperX 词级时间已完成）。仍未验证：2026-12-08 起的 v3 上下文窗口与 `timeline-listening.json` 批准门、以及 `textBase=gpt-transcribe` 的 Cohere 周六默认路线都还没有真实音频运行；2026-12-07 之前生成的 v2 候选要用 v3 重新生成。
 
 **2026-12-08 起（生产者 `<aligner>-timeline-v3`，即 `cohere-timeline-v3` / `whisperx-timeline-v3`）**：对齐窗口带上下文、听审页逐句按新边界精确切片、批准只接受听审页导出的 `timeline-listening.json`；English Source Package 模式和 `--anchor-manifest` 模式、Cohere 与 WhisperX 两个对齐器都一样，见下文[对齐窗口](#对齐窗口2026-12-08-起)与[检查与听审](#2-检查与听审)。11-08 的批准包是 v1 产物，身份冻结、不重跑。2026-12-07 用 v2 生成、还没批准的候选（11-08 的 `layer1-cohere`、12-02 播客的 `layer1-cohere`）没有新听审页、也导不出听审文件，批准前要用 v3 重新生成（本地对齐，不花 API 费用；时间会因上下文窗口而变，所以本来就要重听）。
 
@@ -15,7 +15,7 @@
 - 文本底稿：`transcription.textBase` 默认 `gpt-transcribe`；设为 `timing-pass` 退回旧路线（直接用对齐器自己的识别文本，`gpt-transcribe` 只做第二遍核对）。`gpt-transcribe` 底稿不能配 `timelineBackend=whisper-1`（没有本地强制对齐），配置错时阶段直接失败。2026-12-08 之前开始的运行仍读它们当时写下的文本遍文件，不重跑。
 - 配置：`config/weekly-sermon-auto.json` 的 `transcription.timelineBackend` 默认 `cohere`；设为 `whisperx`（WhisperX 对齐 `gpt-transcribe` 文本，逐句核对改用付费的 whisper-1 timing 遍）或 `whisper-1`（原样使用 timing 遍，须同时把 `textBase` 设为 `timing-pass`）可回滚。
 - runtime：生产 worktree 的 `local.json` 必须写 `coherePython`（独立 Python 3.11 + transformers + torch，权重约 4.3 GB）和可选 `cohereDevice`（默认 `mps`）；缺失时该阶段失败并通知，不静默退回 whisper-1。回退到 WhisperX 时改为写 `whisperxPython`。
-- 产出：`raw-cohere.json`、`raw-text-base.json`、`raw-aligned.json`（及 `raw-aligned-request.json`／`raw-aligned-result.json` 对齐证据）、`words.json`、英文表候选与 `english-boundaries.json`、改后重对齐时的 `english-realign.json`、`layer1/english-source.json`（`transcript.model=cohere`）；weekly-auto 把它作为 `--english-package` 传给 `sfa.py`，`setup.json` 的 `timelineSource` 应为 `explicit_english_package`，不是 `parent_explicit`。
+- 产出：`raw-cohere.json`、`raw-text-base.json`、`raw-aligned.json`（及 `raw-aligned-request.json`／`raw-aligned-result.json` 对齐证据）、`words.json`、英文表候选与 `english-boundaries.json`、改后重对齐时的 `english-realign.json`、`layer1/english-source.json`（`transcript.model=cohere`）；weekly-auto 把它作为 `--english-package` 传给 `sfa.py`；因为包内 `transcript.model=cohere`（不是生产者写的 `whisperx` 标记），weekly-auto 同时传 `--allow-parent-timeline`，`setup.json` 的 `timelineSource` 记 `parent_explicit`（anchor 就是本阶段的对齐清单）。只有包模式显式给 `--timeline-package`、或包内带 `whisperx` 标记时才记 `explicit_english_package`；两种记法的时间轴身份都靠包与审核批准绑定。
 - 本地耗时实测（2026-12-07，M1 Max，播客 2,318 秒音频）：一轮 Cohere 转写 53.9 秒（43× 实时）、7,960 词；词中点相对 WhisperX 参照 P50/P95 0.034/0.162 秒。
 - 完整部署、runtime 安装和演练步骤见[周六自动开工](weekly-auto-production.zh.md)。
 
