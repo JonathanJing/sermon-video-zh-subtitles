@@ -68,7 +68,8 @@ def main() -> int:
     parser.add_argument("--run", type=Path, required=True, help="run directory under artifacts/sentence-first-agent/")
     parser.add_argument("--margin-before", type=float, default=1.0)
     parser.add_argument("--margin-after", type=float, default=8.0)
-    parser.add_argument("--pad", type=float, default=0.08, help="slice padding, passed to slice_sentences.py")
+    parser.add_argument("--pad", type=float, default=0.25,
+                        help="slice margin, passed to slice_sentences.py; clamped to 0.08-0.50 s")
     parser.add_argument("--title", default="", help="one line for the run.md header")
     args = parser.parse_args()
 

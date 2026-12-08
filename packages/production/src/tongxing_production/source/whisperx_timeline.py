@@ -34,6 +34,8 @@ import subprocess
 import time
 from typing import Any
 
+from . import timeline_rules
+
 SCHEMA = "sermon-whisperx-timeline-receipt-v1"
 PACKAGE_SCHEMA = "sermon-english-source-package-v1"
 ANCHOR_SCHEMA = "sermon-sentence-anchor-manifest-v2"
@@ -275,7 +277,8 @@ def _validate_alignment(units: list[dict], chunks: list[dict], result: dict,
 
 def _build_manifest(parent: dict, aligned_units: list[dict], *, parent_anchor: Path,
                     parent_anchor_sha: str, words_sha: str, text_sha: str,
-                    source: dict, runtime: dict, window: dict) -> dict:
+                    source: dict, runtime: dict, window: dict,
+                    aligner: str = "whisperx", rules: dict | None = None) -> dict:
     manifest = copy.deepcopy(parent)
     units = manifest.get("sourceUnits")
     _require(isinstance(units, list) and len(units) == len(aligned_units), "parent_unit_count_changed")
@@ -298,14 +301,17 @@ def _build_manifest(parent: dict, aligned_units: list[dict], *, parent_anchor: P
     manifest["status"] = "machine_anchor_candidate_requires_review"
     manifest["releaseEligible"] = False
     policy = copy.deepcopy(manifest.get("policy") or {})
-    policy["timingBasis"] = "whisperx_wav2vec2_forced_alignment"
-    policy["timelineProducer"] = "whisperx-timeline-v1"
+    policy["timingBasis"] = f"{aligner}_forced_alignment"
+    policy["timelineProducer"] = f"{aligner}-timeline-v2"
+    if rules:
+        policy["timelineRules"] = rules.get("rulesVersion")
+        policy["timelineRulesConfig"] = rules.get("config")
     manifest["policy"] = policy
     input_value = copy.deepcopy(manifest.get("input") or {})
     input_value.update({
         "mfaSegmentsSha256": words_sha,
-        "alignmentNote": "WhisperX wav2vec2 forced alignment of the frozen approved text; "
-                         "text and unit IDs unchanged.",
+        "alignmentNote": f"{aligner} forced alignment of the frozen approved text plus "
+                         "deterministic boundary rules; text and unit IDs unchanged.",
         "parentAnchor": str(parent_anchor),
         "parentAnchorSha256": parent_anchor_sha,
         "mediaSha256": source["mediaSha256"],
@@ -313,8 +319,9 @@ def _build_manifest(parent: dict, aligned_units: list[dict], *, parent_anchor: P
         "windowStartSeconds": window["start"],
         "windowEndSeconds": window["end"],
         "textSha256": text_sha,
-        "timingKind": "whisperx_forced_alignment_estimate",
-        "whisperx": runtime,
+        "timingKind": f"{aligner}_forced_alignment_estimate",
+        "aligner": runtime,
+        "rules": rules,
     })
     manifest["input"] = input_value
     human = copy.deepcopy(manifest.get("humanReview") or {})
@@ -541,15 +548,22 @@ def _build_receipt(*, parent_package_path: Path, parent_package: dict,
                    clip: Path, runtime: dict, result: dict,
                    units: list[dict], aligned_units: list[dict],
                    shifts: dict, issues: list[dict],
-                   approved: bool, reviewer: str | None, reviewed_at: str | None) -> dict:
+                   approved: bool, reviewer: str | None, reviewed_at: str | None,
+                   aligner: str = "whisperx", rules: dict | None = None) -> dict:
+    rules = rules or {}
+    structure_counts = rules.get("structure") or timeline_rules.structure(aligned_units)
+    aligner_label = "WhisperX wav2vec2" if aligner == "whisperx" else "Cohere Transcribe 2"
     return {
         "schemaVersion": SCHEMA,
         "status": "approved" if approved else "machine_candidate_requires_review",
         "limitations": [
-            "WhisperX wav2vec2 times are forced-alignment estimates, not human word-level Gold.",
+            f"{aligner_label} times are forced-alignment estimates, not human word-level Gold.",
+            "Boundary rules are deterministic post-processing of that estimate; they are not human timing Gold either.",
             "A machine review is never human approval.",
             "Changing the Layer 1 timeline invalidates every locale; rebuild downstream for a new run.",
         ],
+        "aligner": aligner,
+        "rules": rules,
         "parent": {
             "package": _package_ref(parent_package_path, parent_package),
             "anchor": _manifest_ref(parent_anchor_path, parent_anchor),
@@ -576,9 +590,7 @@ def _build_receipt(*, parent_package_path: Path, parent_package: dict,
             "attemptCounts": result.get("attemptCounts", {}),
         },
         "structure": {
-            "zeroOrNegativeDuration": 0,
-            "overlappingAdjacentPairs": 0,
-            "nonMonotonicStarts": 0,
+            **structure_counts,
             "maxWordSeconds": round(max((word["end"] - word["start"] for unit in aligned_units
                                          for word in unit["words"]), default=0.0), 6),
         },
@@ -640,6 +652,10 @@ def run_candidate(args: argparse.Namespace) -> int:
     if args.window_end is not None:
         _require(abs(args.window_end - (window_start + duration)) <= 0.001, "window_end_override_mismatch")
     units = manifest["sourceUnits"]
+    aligner = str(getattr(args, "aligner", "whisperx") or "whisperx")
+    runtime_python = args.runtime_python or os.environ.get(
+        "COHERE_PYTHON" if aligner == "cohere" else "WHISPERX_PYTHON", "")
+    adapter = (args.adapter or Path("tools") / "ops" / f"{aligner}_align_runtime.py").resolve()
     parent_anchor_sha = sha256_file(parent_anchor_path)
     chunks = build_chunks(units, target_seconds=args.chunk_target_seconds,
                           max_seconds=args.chunk_max_seconds, gap_seconds=args.chunk_gap_seconds)
@@ -658,26 +674,44 @@ def run_candidate(args: argparse.Namespace) -> int:
     request_path = out / "runtime-request.json"
     write_json(request_path, request)
     result_path = out / "runtime-result.json"
-    result = _run_adapter(args.runtime_python, args.adapter.resolve(), request_path, result_path,
+    result = _run_adapter(runtime_python, adapter, request_path, result_path,
                           device=args.device, language=args.language)
     aligned_units, issues = _validate_alignment(units, chunks, result, duration,
                                                 max_word_seconds=args.max_word_seconds,
                                                 flag_word_seconds=args.flag_word_seconds)
+    rules_config = {
+        "snap": bool(args.snap),
+        "snapMaxShiftSeconds": args.snap_max_shift,
+        "snapMaxDistanceSeconds": args.snap_max_distance,
+        "snapMinSilenceSeconds": args.snap_min_silence,
+        "silenceThresholdDb": args.silence_threshold_db,
+        "silenceMinSeconds": args.silence_min_seconds,
+        "minWordSeconds": args.min_word_seconds,
+    }
+    silences: list[dict] = []
+    if rules_config["snap"]:
+        silences = timeline_rules.detect_silence(
+            clip, threshold_db=args.silence_threshold_db, min_seconds=args.silence_min_seconds)
+    aligned_units, rules = timeline_rules.apply(
+        aligned_units, silences=silences, window_start=0.0, duration=duration, config=rules_config)
+    for code in ("zeroOrNegativeDuration", "overlappingAdjacentPairs", "nonMonotonicStarts"):
+        _require(rules["structure"][code] == 0, "rules_structure_violation", f"{code}={rules['structure'][code]}")
     text_sha = sha256_json([" ".join(str(unit["english"]).split()) for unit in units])
     words = _build_flat_words(aligned_units)
-    words_path = out / "whisperx-words.json"
+    words_path = out / f"{aligner}-words.json"
     write_json(words_path, words)
     words_sha = sha256_file(words_path)
     runtime = {
         **(result.get("model") or {}),
-        "runtimePython": args.runtime_python,
-        "adapter": str(args.adapter.resolve()),
-        "adapterSha256": sha256_file(args.adapter),
+        "runtimePython": runtime_python,
+        "adapter": str(adapter),
+        "adapterSha256": sha256_file(adapter),
         "requestSha256": sha256_file(request_path),
         "resultSha256": sha256_file(result_path),
         "device": args.device,
         "language": args.language,
-        "producerVersion": "whisperx-timeline-v1",
+        "producerVersion": f"{aligner}-timeline-v2",
+        "aligner": aligner,
     }
     new_manifest = _build_manifest(
         manifest, aligned_units, parent_anchor=parent_anchor_path,
@@ -685,10 +719,11 @@ def run_candidate(args: argparse.Namespace) -> int:
         source={"mediaSha256": (parent_package.get("source", {}).get("media") or {}).get("sha256"),
                 "mediaDurationSeconds": (parent_package.get("source", {}).get("media") or {}).get("durationSeconds")},
         runtime=runtime,
-        window={"start": window_start, "end": window_start + duration})
+        window={"start": window_start, "end": window_start + duration},
+        aligner=aligner, rules=rules)
     manifest_path = out / "anchor-manifest.json"
     write_json(manifest_path, new_manifest)
-    segments_path = out / "whisperx-aligned-segments.json"
+    segments_path = out / f"{aligner}-aligned-segments.json"
     write_json(segments_path, _build_segments(aligned_units, units))
     shifts = _shift_summary(units, aligned_units)
     review_rows = _review_rows(units, aligned_units, flag_word_seconds=args.flag_word_seconds)
@@ -705,8 +740,9 @@ def run_candidate(args: argparse.Namespace) -> int:
         words_path=words_path, review_csv=review_csv,
         parent_package_path=package_path, parent_package=parent_package,
         approved=False, reviewer=None, reviewed_at=None,
-        note="Timeline-only revision candidate: WhisperX forced alignment of the approved text; "
-             "text/window inherited from the parent approval; word alignment requires operator review.")
+        note=f"Timeline-only revision candidate: {aligner} forced alignment of the approved text "
+             "plus deterministic boundary rules; text/window inherited from the parent approval; "
+             "word alignment requires operator review.")
     package_path_out = out / "english-source.json"
     write_json(package_path_out, package)
     receipt = _build_receipt(
@@ -717,8 +753,9 @@ def run_candidate(args: argparse.Namespace) -> int:
         words_path=words_path, segments_path=segments_path,
         review_csv=review_csv, review_html=review_html, clip=clip,
         runtime=runtime, result=result, units=units, aligned_units=aligned_units,
-        shifts=shifts, issues=issues, approved=False, reviewer=None, reviewed_at=None)
-    write_json(out / "whisperx-timeline-receipt.json", receipt)
+        shifts=shifts, issues=issues, approved=False, reviewer=None, reviewed_at=None,
+        aligner=aligner, rules=rules)
+    write_json(out / f"{aligner}-timeline-receipt.json", receipt)
     print(json.dumps({
         "out": str(out), "status": receipt["status"], "units": len(units), "words": len(words),
         "startShiftP50Seconds": shifts["start"]["p50"], "startShiftP95Seconds": shifts["start"]["p95"],
@@ -728,12 +765,389 @@ def run_candidate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _first_existing(out: Path, names: tuple[str, ...]) -> Path:
+    for name in names:
+        candidate = out / name
+        if candidate.exists():
+            return candidate
+    return out / names[0]
+
+
+
+def _probe_duration(media: Path) -> float:
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(media)],
+        check=True, capture_output=True, text=True)
+    value = float(probe.stdout.strip())
+    _require(value > 0, "media_duration_invalid", str(media))
+    return value
+
+
+def _shift_units(units: list[dict], delta: float) -> list[dict]:
+    out = copy.deepcopy(units)
+    for unit in out:
+        unit["start"] = round(float(unit["start"]) + delta, 6)
+        unit["end"] = round(float(unit["end"]) + delta, 6)
+        for word in unit.get("words") or []:
+            word["start"] = round(float(word["start"]) + delta, 6)
+            word["end"] = round(float(word["end"]) + delta, 6)
+    return out
+
+
+def _validate_anchor_manifest(path: Path, media: Path, window_start: float | None,
+                              window_end: float | None) -> tuple[dict, float, float, float]:
+    manifest = read_json(path, "anchor manifest")
+    _require(manifest.get("schemaVersion") == ANCHOR_SCHEMA, "anchor_manifest_schema")
+    units = manifest.get("sourceUnits")
+    _require(isinstance(units, list) and bool(units), "anchor_units_missing")
+    _require(media.is_file(), "media_missing", str(media))
+    duration = _probe_duration(media)
+    expected_sha = (manifest.get("input") or {}).get("mediaSha256")
+    if expected_sha:
+        _require(sha256_file(media) == expected_sha, "media_sha_changed", str(media))
+    start = float(window_start) if window_start is not None else 0.0
+    end = float(window_end) if window_end is not None else duration
+    _require(0 <= start < end <= duration + 0.05, "window_invalid", f"{start}-{end}")
+    for unit in units:
+        _require(bool(unit.get("english")) and bool(unit.get("words")),
+                 "anchor_unit_incomplete", str(unit.get("sourceUnitId")))
+    return manifest, start, end, end - start
+
+
+def _build_anchor_manifest(parent: dict, aligned_units: list[dict], *, parent_path: Path,
+                           parent_sha: str, words_sha: str, text_sha: str, runtime: dict,
+                           aligner: str, rules: dict, window: dict) -> dict:
+    manifest = copy.deepcopy(parent)
+    units = manifest.get("sourceUnits")
+    _require(isinstance(units, list) and len(units) == len(aligned_units),
+             "anchor_unit_count_changed")
+    updated = []
+    for unit, aligned in zip(units, aligned_units):
+        _require(unit.get("sourceUnitId") == aligned["sourceUnitId"], "unit_identity_reordered")
+        new = copy.deepcopy(unit)
+        words = aligned["words"]
+        new["words"] = words
+        new["start"] = round(words[0]["start"], 6)
+        new["end"] = round(words[-1]["end"], 6)
+        boundary = copy.deepcopy(new.get("boundary") or {})
+        boundary["pauseAfterSeconds"] = 0.0
+        new["boundary"] = boundary
+        updated.append(new)
+    for index, unit in enumerate(updated):
+        next_start = updated[index + 1]["start"] if index + 1 < len(updated) else unit["end"]
+        unit["boundary"]["pauseAfterSeconds"] = round(max(0.0, next_start - unit["end"]), 6)
+    manifest["sourceUnits"] = updated
+    manifest["status"] = "machine_anchor_candidate_requires_review"
+    manifest["releaseEligible"] = False
+    policy = copy.deepcopy(manifest.get("policy") or {})
+    policy["timingBasis"] = f"{aligner}_forced_alignment"
+    policy["timelineProducer"] = f"{aligner}-timeline-v2"
+    policy["timelineRules"] = rules.get("rulesVersion")
+    policy["timelineRulesConfig"] = rules.get("config")
+    manifest["policy"] = policy
+    input_value = copy.deepcopy(manifest.get("input") or {})
+    input_value.update({
+        "parentAnchor": str(parent_path),
+        "parentAnchorSha256": parent_sha,
+        "textSha256": text_sha,
+        "wordsSha256": words_sha,
+        "timingKind": f"{aligner}_forced_alignment_estimate",
+        "aligner": runtime,
+        "rules": rules,
+        "windowStartSeconds": window["start"],
+        "windowEndSeconds": window["end"],
+    })
+    manifest["input"] = input_value
+    human = copy.deepcopy(manifest.get("humanReview") or {})
+    human["wordAlignment"] = "pending"
+    manifest["humanReview"] = human
+    counts = copy.deepcopy(manifest.get("counts") or {})
+    counts["sourceUnits"] = len(updated)
+    counts["sourceWords"] = sum(len(unit["words"]) for unit in updated)
+    manifest["counts"] = counts
+    return manifest
+
+
+def _build_anchor_receipt(*, parent_path: Path, parent_manifest: dict, manifest_path: Path,
+                          manifest: dict, words_path: Path, segments_path: Path,
+                          review_csv: Path, review_html: Path, clip: Path, runtime: dict,
+                          result: dict, units: list[dict], aligned_units: list[dict],
+                          shifts: dict, issues: list[dict], aligner: str, rules: dict,
+                          window: dict, approved: bool = False, reviewer: str | None = None,
+                          reviewed_at: str | None = None) -> dict:
+    structure_counts = rules.get("structure") or timeline_rules.structure(aligned_units)
+    return {
+        "schemaVersion": SCHEMA,
+        "mode": "anchor_manifest",
+        "status": "approved" if approved else "machine_candidate_requires_review",
+        "aligner": aligner,
+        "rules": rules,
+        "limitations": [
+            f"{aligner} times are forced-alignment estimates, not human word-level Gold.",
+            "Boundary rules are deterministic post-processing of that estimate.",
+            "A machine review is never human approval.",
+            "Changing this timeline invalidates every locale built from the manifest.",
+        ],
+        "parent": {
+            "anchor": _manifest_ref(parent_path, parent_manifest),
+            "humanReview": copy.deepcopy(parent_manifest.get("humanReview") or {}),
+        },
+        "source": {
+            "media": copy.deepcopy(parent_manifest.get("input") or {}),
+            "window": {"start": window["start"], "end": window["end"]},
+            "clip": _evidence(clip),
+        },
+        "text": {
+            "sha256": sha256_json([" ".join(str(unit["english"]).split()) for unit in units]),
+            "sourceUnitsSha256": sha256_json([unit["sourceUnitId"] for unit in units]),
+            "unitCount": len(units),
+            "wordCount": sum(len(unit["words"]) for unit in units),
+        },
+        "runtime": runtime,
+        "alignment": {
+            "resultSha256": sha256_json(result),
+            "chunkCount": len(result.get("chunks", [])),
+            "wordCount": sum(len(unit["words"]) for unit in aligned_units),
+            "resultElapsedSeconds": result.get("elapsedSeconds"),
+            "producerElapsedSeconds": result.get("producerElapsedSeconds"),
+            "attemptCounts": result.get("attemptCounts", {}),
+        },
+        "structure": {
+            **structure_counts,
+            "maxWordSeconds": round(max((word["end"] - word["start"] for unit in aligned_units
+                                         for word in unit["words"]), default=0.0), 6),
+        },
+        "shifts": shifts,
+        "issues": issues[:500],
+        "issueCount": len(issues),
+        "outputs": {
+            "anchorManifest": _manifest_ref(manifest_path, manifest),
+            "words": _evidence(words_path),
+            "segments": _evidence(segments_path),
+            "reviewCsv": _evidence(review_csv),
+            "reviewHtml": _evidence(review_html),
+        },
+        "approval": {
+            "humanApproval": bool(approved),
+            "reviewer": reviewer if approved else None,
+            "reviewedAt": reviewed_at if approved else None,
+            "reviewFileSha256": sha256_file(review_csv),
+        },
+    }
+
+
+def run_anchor_candidate(args: argparse.Namespace) -> int:
+    manifest_path = args.anchor_manifest.resolve()
+    media_path = args.media.resolve() if args.media else None
+    _require(media_path is not None, "media_required_for_anchor_mode")
+    manifest, window_start, window_end, duration = _validate_anchor_manifest(
+        manifest_path, media_path, args.window_start, args.window_end)
+    units = manifest["sourceUnits"]
+    aligner = str(args.aligner)
+    runtime_python = args.runtime_python or os.environ.get(
+        "COHERE_PYTHON" if aligner == "cohere" else "WHISPERX_PYTHON", "")
+    adapter = (args.adapter or Path("tools") / "ops" / f"{aligner}_align_runtime.py").resolve()
+    relative = _shift_units(units, -window_start)
+    chunks = build_chunks(relative, target_seconds=args.chunk_target_seconds,
+                          max_seconds=args.chunk_max_seconds, gap_seconds=args.chunk_gap_seconds)
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    clip = out / "source-clip.wav"
+    _clip_audio(media_path, clip, window_start, duration)
+    request = {
+        "schemaVersion": REQUEST_SCHEMA,
+        "audio": str(clip),
+        "language": args.language,
+        "device": args.device,
+        "chunks": [{"id": chunk["id"], "start": chunk["start"], "end": chunk["end"],
+                    "text": chunk["text"], "tokenCount": chunk["tokenCount"]} for chunk in chunks],
+    }
+    request_path = out / "runtime-request.json"
+    write_json(request_path, request)
+    result_path = out / "runtime-result.json"
+    result = _run_adapter(runtime_python, adapter, request_path, result_path,
+                          device=args.device, language=args.language)
+    aligned_relative, issues = _validate_alignment(
+        relative, chunks, result, duration, max_word_seconds=args.max_word_seconds,
+        flag_word_seconds=args.flag_word_seconds)
+    rules_config = {
+        "snap": bool(args.snap),
+        "snapMaxShiftSeconds": args.snap_max_shift,
+        "snapMaxDistanceSeconds": args.snap_max_distance,
+        "snapMinSilenceSeconds": args.snap_min_silence,
+        "silenceThresholdDb": args.silence_threshold_db,
+        "silenceMinSeconds": args.silence_min_seconds,
+        "minWordSeconds": args.min_word_seconds,
+    }
+    silences: list[dict] = []
+    if rules_config["snap"]:
+        silences = timeline_rules.detect_silence(
+            clip, threshold_db=args.silence_threshold_db, min_seconds=args.silence_min_seconds)
+    aligned_relative, rules = timeline_rules.apply(
+        aligned_relative, silences=silences, window_start=0.0, duration=duration, config=rules_config)
+    for code in ("zeroOrNegativeDuration", "overlappingAdjacentPairs", "nonMonotonicStarts"):
+        _require(rules["structure"][code] == 0, "rules_structure_violation",
+                 f"{code}={rules['structure'][code]}")
+    aligned_units = _shift_units(aligned_relative, window_start)
+    text_sha = sha256_json([" ".join(str(unit["english"]).split()) for unit in units])
+    words = _build_flat_words(aligned_units)
+    words_path = out / f"{aligner}-words.json"
+    write_json(words_path, words)
+    words_sha = sha256_file(words_path)
+    runtime = {
+        **(result.get("model") or {}),
+        "runtimePython": runtime_python,
+        "adapter": str(adapter),
+        "adapterSha256": sha256_file(adapter),
+        "requestSha256": sha256_file(request_path),
+        "resultSha256": sha256_file(result_path),
+        "device": args.device,
+        "language": args.language,
+        "producerVersion": f"{aligner}-timeline-v2",
+        "aligner": aligner,
+    }
+    new_manifest = _build_anchor_manifest(
+        manifest, aligned_units, parent_path=manifest_path,
+        parent_sha=sha256_file(manifest_path), words_sha=words_sha, text_sha=text_sha,
+        runtime=runtime, aligner=aligner, rules=rules,
+        window={"start": window_start, "end": window_end})
+    manifest_out = out / "anchor-manifest.json"
+    write_json(manifest_out, new_manifest)
+    segments_path = out / f"{aligner}-aligned-segments.json"
+    write_json(segments_path, _build_segments(aligned_units, units))
+    shifts = _shift_summary(units, aligned_units)
+    review_rows = _review_rows(units, aligned_units, flag_word_seconds=args.flag_word_seconds)
+    review_csv = out / "timeline-review.csv"
+    _write_review_csv(review_csv, review_rows)
+    review_html = out / "timeline-review.html"
+    if args.review_snippets:
+        _write_review_html(review_html, review_rows, clip, out / "review-snippets",
+                           top_units=args.review_top_units)
+    else:
+        review_html.write_text("<html><body><p>Review snippets disabled.</p></body></html>",
+                               encoding="utf-8")
+    receipt = _build_anchor_receipt(
+        parent_path=manifest_path, parent_manifest=manifest, manifest_path=manifest_out,
+        manifest=new_manifest, words_path=words_path, segments_path=segments_path,
+        review_csv=review_csv, review_html=review_html, clip=clip, runtime=runtime,
+        result=result, units=units, aligned_units=aligned_units, shifts=shifts,
+        issues=issues, aligner=aligner, rules=rules,
+        window={"start": window_start, "end": window_end})
+    write_json(out / f"{aligner}-timeline-receipt.json", receipt)
+    print(json.dumps({
+        "out": str(out), "mode": "anchor_manifest", "status": receipt["status"],
+        "units": len(units), "words": len(words),
+        "startShiftP50Seconds": shifts["start"]["p50"],
+        "startShiftP95Seconds": shifts["start"]["p95"],
+        "unitsOver250ms": shifts["start"]["over250ms"], "issues": len(issues),
+        "review": str(review_html),
+    }, ensure_ascii=False))
+    return 0
+
+
+def _check_anchor(out: Path, paths: dict[str, Path], receipt: dict) -> int:
+    errors = []
+    def expect(condition: bool, code: str) -> None:
+        if not condition:
+            errors.append(code)
+    expect(receipt.get("schemaVersion") == SCHEMA, "receipt_schema")
+    for name in ("anchorManifest", "words", "reviewCsv"):
+        ref = (receipt.get("outputs") or {}).get(name) or {}
+        path = paths["manifest"] if name == "anchorManifest" else paths["words"] if name == "words" else paths["reviewCsv"]
+        expect(ref.get("sha256") == sha256_file(path), f"{name}_sha")
+    manifest = read_json(paths["manifest"], "manifest")
+    units = manifest.get("sourceUnits") or []
+    expect(bool(units), "manifest_units")
+    expect(manifest.get("status") == "machine_anchor_candidate_requires_review", "manifest_status")
+    previous = 0.0
+    for unit in units:
+        words = unit.get("words") or []
+        if not words:
+            errors.append("unit_words_empty")
+            continue
+        if unit.get("start") != words[0].get("start") or unit.get("end") != words[-1].get("end"):
+            errors.append("unit_span_mismatch")
+        for word in words:
+            start, end = word.get("start"), word.get("end")
+            if not (_finite(start) and _finite(end) and start >= previous - 0.001 and end > start):
+                errors.append("word_timeline_invalid")
+                break
+            previous = end
+    approved_path = out / "anchor-manifest.approved.json"
+    if approved_path.exists():
+        approved = read_json(approved_path, "approved manifest")
+        expect(approved.get("status") == "timing_approved", "approved_status")
+        expect((approved.get("input") or {}).get("wordsSha256") == sha256_file(paths["words"]),
+               "approved_words_binding")
+    print(json.dumps({"out": str(out), "status": "pass" if not errors else "fail",
+                      "errors": sorted(set(errors))}, ensure_ascii=False))
+    return 0 if not errors else 1
+
+
+def _approve_anchor(out: Path, paths: dict[str, Path], receipt: dict,
+                    args: argparse.Namespace) -> int:
+    _require(receipt.get("status") == "machine_candidate_requires_review", "candidate_not_pending")
+    _require(receipt["outputs"]["anchorManifest"]["sha256"] == sha256_file(paths["manifest"]),
+             "candidate_manifest_changed")
+    _require(receipt["outputs"]["words"]["sha256"] == sha256_file(paths["words"]),
+             "candidate_words_changed")
+    review_csv = (args.review_file or paths["reviewCsv"]).resolve()
+    _require(review_csv.is_file(), "review_file_missing", str(review_csv))
+    manifest = read_json(paths["manifest"], "candidate manifest")
+    aligner = str(receipt.get("aligner") or "cohere")
+    approval = {
+        "schemaVersion": "sermon-anchor-timeline-approval-v1",
+        "status": "approved",
+        "humanApproval": True,
+        "reviewer": args.approve,
+        "reviewedAt": args.approved_at,
+        "aligner": aligner,
+        "anchorManifestSha256": sha256_file(paths["manifest"]),
+        "alignedWordsSha256": sha256_file(paths["words"]),
+        "reviewFile": str(review_csv),
+        "reviewFileSha256": sha256_file(review_csv),
+        "candidateReceipt": _evidence(paths["receipt"]),
+        "note": "Operator approved the timing-only anchor revision; English text and unit IDs "
+                "inherit the parent manifest. Listen to timeline-review.html before this runs.",
+    }
+    approval_path = out / "timeline-approval-receipt.json"
+    write_json(approval_path, approval)
+    approved = copy.deepcopy(manifest)
+    approved["status"] = "timing_approved"
+    approved["timelineApproval"] = {
+        "humanApproval": True,
+        "reviewer": args.approve,
+        "reviewedAt": args.approved_at,
+        "evidence": _evidence(approval_path, approval),
+    }
+    human = copy.deepcopy(approved.get("humanReview") or {})
+    human["wordAlignment"] = "approved"
+    approved["humanReview"] = human
+    approved_path = out / "anchor-manifest.approved.json"
+    write_json(approved_path, approved)
+    print(json.dumps({"out": str(out), "status": approved["status"],
+                      "manifest": str(approved_path), "units": len(approved["sourceUnits"])},
+                     ensure_ascii=False))
+    return 0
+
 def _candidate_paths(out: Path) -> dict[str, Path]:
+    """Resolve candidate files.
+
+    The word/segment/receipt file names are historical: runs produced with
+    WhisperX keep the whisperx-* names, Cohere runs write cohere-* names, and
+    the generic names are accepted too. Old approved packages stay readable.
+    """
     return {
         "package": out / "english-source.json",
         "manifest": out / "anchor-manifest.json",
-        "words": out / "whisperx-words.json",
-        "receipt": out / "whisperx-timeline-receipt.json",
+        "words": _first_existing(out, ("cohere-words.json", "alignment-words.json",
+                                       "whisperx-words.json")),
+        "segments": _first_existing(out, ("cohere-aligned-segments.json",
+                                          "alignment-segments.json",
+                                          "whisperx-aligned-segments.json")),
+        "receipt": _first_existing(out, ("timeline-receipt.json",
+                                         "cohere-timeline-receipt.json",
+                                         "whisperx-timeline-receipt.json")),
         "reviewCsv": out / "timeline-review.csv",
     }
 
@@ -742,6 +1156,8 @@ def approve(args: argparse.Namespace) -> int:
     out = (args.from_dir or args.out).resolve()
     paths = _candidate_paths(out)
     receipt = read_json(paths["receipt"], "candidate receipt")
+    if receipt.get("mode") == "anchor_manifest":
+        return _approve_anchor(out, paths, receipt, args)
     _require(receipt.get("schemaVersion") == SCHEMA, "candidate_receipt_schema")
     _require(receipt.get("status") == "machine_candidate_requires_review", "candidate_not_pending")
     package = read_json(paths["package"], "candidate package")
@@ -750,6 +1166,8 @@ def approve(args: argparse.Namespace) -> int:
     _require(receipt["outputs"]["package"]["sha256"] == sha256_file(paths["package"]), "candidate_package_changed")
     _require(receipt["outputs"]["anchorManifest"]["sha256"] == sha256_file(paths["manifest"]), "candidate_manifest_changed")
     _require(receipt["outputs"]["words"]["sha256"] == sha256_file(paths["words"]), "candidate_words_changed")
+    aligner = str(receipt.get("aligner") or "whisperx")
+    aligner_label = "WhisperX wav2vec2" if aligner == "whisperx" else "Cohere Transcribe 2"
     review_csv = (args.review_file or paths["reviewCsv"]).resolve()
     _require(review_csv.is_file(), "review_file_missing", str(review_csv))
     parent_path = resolve_path(receipt["parent"]["package"]["path"])
@@ -770,8 +1188,9 @@ def approve(args: argparse.Namespace) -> int:
         "reviewFile": str(review_csv),
         "reviewFileSha256": sha256_file(review_csv),
         "candidateReceipt": _evidence(paths["receipt"]),
-        "note": "Operator approved the timing-only revision. Text and source window inherit the "
-                "parent approval; WhisperX word alignment was reviewed from the signed CSV.",
+        "note": f"Operator approved the timing-only revision. Text and source window inherit the "
+                f"parent approval; {aligner_label} word alignment plus boundary rules were reviewed "
+                "from the signed CSV.",
     }
     approval_path = out / "timeline-approval-receipt.json"
     write_json(approval_path, approval_receipt)
@@ -780,8 +1199,9 @@ def approve(args: argparse.Namespace) -> int:
         words_path=paths["words"], review_csv=review_csv,
         parent_package_path=parent_path, parent_package=parent_package,
         approved=True, reviewer=args.approve, reviewed_at=args.approved_at,
-        note="Timing-only revision approved by the operator; English text and source window "
-             "inherit the parent approval. WhisperX word alignment reviewed from timeline-review.csv.",
+        note=f"Timing-only revision approved by the operator; English text and source window "
+             f"inherit the parent approval. {aligner_label} word alignment plus boundary rules "
+             "reviewed from timeline-review.csv.",
         approval_evidence=_evidence(approval_path, approval_receipt))
     approved_path = out / "english-source.approved.json"
     write_json(approved_path, approved)
@@ -794,6 +1214,8 @@ def check(out: Path) -> int:
     out = out.resolve()
     paths = _candidate_paths(out)
     receipt = read_json(paths["receipt"], "receipt")
+    if receipt.get("mode") == "anchor_manifest":
+        return _check_anchor(out, paths, receipt)
     errors = []
     def expect(condition: bool, code: str) -> None:
         if not condition:
@@ -841,14 +1263,27 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--english-source", type=Path, help="parent approved Layer 1 english-source.json")
+    parser.add_argument("--anchor-manifest", type=Path,
+                        help="parent anchor manifest (podcast path: revise one manifest, no package)")
     parser.add_argument("--out", type=Path, required=True, help="candidate output directory")
     parser.add_argument("--media", type=Path, help="override media path (must match the parent hash)")
     parser.add_argument("--window-start", type=float, help="must match the parent window")
     parser.add_argument("--window-end", type=float, help="must match the parent window")
-    parser.add_argument("--runtime-python", default=os.environ.get("WHISPERX_PYTHON", ""),
-                        help="isolated Python that has whisperx (or WHISPERX_PYTHON)")
-    parser.add_argument("--adapter", type=Path,
-                        default=Path("tools") / "ops" / "whisperx_align_runtime.py")
+    parser.add_argument("--aligner", choices=("whisperx", "cohere"), default="cohere",
+                        help="forced-alignment backend (default cohere; pass whisperx for the legacy path)")
+    parser.add_argument("--runtime-python", default="",
+                        help="isolated Python for the aligner (or WHISPERX_PYTHON / COHERE_PYTHON)")
+    parser.add_argument("--adapter", type=Path, default=None,
+                        help="aligner adapter (default tools/ops/<aligner>_align_runtime.py)")
+    parser.add_argument("--snap", action=argparse.BooleanOptionalAction, default=False,
+                        help="opt-in: move unit edges (and their edge words) onto nearby silence "
+                             "midpoints; measured to reduce MFA agreement, so it is off by default")
+    parser.add_argument("--snap-max-shift", type=float, default=0.20)
+    parser.add_argument("--snap-max-distance", type=float, default=0.30)
+    parser.add_argument("--snap-min-silence", type=float, default=0.15)
+    parser.add_argument("--silence-threshold-db", type=float, default=-40.0)
+    parser.add_argument("--silence-min-seconds", type=float, default=0.15)
+    parser.add_argument("--min-word-seconds", type=float, default=0.01)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--language", default="en")
     parser.add_argument("--chunk-target-seconds", type=float, default=18.0)
@@ -876,8 +1311,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.approve:
         _require(bool(args.approved_at), "approval_time_required")
         return approve(args)
-    _require(bool(args.english_source), "parent_package_required")
+    if not args.runtime_python:
+        args.runtime_python = os.environ.get(
+            "COHERE_PYTHON" if args.aligner == "cohere" else "WHISPERX_PYTHON", "")
     _require(bool(args.runtime_python), "runtime_python_required")
+    if args.anchor_manifest:
+        _require(args.media is not None, "media_required_for_anchor_mode")
+        return run_anchor_candidate(args)
+    _require(bool(args.english_source), "parent_package_required")
     return run_candidate(args)
 
 
