@@ -485,9 +485,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return None
 
     def speaker_options(self) -> list[dict]:
+        """A voice is ready when dubbing would find its checkpoint: both ask checkpoint_dir, so the kickoff page
+        and dubbing look in the same folders, ttsRuntime from local.json included."""
         registry = json.loads((ROOT / "config" / "speaker-voice-registry.json").read_text(encoding="utf-8"))
-        folders = [Path.home() / "tts-runtime", self.work_root / "artifacts" / "model-routing" / "macbook-tts"]
-        present = [path.name.removeprefix("checkpoint-") for folder in folders if folder.is_dir() for path in folder.glob("checkpoint-*")]
         options = []
         for speaker in registry["speakers"]:
             if speaker["authorization"]["status"] != "authorized" or "multilingual_dubbing" not in speaker["authorization"]["purposes"]:
@@ -495,7 +495,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             sha = speaker["checkpoint"]["checkpointSha256"]
             options.append({"value": speaker["speakerId"], "label": speaker["displayName"],
                             "locales": [c["targetLocale"] for c in speaker["localeCapabilities"] if c.get("status") == "human_reviewed"],
-                            "checkpointReady": any(prefix and sha.startswith(prefix) for prefix in present)})
+                            "checkpointReady": self.checkpoint_dir(sha) is not None})
         return options
 
     def kickoff_bindings(self, record: dict) -> dict:
@@ -996,10 +996,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         entry = next(item for item in registry["speakers"] if item["speakerId"] == wanted)
         return {"id": wanted, "key": entry["speakerKey"], "name": entry["displayName"], "sha": entry["checkpoint"]["checkpointSha256"]}
 
+    def checkpoint_folders(self) -> list[Path]:
+        """Where voice checkpoints are looked for, in order: ttsRuntime from local.json (default ~/tts-runtime),
+        then this checkout's macbook-tts folder. The kickoff page's checkpointReady and dubbing both use this."""
+        return [Path(self.local.get("ttsRuntime") or Path.home() / "tts-runtime"),
+                self.work_root / "artifacts" / "model-routing" / "macbook-tts"]
+
     def checkpoint_dir(self, sha: str) -> Path | None:
-        folders = [Path(self.local.get("ttsRuntime") or Path.home() / "tts-runtime"),
-                   self.work_root / "artifacts" / "model-routing" / "macbook-tts"]
-        for folder in folders:
+        for folder in self.checkpoint_folders():
             for path in sorted(folder.glob("checkpoint-*")) if folder.is_dir() else []:
                 prefix = path.name.removeprefix("checkpoint-")
                 if prefix and sha.startswith(prefix):
