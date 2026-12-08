@@ -196,7 +196,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--reasoning-effort", choices=("low", "medium", "high"), default="high")
     parser.add_argument(
         "--reference-model",
-        "--gpt4o-model",
         dest="reference_model",
         default="gpt-transcribe",
     )
@@ -297,7 +296,7 @@ def _run_post_live_generation(
     runner=subprocess.run,
 ) -> dict[str, Any]:
     if not hasattr(args, "reference_model"):
-        args.reference_model = getattr(args, "gpt4o_model", "gpt-transcribe")
+        args.reference_model = "gpt-transcribe"
     if not hasattr(args, "output_mode"):
         args.output_mode = "reading"
     if getattr(args, "source_text_review", None) and args.output_mode != "reading":

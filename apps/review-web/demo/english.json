@@ -36,8 +36,8 @@
     "start": 0,
     "end": 2144.1
    },
-   "transcription": "whisper-1 给词级时间，gpt-4o-transcribe 做第二遍文字核对；不是 MFA 对齐",
-   "transcriptionEn": "whisper-1 gives the word timings and gpt-4o-transcribe checks the text in a second pass; this is not MFA alignment"
+   "transcription": "gpt-transcribe 文本为底稿，Cohere 本地强制对齐给词级时间，Cohere 本地识别做第二遍文字核对；不是 MFA 对齐",
+   "transcriptionEn": "gpt-transcribe gives the text, local Cohere forced alignment gives the word timings, and local Cohere recognition checks the text in a second pass; this is not MFA alignment"
   },
   "rows": [
    {
@@ -108,10 +108,18 @@
     "end": 28.5,
     "seconds": 3.6,
     "english": "It is not the walls, and it is not the gold.",
-    "flags": [],
+    "flags": [
+     "boundary"
+    ],
     "before": null,
     "secondPass": null,
-    "audio": "slices/u0006.wav"
+    "audio": "slices/u0006.wav",
+    "boundary": [
+     "边界处没有停顿"
+    ],
+    "boundaryEn": [
+     "no pause at the boundary"
+    ]
    },
    {
     "id": "u0007",
@@ -132,10 +140,16 @@
     "end": 46.3,
     "seconds": 3.6,
     "english": "So what does that mean for a Monday morning?",
-    "flags": [],
+    "flags": [
+     "moved"
+    ],
     "before": null,
     "secondPass": null,
-    "audio": "slices/u0008.wav"
+    "audio": "slices/u0008.wav",
+    "moved": {
+     "startShiftSeconds": 0.42,
+     "endShiftSeconds": 0.05
+    }
    },
    {
     "id": "u0009",

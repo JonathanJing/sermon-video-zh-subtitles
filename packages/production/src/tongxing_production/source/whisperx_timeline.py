@@ -812,8 +812,7 @@ def _build_package(parent: dict, *, manifest_path: Path, manifest: dict,
     package["source"] = copy.deepcopy(parent["source"])
     package["transcript"] = {
         **(copy.deepcopy(parent.get("transcript") or {})),
-        "model": "whisperx",
-        "textModel": (parent.get("transcript") or {}).get("textModel", "gpt-4o-transcribe"),
+        "model": "whisperx",                 # the timeline-package marker sfa.py looks for, whichever aligner ran
         "artifact": words_artifact,
         "note": "WhisperX wav2vec2 forced alignment of the frozen approved text; text unchanged.",
     }

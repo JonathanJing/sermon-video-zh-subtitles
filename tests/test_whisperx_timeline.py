@@ -63,7 +63,7 @@ def make_fixture(root: Path) -> tuple[Path, Path, Path]:
                                "humanApproval": True, "status": "approved", "start": 0.0, "end": 3.0},
             "media": {"sha256": sha(media), "durationSeconds": 3.0, "file": str(media.resolve())},
         },
-        "transcript": {"model": "whisper-1", "textModel": "gpt-4o-transcribe",
+        "transcript": {"model": "whisper-1", "textModel": "gpt-transcribe",
                        "artifact": {"path": str(manifest_path.resolve()), "sha256": sha(manifest_path)}},
         "anchors": {"artifact": {"path": str(manifest_path.resolve()), "sha256": sha(manifest_path)},
                     "sourceUnitCount": 2, "policy": {"unitPolicy": "clause_stable_v3"}},

@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
-"""Replace the whisper-1 word times with WhisperX forced alignment before the English review.
+"""Force-align the text of a whisper-shaped raw file before the English review.
 
-The timing pass still gives the segments and their text; this script aligns those exact
-segments with WhisperX wav2vec2 and writes a whisper-1-shaped ``raw-whisperx.json`` whose
-``words`` are the aligned times. ``l1_anchor.py build`` then builds the sentence table the
-reviewer sees; the English-table approval therefore covers the WhisperX timing as well.
+The input's segments give the text and the rough windows; this script aligns those exact
+segments with an aligner adapter and writes the same raw shape whose ``words`` are the aligned
+times. ``l1_anchor.py build`` then builds the sentence table the reviewer sees; the
+English-table approval therefore covers the aligned timing as well. Three inputs use it:
 
-Text is never rewritten. The source segment text is the alignment reference; a chunk whose
-aligned token sequence differs from it stops the run. Each chunk is aligned together with the
-segment before and after it (context) and only its own words are kept, so a word at a chunk
-edge is not pinned to the whisper-1 segment boundary. The isolated WhisperX runtime is passed
-explicitly; this script only uses the standard library.
+  raw-text-base.json  the gpt-transcribe text (l1_anchor.py base), the weekly default
+  realign-raw.json    a revised table's own text after the reviewer edited it (l1_anchor.py realign-raw)
+  raw-whisper.json    the whisper-1 timing pass (the older WhisperX timeline backend)
+
+--aligner names the adapter: ``cohere`` (tools/ops/cohere_align_runtime.py) or ``whisperx``
+(tools/ops/whisperx_align_runtime.py); both read and write the same request/result schema.
+
+Text is never rewritten. The segment text is the alignment reference; a chunk whose aligned
+token sequence differs from it stops the run. Each chunk is aligned together with the segment
+before and after it (context) and only its own words are kept, so a word at a chunk edge is not
+pinned to the input's rough segment boundary. The isolated runtime is passed explicitly; this
+script only uses the standard library.
 """
 from __future__ import annotations
 
@@ -25,6 +32,7 @@ import sys
 import time
 
 TOKEN_RE = re.compile(r"[a-z0-9]+(?:['’][a-z0-9]+)?", re.I)
+TIMING_QUALITY = {"whisperx": "whisperx_wav2vec2_forced_alignment", "cohere": "cohere_transcribe2_forced_alignment"}
 REQUEST_SCHEMA = "sermon-whisperx-alignment-request-v1"
 RESULT_SCHEMA = "sermon-whisperx-alignment-result-v1"
 
@@ -70,7 +78,7 @@ def build_chunks(segments: list[dict], *, target_seconds: float = 18.0,
     """Group consecutive usable segments into chunks (the core each alignment pass keeps)."""
     usable = usable_segments(segments)
     if not usable:
-        raise AlignmentError("no usable whisper-1 segments")
+        raise AlignmentError("no usable segments to align")
     chunks: list[dict] = []
     current: list[int] = []
 
@@ -130,7 +138,7 @@ def _pad(segments: list[dict], index: int, step: int, pad: float) -> float:
 
 def add_context(chunks: list[dict], segments: list[dict], *, duration: float, context_segments: int = 1,
                 pad_seconds: float = 1.0, max_gap_seconds: float = 3.0) -> list[dict]:
-    """Widen each chunk's window with its neighbouring segments so no kept word is pinned to whisper-1.
+    """Widen each chunk's window with its neighbouring segments so no kept word is pinned to the input's times.
 
     Same rule as the production timeline producer (source.whisperx_timeline.add_context): up to
     ``context_segments`` neighbours on each side unless whisper-1 puts more than
@@ -169,10 +177,10 @@ def run_adapter(runtime_python: Path, adapter: Path, request: Path, result: Path
     proc = subprocess.run(command, capture_output=True, text=True)
     if proc.returncode != 0:
         tail = " | ".join((proc.stderr or proc.stdout).strip().splitlines()[-8:])
-        raise AlignmentError(f"WhisperX adapter failed: {tail}")
+        raise AlignmentError(f"alignment adapter failed: {tail}")
     payload = json.loads(result.read_text(encoding="utf-8"))
     if payload.get("schemaVersion") != RESULT_SCHEMA:
-        raise AlignmentError("unexpected WhisperX result schema")
+        raise AlignmentError("unexpected alignment result schema")
     payload["producerElapsedSeconds"] = round(time.monotonic() - started, 3)
     return payload
 
@@ -195,7 +203,7 @@ def validate(chunks: list[dict], result: dict, duration: float,
              *, seam_tolerance: float = 0.12) -> tuple[list[dict], list[dict]]:
     by_id = {str(chunk.get("id")): chunk for chunk in result.get("chunks", [])}
     if set(by_id) != {chunk["id"] for chunk in chunks}:
-        raise AlignmentError("WhisperX chunk coverage differs from the request")
+        raise AlignmentError("aligned chunk coverage differs from the request")
     words: list[dict] = []
     seams: list[dict] = []
     for position, chunk in enumerate(chunks):
@@ -242,9 +250,14 @@ def validate(chunks: list[dict], result: dict, duration: float,
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--raw-whisper", type=Path, required=True)
+    parser.add_argument("--raw-whisper", type=Path, required=True,
+                        help="whisper-shaped input: raw-text-base.json, realign-raw.json or raw-whisper.json")
     parser.add_argument("--audio", type=Path, required=True, help="16 kHz mono source audio")
-    parser.add_argument("--out", type=Path, required=True, help="raw-whisperx.json")
+    parser.add_argument("--out", type=Path, required=True, help="the aligned raw file (raw-aligned.json, raw-whisperx.json)")
+    parser.add_argument("--aligner", choices=sorted(TIMING_QUALITY), default="whisperx",
+                        help="which adapter --adapter is; recorded as the timing quality")
+    parser.add_argument("--evidence-prefix", default="whisperx",
+                        help="names the request/result files written next to --out (<prefix>-request.json)")
     parser.add_argument("--words-out", type=Path, help="words.json (default: next to --out)")
     parser.add_argument("--runtime-python", type=Path, required=True)
     parser.add_argument("--adapter", type=Path, required=True)
@@ -286,34 +299,38 @@ def main(argv=None) -> int:
                    for chunk in chunks],
         "alignmentWindow": window_policy,
     }
-    request_path = out.parent / "whisperx-request.json"
-    result_path = out.parent / "whisperx-result.json"
+    request_path = out.parent / f"{args.evidence_prefix}-request.json"
+    result_path = out.parent / f"{args.evidence_prefix}-result.json"
     write_json(request_path, request)
     # Do not resolve the runtime symlink: resolving a venv's bin/python escapes
     # the venv and loses its site-packages (WhisperX/torch/numpy).
     result = run_adapter(Path(args.runtime_python), args.adapter.resolve(), request_path, result_path,
                          device=args.device, language=args.language)
     words, seams = validate(chunks, result, duration, seam_tolerance=args.seam_tolerance_seconds)
+    alignment = {
+        **(result.get("model") or {}),
+        "aligner": args.aligner,
+        "adapterSha256": sha256_file(args.adapter.resolve()),
+        "requestSha256": sha256_file(request_path),
+        "resultSha256": sha256_file(result_path),
+        "audioSha256": sha256_file(args.audio.resolve()),
+        "runtimePython": str(args.runtime_python),
+        "device": args.device,
+        "language": args.language,
+        "chunkCount": len(chunks),
+        "alignmentWindow": window_policy,
+        "seamsResolved": seams,
+        "elapsedSeconds": result.get("elapsedSeconds"),
+        "producerElapsedSeconds": result.get("producerElapsedSeconds"),
+    }
     aligned = {
         **raw,
         "words": [{"word": word["text"], "start": word["start"], "end": word["end"],
                    **({"score": word["score"]} if "score" in word else {})} for word in words],
-        "timingQuality": "whisperx_wav2vec2_forced_alignment",
-        "whisperx": {
-            **(result.get("model") or {}),
-            "adapterSha256": sha256_file(args.adapter.resolve()),
-            "requestSha256": sha256_file(request_path),
-            "resultSha256": sha256_file(result_path),
-            "audioSha256": sha256_file(args.audio.resolve()),
-            "runtimePython": str(args.runtime_python),
-            "device": args.device,
-            "language": args.language,
-            "chunkCount": len(chunks),
-            "alignmentWindow": window_policy,
-            "seamsResolved": seams,
-            "elapsedSeconds": result.get("elapsedSeconds"),
-            "producerElapsedSeconds": result.get("producerElapsedSeconds"),
-        },
+        "timingQuality": TIMING_QUALITY[args.aligner],
+        "alignment": alignment,
+        # raw-whisperx.json readers find the WhisperX identity under its old key
+        **({"whisperx": alignment} if args.aligner == "whisperx" else {}),
     }
     write_json(out, aligned)
     words_path = args.words_out or (out.parent / "words.json")
