@@ -30,7 +30,7 @@ English index: [backlog.md](./backlog.md)
 
 | ID | 优先级／状态 | 内容与完成条件 |
 |---|---|---|
-| `DEV-L1-002` | P1 / `in_progress` | S 层（时间轴）可插拔：`tools/ops/cohere_align_runtime.py` + 生产者 `--aligner cohere|whisperx`（默认 cohere）+ 规则模块 `source/timeline_rules.py`（吸附默认关）+ 播客 `--anchor-manifest` 模式 + `tools/ops/cohere_asr_runtime.py`（取代首轮 whisper-1）+ `slice_sentences.py` `--pad` 0.25 秒与左右边距；`tests/test_timeline_rules.py`、`tests/test_timeline_anchor_mode.py` 共 16 项。已实跑：2026-11-08 包模式对 MFA 词中点 P50/P95 0.005/0.045 秒；本周播客锚点模式 582→580 单元、7,544 词不变，两遍全流程 `--check` pass。剩余条件：播客本周真实生产一期并人工听审批准；weekly-auto 若要切 Cohere，需要独立的 `l1_cohere` 后端与 `transcription.timelineBackend` 新取值。 |
+| `DEV-L1-002` | P1 / `in_progress` | S 层（时间轴）可插拔：`tools/ops/cohere_align_runtime.py` + 生产者 `--aligner cohere|whisperx`（默认 cohere）+ 规则模块 `source/timeline_rules.py`（吸附默认关）+ 播客 `--anchor-manifest` 模式 + `tools/ops/cohere_asr_runtime.py`（取代首轮 whisper-1）+ `slice_sentences.py` `--pad` 0.25 秒与左右边距；`tests/test_timeline_rules.py`、`tests/test_timeline_anchor_mode.py` 共 16 项。已实跑：2026-11-08 包模式对 MFA 词中点 P50/P95 0.005/0.045 秒；本周播客锚点模式 582→580 单元、7,544 词不变，两遍全流程 `--check` pass。2026-12-08 补齐生产默认：weekly-auto 的 `transcription.timelineBackend` 默认 `cohere`，`l1.cohere` 阶段走 `l1_cohere.py`（本地 Cohere 转写 + `raw-cohere.json`），付费 whisper-1 timing 遍不再执行；WhisperX/whisper-1 保留为回退。剩余条件：播客本周真实生产一期并人工听审批准；周六自动周更跑一期确认 `l1.cohere` 与英文表审核页的时间来源正确。 |
 
 <a id="backlog-weekly-auto-first-run-20261128"></a>
 
