@@ -55,6 +55,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import run_paths
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 LOCALES = ("zh-Hans", "ko", "es")
@@ -138,17 +140,14 @@ def repo_relative(path: Path, repo: Path = ROOT) -> str:
 
 
 def resolve_run(value: str, repo: Path = ROOT) -> Path:
-    """Resolve a run name/path to an absolute directory under artifacts/sentence-first-agent/."""
-    artifact_root = repo / "artifacts" / "sentence-first-agent"
-    path = Path(value)
-    if path.is_absolute():
-        resolved = path.resolve()
-    else:
-        base = repo if path.parts and path.parts[0] == "artifacts" else artifact_root
-        resolved = (base / path).resolve()
-    if artifact_root.resolve() not in resolved.parents:
-        raise SetupError("env", f"run directory must live under {repo_relative(artifact_root, repo)}/, got {resolved}")
-    return resolved
+    """Resolve a run name/path to an absolute directory under artifacts/sentence-first-agent/.
+
+    The rule lives in run_paths.py so prepare_clip.py applies exactly the same one.
+    """
+    try:
+        return run_paths.resolve_run(value, repo)
+    except run_paths.RunPathError as exc:
+        raise SetupError("env", str(exc)) from exc
 
 
 def parse_units(text: str) -> tuple[int, int]:
