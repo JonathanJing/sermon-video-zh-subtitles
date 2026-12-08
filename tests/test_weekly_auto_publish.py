@@ -166,6 +166,9 @@ def make(tmp_path, monkeypatch):
     monkeypatch.setenv("SFA_CLAUDE_BIN", str(ROOT / "tests" / "fake_claude.py"))
     monkeypatch.setenv("FAKE_CLAUDE_LOG", str(tmp_path / "calls.ndjson"))
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "ok")
+    # Cohere is the default timeline backend since #1685; the fake run answers its command, and the
+    # environment variable keeps the test from depending on what the machine has set
+    monkeypatch.setenv("COHERE_PYTHON", sys.executable)
 
     def build(through="publish", poster=False, **run_options):
         config = json.loads((ROOT / "config" / "weekly-sermon-auto.json").read_text(encoding="utf-8"))

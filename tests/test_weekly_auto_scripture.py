@@ -218,6 +218,9 @@ def test_confirmed_verses_reach_the_chinese_speech_rows_as_cuv_and_other_languag
     monkeypatch.setenv("SFA_CLAUDE_BIN", str(ROOT / "tests" / "fake_claude.py"))
     monkeypatch.setenv("FAKE_CLAUDE_LOG", str(tmp_path / "calls.ndjson"))
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "ok")
+    # Cohere is the default timeline backend since #1685; the fake run answers its command, and the
+    # environment variable keeps the test from depending on what the machine has set
+    monkeypatch.setenv("COHERE_PYTHON", sys.executable)
     config = json.loads((ROOT / "config" / "weekly-sermon-auto.json").read_text(encoding="utf-8"))
     config["source"]["minBytes"] = 1000
     config["automation"]["through"] = "tracks"
