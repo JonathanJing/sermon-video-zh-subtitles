@@ -3,9 +3,11 @@
 
 This replaces the paid whisper-1 timing pass: it transcribes the source audio
 with Cohere Transcribe 2 on the local machine and writes a whisper-1-shaped
-``raw-cohere.json`` (``text``, ``words``, ``segments``) that ``l1_anchor.py
-build`` consumes. The English text still comes from the gpt-4o-transcribe pass
-plus human review; this file only supplies word times and segment boundaries.
+``raw-cohere.json`` (``text``, ``words``, ``segments``). The English text comes
+from the gpt-transcribe pass plus human review: ``l1_anchor.py base`` places that
+text on these word times to build the alignment windows, and Cohere's own reading
+is the per-sentence cross-check. ``l1_transcribe.py --reference-raw`` cuts the
+paid text chunks at these segments.
 
 The isolated Cohere runtime is passed explicitly; this script uses the standard
 library only and shells out to ``tools/ops/cohere_asr_runtime.py``.

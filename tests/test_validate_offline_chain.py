@@ -244,7 +244,7 @@ class ValidateOfflineChainTest(unittest.TestCase):
             "status": "ok",
             "caption_source": {"kind": source_kind},
             "offline_route": route,
-            "asr": {"provider": "openai", "model": "gpt-4o-transcribe"},
+            "asr": {"provider": "openai", "model": "gpt-transcribe"},
             "outputs": [output],
             "apiKeyMaterialIncluded": False,
             "secretResourceNamesIncluded": False,
@@ -259,7 +259,7 @@ class ValidateOfflineChainTest(unittest.TestCase):
             "offlineRoute": offline_route_for(source_kind),
             "models": {
                 "realtimeDraft": "gpt-realtime-translate",
-                "offlineAsr": "gpt-4o-transcribe",
+                "offlineAsr": "gpt-transcribe",
                 "offlineTranslation": "gpt-5.4-mini",
                 "stableCorrection": "gpt-5.4-mini",
             },
@@ -356,7 +356,7 @@ class ValidateOfflineChainTest(unittest.TestCase):
         self.assertEqual(report["status"], "ok")
         self.assertTrue(report["asr"]["used"])
         self.assertTrue(report["offlineRoute"]["audioExtractionAttempted"])
-        self.assertEqual(report["asr"]["model"], "gpt-4o-transcribe")
+        self.assertEqual(report["asr"]["model"], "gpt-transcribe")
 
     def test_fails_caption_route_that_attempted_audio_extraction(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -427,7 +427,7 @@ class ValidateOfflineChainTest(unittest.TestCase):
     def test_fails_asr_fallback_with_wrong_asr_model(self):
         with tempfile.TemporaryDirectory() as tmp:
             report = self.ready_report(source_kind="openai_asr")
-            report["asr"]["model"] = "gpt-4o-mini-transcribe"
+            report["asr"]["model"] = "whisper-1"
             validation = self.report_for(Path(tmp), source_kind="openai_asr", report_overrides=report)
 
         self.assertEqual(validation["status"], "failed")

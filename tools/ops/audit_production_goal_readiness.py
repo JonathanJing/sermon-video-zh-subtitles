@@ -96,9 +96,9 @@ LOCAL_REQUIREMENTS = [
     },
     {
         "id": "offline_model_route",
-        "description": "Offline ASR and translation use gpt-4o-transcribe plus gpt-5.4-mini, not realtime.",
+        "description": "Offline ASR and translation use gpt-transcribe plus gpt-5.4-mini, not realtime.",
         "files": ["backend/worker.py", "scripts/validate_offline_chain.py"],
-        "needles": ["gpt-4o-transcribe", "gpt-5.4-mini", "gpt-realtime-translate"],
+        "needles": ["gpt-transcribe", "gpt-5.4-mini", "gpt-realtime-translate"],
     },
     {
         "id": "offline_outputs",
@@ -160,7 +160,7 @@ EXTERNAL_REQUIREMENTS = [
     },
     {
         "id": "external_offline_asr_route",
-        "description": "A real no-caption archive completed the gpt-4o-transcribe ASR fallback route.",
+        "description": "A real no-caption archive completed the gpt-transcribe ASR fallback route.",
     },
     {
         "id": "external_offline_not_realtime_chain",

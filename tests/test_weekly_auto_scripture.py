@@ -224,8 +224,10 @@ def test_confirmed_verses_reach_the_chinese_speech_rows_as_cuv_and_other_languag
     path = tmp_path / "config.json"
     path.write_text(json.dumps(config))
     (tmp_path / "ckpt" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
+    # the kickoff page looks for the voice in ~/tts-runtime or here, not in ttsRuntime; put it here so the test does not depend on the home folder
+    (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
     driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": tracks.BASE, "ttsPython": "tts-python",
-                                                                   "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable},
+                                                                   "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable, "coherePython": sys.executable},
                                 run=ReadingTrackRun(), opener=tracks.Opener(), notifier=tracks.Notifier(), python=sys.executable,
                                 sleep=lambda seconds: None)
     driver.code_root = tmp_path

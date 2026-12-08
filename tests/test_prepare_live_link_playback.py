@@ -17,8 +17,8 @@ SPEC.loader.exec_module(mod)
 
 
 class PrepareLiveLinkPlaybackTest(unittest.TestCase):
-    def test_default_asr_model_uses_gpt_4o_transcribe(self):
-        self.assertEqual(mod.DEFAULT_ASR_MODEL, "gpt-4o-transcribe")
+    def test_default_asr_model_uses_gpt_transcribe(self):
+        self.assertEqual(mod.DEFAULT_ASR_MODEL, "gpt-transcribe")
 
     def test_prepare_command_passes_api_key_secret_to_asr_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -43,7 +43,7 @@ class PrepareLiveLinkPlaybackTest(unittest.TestCase):
                         "playlist_end": 1,
                         "max_segments": 8,
                         "playback_speed": 18.0,
-                        "asr_model": "gpt-4o-transcribe",
+                        "asr_model": "gpt-transcribe",
                         "gcs_bucket": None,
                         "gcs_prefix": "poc/live-link",
                         "gcs_dry_run": True,
@@ -96,7 +96,7 @@ class PrepareLiveLinkPlaybackTest(unittest.TestCase):
 
     def test_rejects_non_required_model_for_offline_asr(self):
         with self.assertRaises(SystemExit):
-            mod.validate_asr_model("gpt-4o-mini-transcribe")
+            mod.validate_asr_model("whisper-1")
 
     def test_generated_content_files_and_dry_run_gcs_uris(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -170,7 +170,7 @@ class PrepareLiveLinkPlaybackTest(unittest.TestCase):
             self.assertEqual(payload["offlineSourceKind"], "live_archive")
             self.assertEqual(payload["offlineRoute"]["decision"], "use_caption_track")
             self.assertEqual(payload["models"]["realtimeDraft"], "gpt-realtime-translate")
-            self.assertEqual(payload["models"]["offlineAsr"], "gpt-4o-transcribe")
+            self.assertEqual(payload["models"]["offlineAsr"], "gpt-transcribe")
             self.assertEqual(payload["models"]["offlineTranslation"], "gpt-5.4-mini")
             self.assertEqual(payload["models"]["stableCorrection"], "gpt-5.4-mini")
             self.assertIn('"apiKeyMaterialIncluded": false', text)

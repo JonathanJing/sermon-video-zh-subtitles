@@ -11,9 +11,10 @@
     weekly_auto.py url
 
 What runs by itself, from the trigger the Drive watcher writes (tools/ops/drive_upload_watch.py):
-download and hash the file, cut the audio, transcribe (paid, inside the weekly cap), align the
-timing-pass segments with WhisperX, build the sentence table, and open two review steps: the
-kickoff decisions and the English table. Then it
+download and hash the file, cut the audio, get the word times locally (Cohere), transcribe the
+text (paid gpt-transcribe, inside the weekly cap), force-align that text locally, cut it into
+sentences on the aligned times, and open two review steps: the kickoff decisions and the
+English table. Then it
 waits. A decision from the review page (tools/ops/review_gate_server.py) is checked against the
 files once more; only then are the kickoff record, the revised sentence table, the English
 source package and its receipt written. Translation, dubbing and publishing are not driven
@@ -76,6 +77,19 @@ LABEL_REVIEW = "org.sermonvideo.weekly-auto.review"
 LABEL_DRIVER = "org.sermonvideo.weekly-auto.driver"
 AGENT_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 TZ = notices.TZ
+# The text pass (experiments/sentence-first-agent/l1_transcribe.py) and what it writes.
+TEXT_PASS = ("gpt-transcribe-chunks.json", "raw-gpt-transcribe.txt")
+# A run started before 2026-12-08 has its text pass under the earlier model's file names. They are
+# only read, so that run can finish; nothing new is written under them.
+LEGACY_TEXT_PASS = ("gpt-4o-chunks.json", "raw-gpt-4o-transcribe.txt", "gpt-4o-transcribe")
+# What one revision of the sentence table writes next to its anchor-manifest.json.
+CANDIDATE_FILES = ("anchor-manifest.json", "english-review.csv", "layer1-summary.json", "english-edits-applied.json",
+                   "english-crosscheck.json", "english-boundaries.json", "english-realign.json")
+ALIGNERS = {"cohere": ("coherePython", "COHERE_PYTHON", "cohere_align_runtime.py", "cohereDevice", "mps"),
+            "whisperx": ("whisperxPython", "WHISPERX_PYTHON", "whisperx_align_runtime.py", "whisperxDevice", "cpu")}
+# Who gives the word times / the cross-check reading, as the notes and pages name them.
+RECOGNIZERS = {"cohere": ("Cohere Transcribe 2（本地）", "local Cohere Transcribe 2"),
+               "whisperx": ("WhisperX wav2vec2", "WhisperX wav2vec2"), "whisper-1": ("whisper-1", "whisper-1")}
 STAGES = ("source.accept", "source.download", "source.derive", "gate.decisions", "l1.prompt", "l1.transcribe",
           "l1.whisperx", "l1.anchor", "l1.scripture", "l1.rows", "gate.english", "wait.review", "handoff")
 DELIVERABLES = (T("页面 + 三语 assets（page/content/audio/captions）", "Page + assets in three languages (page/content/audio/captions)"),
@@ -578,16 +592,33 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def budget(self, record: dict) -> Budget:
         return Budget(self.work_root, self.config["budget"]["weeklyCapUsd"], self.today())
 
+    def text_pass(self, layer1: Path) -> dict:
+        """The text pass's files and model; a run started before 2026-12-08 keeps the files it already has."""
+        chunks, text = (layer1 / name for name in TEXT_PASS)
+        legacy = [layer1 / name for name in LEGACY_TEXT_PASS[:2]]
+        if not chunks.is_file() and all(path.is_file() for path in legacy):
+            return {"chunks": legacy[0], "text": legacy[1], "model": LEGACY_TEXT_PASS[2]}
+        records = read_json(chunks, []) or []
+        models = sorted({str(row.get("model")) for row in records if row.get("model")})
+        return {"chunks": chunks, "text": text, "model": "/".join(models) or self.config["transcription"]["textModel"]}
+
+    def reference_raw(self, layer1: Path) -> Path:
+        """The recognizer whose word times place the text and whose reading is the cross-check."""
+        return layer1 / ("raw-cohere.json" if self.timeline_backend() == "cohere" else "raw-whisper.json")
+
     def stage_l1_transcribe(self, record: dict) -> str:
         layer1 = self.source_run(record) / "layer1"
         backend = self.timeline_backend()
-        # Cohere skips the paid whisper-1 timing pass: the local Cohere stage writes
-        # raw-cohere.json + words.json instead.
-        outputs = [layer1 / name for name in ("gpt-4o-chunks.json", "raw-gpt-4o-transcribe.txt")]
+        files = self.text_pass(layer1)
+        # Cohere replaces the paid whisper-1 timing pass: its local words are made first (free), so the
+        # paid text pass can cut its chunks at Cohere's pauses and knows how many words to expect.
+        outputs = [files["chunks"], files["text"]]
         if backend != "cohere":
             outputs += [layer1 / "raw-whisper.json", layer1 / "words.json"]
         if all(path.is_file() for path in outputs):
             return "done"
+        if backend == "cohere":
+            self.cohere_words(record)
         budget, limits = self.budget(record), self.config["transcription"]
         if budget.unknown():
             raise StageError("unknown_outcome", "之前有一次付费请求结果未知，先对账", event="paid.unknown_outcome", stageName="英文转写")
@@ -600,7 +631,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         estimate = minutes * (timing_rate + rates[limits["textModel"]] * limits["textMaxAttempts"])
         entry = budget.reserve(record["production"], "l1.transcribe", estimate)
         length = clock_text(record["source"]["durationSeconds"])
-        self.worker(record, T("英文转写", "English transcription"), T(f"{length} 的音频，两遍", f"{length.en} of audio, two passes"))
+        passes = T("一遍文字", "one text pass") if backend == "cohere" else T("两遍", "two passes")
+        self.worker(record, T("英文转写", "English transcription"), T(f"{length} 的音频，{passes}", f"{length.en} of audio, {passes.en}"))
         env_file = Path(self.local.get("envFile") or self.work_root / ".env.openai")
         command = [self.python, str(ROOT / "tools" / "ops" / "run_with_openai_environment.py"), "--environment", limits["environment"],
                    "--env-file", str(env_file), "--",
@@ -608,14 +640,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                    "--out", str(layer1), "--prompt-file", str(layer1 / "prompt.txt"), "--timing-model", limits["timingModel"],
                    "--text-model", limits["textModel"], "--chunk-seconds", str(limits["chunkSeconds"]), "--max-attempts", str(limits["textMaxAttempts"])]
         if backend == "cohere":
-            command += ["--pass", "text"]
+            command += ["--pass", "text", "--reference-raw", str(self.reference_raw(layer1))]
         try:
             self.step(record, "英文转写", command, cwd=self.work_root)
         except StageError as exc:
             budget.close(entry, "unknown")
             raise StageError("unknown_outcome", exc.message, event="paid.unknown_outcome", stageName="英文转写") from exc
         budget.close(entry, "settled", cost(read_json(usage_path, {"models": {}})["models"]) - cost(before))
-        if not all(path.is_file() for path in outputs):
+        if not all(path.is_file() for path in [layer1 / name for name in TEXT_PASS] + outputs[2:]):
             raise StageError("process", "转写结束了但缺少输出文件", stageName="英文转写")
         return "done"
 
@@ -625,53 +657,83 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             raise StageError("config", f"未知的 transcription.timelineBackend: {backend}", stageName="对齐")
         return backend
 
+    def text_base(self) -> str:
+        """Which pass is the English text: gpt-transcribe, force-aligned locally (default), or the timing pass's own text."""
+        base = str(self.config["transcription"].get("textBase") or "gpt-transcribe")
+        if base not in ("gpt-transcribe", "timing-pass"):
+            raise StageError("config", f"未知的 transcription.textBase: {base}", stageName="拆句")
+        if base == "gpt-transcribe" and self.timeline_backend() == "whisper-1":
+            raise StageError("config", "gpt-transcribe 底稿要在本地强制对齐：timelineBackend 用 cohere 或 whisperx，或把 textBase 设为 timing-pass",
+                             stageName="拆句")
+        return base
+
+    def aligner(self) -> dict:
+        """The local aligner of this backend: its runtime, adapter and device (local.json or the environment)."""
+        name = self.timeline_backend()
+        key, env, adapter, device_key, device = ALIGNERS[name]
+        runtime = self.local.get(key) or os.environ.get(env)
+        if not runtime or not Path(runtime).is_file():
+            raise StageError("config", f"{name} runtime 未配置：在 local.json 写 {key}，或设 {env}", stageName="对齐")
+        return {"name": name, "runtime": str(runtime), "adapter": ROOT / "tools" / "ops" / adapter,
+                "device": str(self.local.get(device_key) or device)}
+
+    def align(self, record: dict, raw: Path, out: Path, words_out: Path, prefix: str) -> None:
+        """Force-align the text of a whisper-shaped raw file (l1_whisperx.py) with this backend's aligner."""
+        aligner = self.aligner()
+        command = [self.python, str(EXP / "l1_whisperx.py"), "--raw-whisper", str(raw),
+                   "--audio", str(self.source_run(record) / "source" / "source.wav"), "--out", str(out), "--words-out", str(words_out),
+                   "--runtime-python", aligner["runtime"], "--adapter", str(aligner["adapter"]), "--aligner", aligner["name"],
+                   "--device", aligner["device"], "--evidence-prefix", prefix]
+        self.step(record, "强制对齐", command, cwd=self.work_root)
+        if not out.is_file():
+            raise StageError("process", "对齐结束了但缺少输出文件", stageName="强制对齐")
+
+    def cohere_words(self, record: dict) -> None:
+        """Local Cohere recognition: raw-cohere.json (word times, segments, its own reading) and words.json."""
+        layer1 = self.source_run(record) / "layer1"
+        output = layer1 / "raw-cohere.json"
+        if output.is_file():
+            return
+        runtime = self.local.get("coherePython") or os.environ.get("COHERE_PYTHON")
+        if not runtime or not Path(runtime).is_file():
+            raise StageError("config", "Cohere runtime 未配置：在 local.json 写 coherePython，或设 COHERE_PYTHON",
+                             stageName="Cohere 词时间")
+        device = str(self.local.get("cohereDevice") or "mps")
+        self.worker(record, T("Cohere 词时间", "Cohere word timing"),
+                    T("本地转写并给出词级时间，替代付费 whisper-1", "local transcription and word times, replacing the paid whisper-1 pass"))
+        command = [self.python, str(EXP / "l1_cohere.py"),
+                   "--audio", str(self.source_run(record) / "source" / "source.wav"), "--out", str(output),
+                   "--words-out", str(layer1 / "words.json"),
+                   "--runtime-python", str(runtime), "--device", device]
+        self.step(record, "Cohere 词时间", command, cwd=self.work_root)
+        if not output.is_file() or not (layer1 / "words.json").is_file():
+            raise StageError("process", "Cohere 结束了但缺少输出文件", stageName="Cohere 词时间")
+
     def stage_l1_whisperx(self, record: dict) -> str:
         """Build the word timeline locally before the English review.
 
-        cohere (default): one local Cohere ASR pass replaces the paid whisper-1 timing
-        pass and writes raw-cohere.json + words.json.
-        whisperx: the legacy path, aligning the whisper-1 timing segments.
+        cohere (default): the local Cohere pass (normally already made before the text pass) gives the
+        reference word times; the text itself is aligned when the sentence table is built.
+        whisperx: with the gpt-transcribe base the text is aligned when the table is built, so this stage
+        has nothing to do; with the timing-pass base it aligns the whisper-1 timing segments (older path).
         """
         backend = self.timeline_backend()
         if backend not in ("cohere", "whisperx"):
-            return "done"
-        layer1 = self.source_run(record) / "layer1"
-        output = layer1 / ("raw-cohere.json" if backend == "cohere" else "raw-whisperx.json")
-        if output.is_file():
             return "done"
         if record.get("stages", {}).get("l1.anchor", {}).get("state") == "done":
             # A production created before this stage existed already has an approved
             # L1 table. Never replace that table while resuming an old run.
             return "done"
-        audio = self.source_run(record) / "source" / "source.wav"
         if backend == "cohere":
-            runtime = self.local.get("coherePython") or os.environ.get("COHERE_PYTHON")
-            if not runtime or not Path(runtime).is_file():
-                raise StageError("config", "Cohere runtime 未配置：在 local.json 写 coherePython，或设 COHERE_PYTHON",
-                                 stageName="Cohere 词时间")
-            device = str(self.local.get("cohereDevice") or "mps")
-            self.worker(record, T("Cohere 词时间", "Cohere word timing"),
-                        T("本地转写并给出词级时间，替代付费 whisper-1", "local transcription and word times, replacing the paid whisper-1 pass"))
-            command = [self.python, str(EXP / "l1_cohere.py"),
-                       "--audio", str(audio), "--out", str(output),
-                       "--words-out", str(layer1 / "words.json"),
-                       "--runtime-python", str(runtime), "--device", device]
-            self.step(record, "Cohere 词时间", command, cwd=self.work_root)
-            if not output.is_file() or not (layer1 / "words.json").is_file():
-                raise StageError("process", "Cohere 结束了但缺少输出文件", stageName="Cohere 词时间")
+            self.cohere_words(record)
             return "done"
-        runtime = self.local.get("whisperxPython") or os.environ.get("WHISPERX_PYTHON")
-        if not runtime or not Path(runtime).is_file():
-            raise StageError("config", "WhisperX runtime 未配置：在 local.json 写 whisperxPython，或设 WHISPERX_PYTHON",
-                             stageName="WhisperX 对齐")
-        adapter = ROOT / "tools" / "ops" / "whisperx_align_runtime.py"
+        layer1 = self.source_run(record) / "layer1"
+        output = layer1 / "raw-whisperx.json"
+        if output.is_file() or self.text_base() == "gpt-transcribe":
+            return "done"
         self.worker(record, T("WhisperX 对齐", "WhisperX alignment"), T("用批准文本前的词级时间替换 whisper-1", "replacing the whisper-1 word timings before the text is approved"))
-        command = [self.python, str(EXP / "l1_whisperx.py"),
-                   "--raw-whisper", str(layer1 / "raw-whisper.json"), "--audio", str(audio),
-                   "--out", str(output), "--words-out", str(layer1 / "words.json"),
-                   "--runtime-python", str(runtime), "--adapter", str(adapter)]
-        self.step(record, "WhisperX 对齐", command, cwd=self.work_root)
-        if not output.is_file() or not (layer1 / "words.json").is_file():
+        self.align(record, layer1 / "raw-whisper.json", output, layer1 / "words.json", "whisperx")
+        if not (layer1 / "words.json").is_file():
             raise StageError("process", "WhisperX 结束了但缺少输出文件", stageName="WhisperX 对齐")
         return "done"
 
@@ -681,22 +743,44 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                  for unit in manifest["sourceUnits"] for word in unit["words"]]
         review_gates.write_json(words_path, words)
 
+    def crosscheck_args(self, layer1: Path, manifest: dict | None = None) -> list[str]:
+        """What a table's per-unit cross-check reads: the recognizer for a text base, the text pass otherwise."""
+        text_based = bool((manifest or {}).get("input", {}).get("textBase")) if manifest is not None else self.text_base() == "gpt-transcribe"
+        if text_based:
+            return ["--crosscheck-raw", str(self.reference_raw(layer1))]
+        return ["--text-chunks", str(self.text_pass(layer1)["chunks"])]
+
     def build_candidate(self, record: dict) -> dict:
         run, source = self.source_run(record), record["source"]
         layer1, candidate = run / "layer1", run / "layer1" / "candidate"
         backend = self.timeline_backend()
-        raw = layer1 / {"cohere": "raw-cohere.json", "whisperx": "raw-whisperx.json"}.get(backend, "raw-whisper.json")
-        command = [self.python, str(EXP / "l1_anchor.py"), "build", "--raw", str(raw),
+        command = [self.python, str(EXP / "l1_anchor.py"), "build",
                    "--media-sha256", source["sha256"], "--media-duration", repr(source["durationSeconds"]), "--out", str(candidate),
                    "--source-url", self.config["source"]["folderUrl"], "--date", record["sunday"],
-                   "--speaker-source", "single speaker; identity confirmed by the reviewer on the kickoff page; no diarization pass",
-                   "--text-chunks", str(layer1 / "gpt-4o-chunks.json")]
-        if backend == "cohere":
-            command += ["--timing-basis", "Cohere Transcribe 2 word timestamps (local, no whisper-1 pass)",
-                        "--timing-source", "raw-cohere.json"]
-        elif backend == "whisperx":
-            command += ["--timing-basis", "WhisperX wav2vec2 forced alignment of the whisper-1 timing-pass segments",
-                        "--timing-source", "raw-whisperx.json"]
+                   "--speaker-source", "single speaker; identity confirmed by the reviewer on the kickoff page; no diarization pass"]
+        if self.text_base() == "gpt-transcribe":
+            # DEV-L1-005/006: the gpt-transcribe text, force-aligned with context windows, cut on the aligned times
+            text_base, aligned = layer1 / "raw-text-base.json", layer1 / "raw-aligned.json"
+            self.step(record, "文本底稿", [self.python, str(EXP / "l1_anchor.py"), "base", "--reference", str(self.reference_raw(layer1)),
+                                       "--text-chunks", str(self.text_pass(layer1)["chunks"]), "--duration", repr(source["durationSeconds"]),
+                                       "--out", str(text_base)])
+            done = read_json(aligned)
+            if not done or done.get("textBase") != read_json(text_base)["textBase"]:      # the same base is aligned once
+                self.worker(record, T("强制对齐", "Forced alignment"), T("把 gpt-transcribe 文本对齐到原声", "aligning the gpt-transcribe text to the audio"))
+                self.align(record, text_base, aligned, layer1 / "words.json", "raw-aligned")
+            label = {"cohere": "Cohere Transcribe 2", "whisperx": "WhisperX wav2vec2"}[backend]
+            command += ["--raw", str(aligned), "--timing-source", "raw-aligned.json",
+                        "--timing-basis", f"{label} forced alignment of the gpt-transcribe text (local, context windows)",
+                        "--crosscheck-raw", str(self.reference_raw(layer1))]
+        else:
+            raw = layer1 / {"cohere": "raw-cohere.json", "whisperx": "raw-whisperx.json"}.get(backend, "raw-whisper.json")
+            command += ["--raw", str(raw), "--text-chunks", str(self.text_pass(layer1)["chunks"])]
+            if backend == "cohere":
+                command += ["--timing-basis", "Cohere Transcribe 2 word timestamps (local, no whisper-1 pass)",
+                            "--timing-source", "raw-cohere.json"]
+            elif backend == "whisperx":
+                command += ["--timing-basis", "WhisperX wav2vec2 forced alignment of the whisper-1 timing-pass segments",
+                            "--timing-source", "raw-whisperx.json"]
         if (layer1 / "english-fixes.json").is_file():
             command += ["--fixes", str(layer1 / "english-fixes.json")]
         return json.loads(self.step(record, "拆句", command).strip().splitlines()[-1])
@@ -706,9 +790,24 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if not (run / "layer1" / "candidate" / "anchor-manifest.json").is_file():
             self.worker(record, T("拆句", "Splitting into sentences"), T("按词时间切成句子", "cutting sentences at the word timings"))
             self.build_candidate(record)
-        if self.timeline_backend() in ("whisperx", "cohere"):
-            self.sync_words(run / "layer1" / "candidate" / "anchor-manifest.json", run / "layer1" / "words.json")
+        # the table's words are the timeline from here on (aligned text, or the timing pass)
+        self.sync_words(run / "layer1" / "candidate" / "anchor-manifest.json", run / "layer1" / "words.json")
         return "done"
+
+    def timeline_notes(self, layer1: Path, manifest: dict) -> dict:
+        """How the words and the text of this table were made, for the review page and the package (zh, en)."""
+        backend, model = self.timeline_backend(), self.text_pass(layer1)["model"]
+        timing = RECOGNIZERS[backend]
+        if (manifest.get("input") or {}).get("textBase"):
+            reference = RECOGNIZERS["cohere" if backend == "cohere" else "whisper-1"]
+            zh = (f"{model} 文本为底稿，{timing[0]} 对底稿强制对齐（带上下文窗口）给出词级时间；"
+                  f"{reference[0]} 识别只作第二遍文字核对；不是 MFA 音素对齐。")
+            en = (f"{model} gives the text; {timing[1]} forced alignment of that text (with context windows) gives the word timings; "
+                  f"{reference[1]} recognition checks the text in a second pass; this is not MFA alignment")
+        else:
+            zh = f"{timing[0]} 提供词级时间与文本，{model} 做第二遍文字核对；不是 MFA 音素对齐。"
+            en = f"{timing[1]} gives the word timings and the text, and {model} checks the text in a second pass; this is not MFA alignment"
+        return {"zh": zh, "en": en}
 
     def scripture_enabled(self) -> bool:
         return bool((self.config.get("scripture") or {}).get("detect", True))
@@ -743,10 +842,15 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         run = self.source_run(record)
         candidate, out = run / "layer1" / "candidate", run / "review" / "english"
         self.worker(record, T("准备英文审核页", "Preparing the English review page"), T("切每句的原声", "cutting the original audio for each sentence"))
+        notes = self.timeline_notes(run / "layer1", read_json(candidate / "anchor-manifest.json"))
         command = [self.python, str(EXP / "l1_review_rows.py"), "--manifest", str(candidate / "anchor-manifest.json"),
                    "--audio", str(run / "source" / "source.wav"), "--out", str(out), "--file-name", record["source"]["name"],
                    "--crosscheck", str(candidate / "english-crosscheck.json"), "--fixes-applied", str(candidate / "english-fixes-applied.json"),
-                   "--reviewer-edits", str(candidate / "english-edits-applied.json")]
+                   "--reviewer-edits", str(candidate / "english-edits-applied.json"),
+                   "--transcription", notes["zh"], "--transcription-en", notes["en"]]
+        for name, flag in (("english-boundaries.json", "--boundaries"), ("english-realign.json", "--realign")):
+            if (candidate / name).is_file():
+                command += [flag, str(candidate / name)]
         if (candidate / "scripture.json").is_file():
             command += ["--scripture", str(candidate / "scripture.json")]
             if (run / "layer1" / "scripture-carry.json").is_file():
@@ -1388,6 +1492,12 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     self.notice(record, "decision.changes_requested", kind=kind, gate_id=gate_id, locale=decision.get("locale"),
                                 once=f"changes:{item['decisionId']}", count=count or 1)
                     continue
+                if kind == "english" and self.realign_round(record, item):
+                    # approved with text edits, and the aligned edit moved a sentence edge: only those come back
+                    done("applied", next_stage=T("改字后重新对齐，边界移动较大的句子再请确认", "the edited text was aligned again; sentences whose edge moved come back for a look"))
+                    self.notice(record, "decision.changes_requested", kind=kind, gate_id=gate_id, locale=None,
+                                once=f"realign:{item['decisionId']}", count=len(read_json(self.source_run(record) / "layer1" / "candidate" / "english-realign.json")["movedUnits"]))
+                    continue
                 if kind == "english" and self.scripture_recut(record, item):
                     # confirmed readings whose verses are not one per sentence: cut the table at the verses, then ask again
                     done("applied", next_stage=T("按节重切之后，再请批准英文表", "the transcript is re-split at the verses and then comes back for approval"))
@@ -1416,8 +1526,43 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.log(record["production"], "decision.handled", decisionId=item["decisionId"], gate=gate_id,
                      outcome=self.store.outcome(record["production"], gate_id, item["decisionId"])["outcome"])
 
-    def rebuild_english(self, record: dict, item: dict, edits: dict | None = None) -> None:
-        """Apply the edits of a request for changes to the candidate it was about, and queue the next review round."""
+    def realigns(self, manifest: dict) -> bool:
+        """A table built on the gpt-transcribe base is aligned again after its text is edited (DEV-L1-007)."""
+        return bool((manifest.get("input") or {}).get("textBase"))
+
+    def revise_english(self, record: dict, candidate_path: Path, edits_path: Path, out: Path) -> dict:
+        """The reviewer's edits on the table they saw, written to `out`; replaced text is aligned again there.
+
+        Returns english-realign.json (or None when nothing was re-timed): every unit is re-timed from one
+        alignment pass over the edited text, and units whose edge moved more than the threshold are named."""
+        layer1 = self.source_run(record) / "layer1"
+        manifest = read_json(candidate_path)
+        boundaries = candidate_path.parent / "english-boundaries.json"
+        (out / "english-realign.json").unlink(missing_ok=True)
+        command = [self.python, str(EXP / "l1_anchor.py"), "revise", "--candidate", str(candidate_path), "--edits", str(edits_path),
+                   "--out", str(out), *self.crosscheck_args(layer1, manifest)]
+        if boundaries.is_file():
+            command += ["--boundaries", str(boundaries)]
+        self.step(record, "应用修改", command)
+        applied = read_json(out / "english-edits-applied.json")
+        if not applied["replaced"] or not self.realigns(manifest):
+            return None
+        self.worker(record, T("改字后重新对齐", "Aligning the edited text again"),
+                    T(f"{len(applied['replaced'])} 句改了字，整篇重新对齐", f"{len(applied['replaced'])} sentence(s) edited; the whole table is aligned again"))
+        self.step(record, "重对齐输入", [self.python, str(EXP / "l1_anchor.py"), "realign-raw", "--manifest", str(out / "anchor-manifest.json"),
+                                    "--out", str(out / "realign-raw.json")])
+        self.align(record, out / "realign-raw.json", out / "realign-aligned.json", out / "realign-words.json", "realign")
+        threshold = float(self.config["transcription"].get("realignReviewSeconds", 0.3))
+        self.step(record, "重对齐", [self.python, str(EXP / "l1_anchor.py"), "realign-apply", "--manifest", str(out / "anchor-manifest.json"),
+                                  "--aligned", str(out / "realign-aligned.json"), "--threshold", repr(threshold), "--out", str(out),
+                                  *self.crosscheck_args(layer1, manifest)])
+        return read_json(out / "english-realign.json")
+
+    def rebuild_english(self, record: dict, item: dict, edits: dict | None = None, prepared: Path | None = None) -> None:
+        """Apply the edits of a request for changes to the candidate it was about, and queue the next review round.
+
+        `prepared` is a directory where these edits were already applied and aligned (an approval whose
+        re-alignment moved a boundary): its files become the next candidate as they are."""
         run, decision = self.source_run(record), item["decision"]
         layer1, candidate = run / "layer1", run / "layer1" / "candidate"
         manifest = read_json(candidate / "anchor-manifest.json")
@@ -1428,14 +1573,18 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         review_gates.write_json(edits_path, edits if edits is not None else (decision["payload"].get("edits") or {}))
         earlier = layer1 / "candidates" / f"r{decision['revision']}"
         earlier.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(candidate / "anchor-manifest.json", earlier / "anchor-manifest.json")
-        if (candidate / "scripture.json").is_file():
-            shutil.copyfile(candidate / "scripture.json", earlier / "scripture.json")
+        for name in ("anchor-manifest.json", "scripture.json", "english-boundaries.json"):
+            if (candidate / name).is_file():
+                shutil.copyfile(candidate / name, earlier / name)
         try:
-            self.step(record, "应用修改", [self.python, str(EXP / "l1_anchor.py"), "revise", "--candidate", str(earlier / "anchor-manifest.json"),
-                                       "--edits", str(edits_path), "--out", str(candidate), "--text-chunks", str(layer1 / "gpt-4o-chunks.json")])
-            if self.timeline_backend() == "whisperx":
-                self.sync_words(candidate / "anchor-manifest.json", layer1 / "words.json")
+            if prepared is not None:
+                for name in CANDIDATE_FILES:
+                    (candidate / name).unlink(missing_ok=True)
+                    if (prepared / name).is_file():
+                        shutil.copyfile(prepared / name, candidate / name)
+            else:
+                self.revise_english(record, earlier / "anchor-manifest.json", edits_path, candidate)
+            self.sync_words(candidate / "anchor-manifest.json", layer1 / "words.json")
         except StageError as exc:
             raise StageError("process", exc.message) from exc
         applied = read_json(candidate / "english-edits-applied.json")
@@ -1443,6 +1592,43 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             handle.write(json.dumps({"decisionId": item["decisionId"], "receivedAt": item["receivedAt"], **applied}, ensure_ascii=False) + "\n")
         for stage in ("l1.scripture", "l1.rows", "gate.english", "wait.review", "handoff"):
             record["stages"].pop(stage, None)
+
+    def realign_check_dir(self, record: dict, item: dict) -> Path:
+        return self.source_run(record) / "layer1" / "realign-check" / item["decisionId"]
+
+    def realign_round(self, record: dict, item: dict) -> bool:
+        """An approval with text edits on a gpt-transcribe table: align the edited table first.
+
+        If no sentence edge moved more than the threshold the approval goes ahead on the aligned table
+        (apply_english takes the prepared files). Otherwise the aligned table is the next candidate and
+        only the moved sentences are flagged for the reviewer (True); Scripture answers follow the verses."""
+        run, decision = self.source_run(record), item["decision"]
+        candidate = run / "layer1" / "candidate"
+        manifest = read_json(candidate / "anchor-manifest.json")
+        edits = decision["payload"].get("edits") or {}
+        if not edits.get("replace") or not self.realigns(manifest):
+            return False
+        if decision["bindings"] != self.english_bindings(record, manifest):
+            raise StageError("stale", T("句表在提交后变了", "The transcript changed after the decision was submitted"))
+        check = self.realign_check_dir(record, item)
+        shutil.rmtree(check, ignore_errors=True)
+        check.mkdir(parents=True)
+        edits_path = self.store.gate_dir(record["production"], decision["gateId"]) / f"edits-{item['decisionId']}.json"
+        review_gates.write_json(edits_path, edits)
+        try:
+            report = self.revise_english(record, candidate / "anchor-manifest.json", edits_path, check)
+        except StageError as exc:
+            raise StageError("process", exc.message) from exc
+        if not report or not report["movedUnits"]:
+            return False
+        scripture = read_json(candidate / "scripture.json")
+        answers = ((decision["payload"].get("scripture") or {}).get("spans")) or {}
+        if scripture and answers:
+            spans = {span["spanId"]: span for span in scripture["spans"]}
+            review_gates.write_json(run / "layer1" / "scripture-carry.json",
+                                    {spans[span_id]["canonicalRef"]: value for span_id, value in answers.items() if span_id in spans})
+        self.rebuild_english(record, item, prepared=check)
+        return True
 
     def scripture_recut(self, record: dict, item: dict) -> bool:
         """The reviewer's answer on each scripture span of an approved English table.
@@ -1561,25 +1747,27 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         edits_path = folder / f"edits-{item['decisionId']}.json"
         review_gates.write_json(edits_path, decision["payload"].get("edits") or {})
         record_path = folder / "decisions" / f"{item['decisionId']}.json"
+        prepared = self.realign_check_dir(record, item)
         try:
-            self.step(record, "应用修改", [self.python, str(EXP / "l1_anchor.py"), "revise", "--candidate", str(candidate / "anchor-manifest.json"),
-                                       "--edits", str(edits_path), "--out", str(layer1)])
-            if self.timeline_backend() in ("whisperx", "cohere"):
-                self.sync_words(layer1 / "anchor-manifest.json", layer1 / "words.json")
+            if (prepared / "english-realign.json").is_file():          # realign_round aligned these edits already
+                for name in CANDIDATE_FILES:
+                    (layer1 / name).unlink(missing_ok=True)
+                    if (prepared / name).is_file():
+                        shutil.copyfile(prepared / name, layer1 / name)
+            else:
+                self.revise_english(record, candidate / "anchor-manifest.json", edits_path, layer1)
+            self.sync_words(layer1 / "anchor-manifest.json", layer1 / "words.json")
             timing_model = {"whisperx": "whisperx", "cohere": "cohere"}.get(
                 self.timeline_backend(), self.config["transcription"]["timingModel"])
-            timing_note = {
-                "whisperx": "WhisperX wav2vec2 强制对齐提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。",
-                "cohere": "Cohere Transcribe 2（本地）提供词级时间与分段，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。",
-            }.get(timing_model, "whisper-1 提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。")
+            text = self.text_pass(layer1)
             command = [self.python, str(EXP / "l1_english_source.py"), "--anchor", str(layer1 / "anchor-manifest.json"),
-                       "--words", str(layer1 / "words.json"), "--raw-text", str(layer1 / "raw-gpt-4o-transcribe.txt"),
+                       "--words", str(layer1 / "words.json"), "--raw-text", str(text["text"]),
                        "--upload", str(run / "source" / "sermon-upload.mp3"), "--media", str(run / "source" / "episode.mp4"),
                        "--review-csv", str(layer1 / "english-review.csv"), "--decision", str(record_path),
                        "--authority", "config/weekly-sermon-auto.json#authorizations.pageDecisions",
                        "--root", str(self.work_root), "--out", str(layer1 / "english-source.json"),
-                       "--timing-model", timing_model, "--timing-note", timing_note,
-                       "--text-model", self.config["transcription"]["textModel"]]
+                       "--timing-model", timing_model, "--timing-note", self.timeline_notes(layer1, manifest)["zh"],
+                       "--text-model", text["model"]]
             summary = json.loads(self.step(record, "英文来源包", command + (["--rehearsal"] if record.get("rehearsal") else [])).strip().splitlines()[-1])
         except StageError as exc:
             raise StageError("process", exc.message) from exc

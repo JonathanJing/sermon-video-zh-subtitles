@@ -57,7 +57,7 @@ class PublishPostLiveSundayManifestTest(unittest.TestCase):
                     live_url="https://www.youtube.com/watch?v=abc123",
                     title="Reviewed Sermon",
                     translation_model="gpt-5.5",
-                    asr_model="gpt-4o-transcribe",
+                    asr_model="gpt-transcribe",
                     stable_correction_model="gpt-5.4-mini",
                     realtime_draft_model="gpt-realtime-translate",
                     gcs_bucket=None,

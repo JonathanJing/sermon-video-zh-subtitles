@@ -145,7 +145,7 @@ def build_offline_report(*, args: argparse.Namespace, asr_smoke: dict[str, Any])
             "fallbackReason": "no_requested_caption_track",
             "status": "asr_completed",
         },
-        "asr": {"provider": "openai", "model": "gpt-4o-transcribe"},
+        "asr": {"provider": "openai", "model": "gpt-transcribe"},
         "outputs": [
             {
                 "lang": "en",
@@ -194,7 +194,7 @@ def build_manifest(*, args: argparse.Namespace) -> dict[str, Any]:
         "offlineRoute": offline_route(),
         "models": {
             "realtimeDraft": "gpt-realtime-translate",
-            "offlineAsr": "gpt-4o-transcribe",
+            "offlineAsr": "gpt-transcribe",
             "offlineTranslation": "gpt-5.4-mini",
             "stableCorrection": "gpt-5.4-mini",
         },

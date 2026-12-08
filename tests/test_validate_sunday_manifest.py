@@ -58,7 +58,7 @@ class ValidateSundayManifestTest(unittest.TestCase):
             },
             "models": {
                 "realtimeDraft": "gpt-realtime-translate",
-                "offlineAsr": "gpt-4o-transcribe",
+                "offlineAsr": "gpt-transcribe",
                 "offlineTranslation": "gpt-5.4-mini",
                 "stableCorrection": "gpt-5.4-mini",
             },

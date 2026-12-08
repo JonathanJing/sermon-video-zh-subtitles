@@ -324,7 +324,7 @@ class RealtimeSessionStoreTest(unittest.TestCase):
         self.assertEqual(captured["payload"]["session"]["type"], "realtime")
         self.assertEqual(captured["payload"]["session"]["model"], "gpt-realtime-translate")
         self.assertEqual(captured["payload"]["session"]["output_modalities"], ["text"])
-        self.assertEqual(captured["payload"]["session"]["audio"]["input"]["transcription"]["model"], "gpt-4o-transcribe")
+        self.assertEqual(captured["payload"]["session"]["audio"]["input"]["transcription"]["model"], "gpt-transcribe")
         self.assertEqual(captured["payload"]["session"]["audio"]["input"]["transcription"]["language"], "en")
         self.assertEqual(data["client_secret"]["value"], "ek_test")
 

@@ -34,7 +34,7 @@ class BuildLocalSundayManifestEvidenceTest(unittest.TestCase):
         self.assertEqual(promoted["generationMode"], "youtube-live-archive")
         self.assertEqual(promoted["translationStatus"], "ready")
         self.assertEqual(promoted["models"]["realtimeDraft"], "gpt-realtime-translate")
-        self.assertEqual(promoted["models"]["offlineAsr"], "gpt-4o-transcribe")
+        self.assertEqual(promoted["models"]["offlineAsr"], "gpt-transcribe")
         self.assertEqual(promoted["models"]["offlineTranslation"], "gpt-5.4-mini")
         self.assertEqual(promoted["models"]["stableCorrection"], "gpt-5.4-mini")
         self.assertEqual(validation["status"], "ok")
@@ -106,7 +106,7 @@ def write_source_run(root: Path) -> None:
                     "fallbackReason": None,
                     "status": "caption_track_selected",
                 },
-                "asr": {"provider": "openai", "model": "gpt-4o-transcribe"},
+                "asr": {"provider": "openai", "model": "gpt-transcribe"},
                 "outputs": [
                     {
                         "source_file": "raw/live.en.vtt",

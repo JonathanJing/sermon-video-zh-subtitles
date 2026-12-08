@@ -147,7 +147,7 @@ class RealtimeOpenAiSmokeTest(unittest.TestCase):
                     "session.output_transcript.delta": 1,
                     "session.input_transcript.delta": 1,
                 },
-                "inputTranscriptFallback": {"enabled": True, "model": "gpt-4o-transcribe", "eventsPosted": 0},
+                "inputTranscriptFallback": {"enabled": True, "model": "gpt-transcribe", "eventsPosted": 0},
             },
         }
         fake_events = [
@@ -201,7 +201,7 @@ class RealtimeOpenAiSmokeTest(unittest.TestCase):
         self.assertEqual(report["sse"]["inputTranscriptEvents"], 1)
         self.assertEqual(report["sessionValidation"]["status"], "ok")
         self.assertEqual(report["openaiRealtime"]["eventTypeCounts"]["session.input_transcript.delta"], 1)
-        self.assertEqual(report["openaiRealtime"]["inputTranscriptFallback"]["model"], "gpt-4o-transcribe")
+        self.assertEqual(report["openaiRealtime"]["inputTranscriptFallback"]["model"], "gpt-transcribe")
         self.assertFalse(report["apiKeyMaterialIncluded"])
         self.assertFalse(report["secretResourceNamesIncluded"])
         self.assertTrue(seen["worker_args"].connect_openai)

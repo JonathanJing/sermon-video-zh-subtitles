@@ -82,7 +82,7 @@ Use provider interfaces so the product is not hard-bound to one model vendor.
 |---|---|---|
 | Realtime Chinese captions | OpenAI `gpt-realtime-translate` | Gemini Live Translate |
 | Realtime English sidecar | OpenAI `gpt-realtime-whisper` | Google/Gemini ASR path |
-| Offline ASR | OpenAI `gpt-4o-transcribe` | `gpt-4o-mini-transcribe` / Google batch STT |
+| Offline ASR | OpenAI `gpt-transcribe` | Google batch STT |
 | Stable correction translation | OpenAI `gpt-5.4-mini` | Gemini Flash-Lite / OpenRouter text models |
 | Offline translation | OpenAI `gpt-5.4-mini` with glossary | Batch translation fallback |
 | Scripture resolution | Deterministic Bible index + fuzzy candidates | Rules only |

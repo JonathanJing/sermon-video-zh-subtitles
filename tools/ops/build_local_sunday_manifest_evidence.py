@@ -106,7 +106,7 @@ def build_local_sunday_manifest_evidence(
         source_mode="youtube-live-archive",
         readiness_state="published",
         realtime_draft_model="gpt-realtime-translate",
-        offline_asr_model="gpt-4o-transcribe",
+        offline_asr_model="gpt-transcribe",
         offline_translation_model="gpt-5.4-mini",
         stable_correction_model="gpt-5.4-mini",
     )
