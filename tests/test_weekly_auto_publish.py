@@ -85,7 +85,8 @@ class PublishRun(TrackRun):
             qa = out.with_suffix(".qa.json")
             qa.write_text(json.dumps({"status": "pass", "pageCount": 3, "contentSha256": "ee" * 32,
                                       "englishReferenceSha256": "ff" * 32}))
-            return done(out=line({"status": "ok", "qaStatus": "pass", "out": str(out), "qa": str(qa)}))
+            # the real producer prints one indented JSON document, not one line per object (2026-12-06 regression)
+            return done(out=json.dumps({"status": "ok", "qaStatus": "pass", "out": str(out), "qa": str(qa)}, indent=2) + "\n")
         if script == "run.py" and str(command[2]).startswith("delivery.posters."):
             module = str(command[2]).split(".")[-1]
             self.order.append(f"poster:{module}")
