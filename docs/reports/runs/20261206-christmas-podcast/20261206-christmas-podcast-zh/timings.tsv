@@ -1,0 +1,4 @@
+stage	computeSeconds	waitingSeconds	reworkSeconds
+l2.consistency	0.0	0.0	0.0
+l3.finish	124.0	0.0	0.0
+total	124.0	0.0	0.0
