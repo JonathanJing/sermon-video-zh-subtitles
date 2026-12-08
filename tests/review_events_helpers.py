@@ -1,0 +1,118 @@
+"""What a reviewer's page does, for tests that walk the Saturday flow with several reviewers.
+
+A `Page` sends review events through the same function the local service calls
+(`review_events.EventStore.accept`), reads the shared state the Mac computes, and builds its decision
+from that state the way `apps/review-web/english.mjs` does. No names here are real reviewers.
+"""
+from __future__ import annotations
+
+import itertools
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "ops"))
+import review_events  # noqa: E402
+import review_fold  # noqa: E402
+
+ENGLISH_CHECKS = ("sourceIdentity", "transcriptCompleteness", "wordAlignment", "sentenceAndPauseBoundaries", "window")
+_counter = itertools.count(1)
+
+
+def viewer(name: str, source: str = "tailscale") -> dict:
+    return {"login": f"{name}@example.com" if source != "local" else f"local:{name}", "name": name.title(), "source": source}
+
+
+class Page:
+    def __init__(self, store, production: str, gate_id: str, who: dict, device: str | None = None):
+        self.store, self.production, self.gate_id, self.viewer = store, production, gate_id, who
+        self.events = review_events.EventStore(store)
+        self.device = device or "device-" + "".join(c if c.isalnum() else "-" for c in who["login"].split("@")[0])
+        self.mine: dict[tuple, list[str]] = {}                 # (subject key, dimension) -> my live event ids
+        self.declared: str | None = None
+        self.load()
+
+    # ---- what the page loaded
+    def load(self) -> dict:
+        self.gate = self.store.descriptor(self.production, self.gate_id, self.viewer,
+                                          events=self.events.describe(self.production, self.gate_id, self.viewer))
+        return self.gate
+
+    def row(self, row_id: str) -> dict:
+        return next(row for row in self.gate["data"]["rows"] if row["id"] == row_id)
+
+    def span(self, span_id: str) -> dict:
+        return next(span for span in self.gate["data"]["scripture"]["spans"] if span["spanId"] == span_id)
+
+    def state(self) -> dict:
+        return self.events.state(self.production, self.gate_id)
+
+    def row_state(self, row_id: str) -> dict:
+        return next(row for row in self.state()["rows"] if row["id"] == row_id)
+
+    # ---- one action
+    def send(self, kind: str, key: str, act: str, slot_name: str | None = None, *, replace: bool = True, **fields) -> str:
+        if act != "declare" and kind != "gate" and self.declared:      # acting again takes "I am done" back first
+            self._post("gate", "gate", "retract", replaces=[self.declared])
+            self.declared = None
+        slot = (key, slot_name or act)
+        replaces = fields.pop("replaces", None)
+        if replaces is None:
+            replaces = list(self.mine.get(slot, [])) if replace else []
+        event_id = self._post(kind, key, act, replaces=replaces, **fields)
+        self.mine[slot] = [] if act == "retract" else [event_id]
+        return event_id
+
+    def _post(self, kind: str, key: str, act: str, **fields) -> str:
+        event_id = f"ev-{self.device}-{next(_counter):08d}"
+        event = {"schemaVersion": review_events.EVENT_SCHEMA, "eventId": event_id, "production": self.production, "gateId": self.gate_id,
+                 "subject": {"type": kind, "key": key}, "act": act, "client": {"device": self.device, "at": "2026-12-06T05:00:00Z"},
+                 "seen": {"revision": self.gate["revision"]}, **fields}
+        result = self.events.accept(self.production, self.gate_id, [event], self.viewer)
+        assert result["stored"] == [event_id] and not result["refused"], result
+        self.last = result
+        return event_id
+
+    def propose(self, row_id: str, text: str) -> str:
+        return self.send("text", self.row(row_id)["textKey"], "propose", "text", text=text)
+
+    def accept(self, row_id: str, target: str = "base") -> str:
+        return self.send("text", self.row(row_id)["textKey"], "accept", "text", target=target)
+
+    def flag(self, row_id: str, note: str = "") -> str:
+        return self.send("text", self.row(row_id)["textKey"], "flag", "text", note=note)
+
+    def remove(self, row_id: str) -> str:
+        return self.send("text", self.row(row_id)["textKey"], "remove", "cut")
+
+    def join(self, row_id: str) -> str:
+        return self.send("text", self.row(row_id)["textKey"], "join", "cut")
+
+    def answer(self, span_id: str, value: str) -> str:
+        return self.send("span", self.span(span_id)["key"], "answer", "answer", value=value)
+
+    def resolve(self, row_id: str, target: str, covers: list[str], dimension: str = "text") -> str:
+        return self.send("text", self.row(row_id)["textKey"], "resolve", f"resolve-{dimension}", dimension=dimension,
+                         result={"target": target}, covers=covers)
+
+    def done(self) -> str:
+        self.declared = self._post("gate", "gate", "declare", declare="done")
+        return self.declared
+
+    # ---- the decision, built from the shared state like the page builds it
+    def decision(self, verdict: str = "approved", *, key: str, confirm_unfinished: bool = False, state: dict | None = None, **payload) -> dict:
+        state = state or self.state()
+        me = (self.gate.get("events") or {}).get("viewer") or {}
+        unfinished = sorted(p["actor"] for p in state["participants"] if not p["done"] and p["actor"] != me.get("actor"))
+        body = {"edits": state["edits"], "scripture": {"spans": state["scripture"]},
+                "approval": {"mode": "events", "foldVersion": review_fold.FOLD_VERSION, "unfinished": unfinished,
+                             "approvedWithUnfinished": bool(confirm_unfinished and unfinished), "counts": state["counts"]}, **payload}
+        return {"schemaVersion": "sermon-review-decision-v1", "gateId": self.gate_id, "kind": self.gate["kind"], "production": self.production,
+                "locale": self.gate["locale"], "revision": self.gate["revision"], "bindings": self.gate["bindings"], "verdict": verdict,
+                "checks": {name: verdict == "approved" for name in ENGLISH_CHECKS}, "payload": body, "note": "",
+                "idempotencyKey": key, "client": {"submittedAt": "2026-12-06T05:30:00Z", "userAgent": "test"}}
+
+    def decide(self, verdict: str = "approved", **kwargs) -> dict:
+        """Send the decision the way the local service takes it: shape, bindings, then the shared state."""
+        return self.store.record_decision(self.decision(verdict, **kwargs), self.viewer,
+                                          check=review_events.decision_check(self.store, self.viewer))

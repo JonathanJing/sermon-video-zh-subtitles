@@ -12,11 +12,17 @@ adds tailnet-only HTTPS and tells this service who is asking:
   GET  /api/gate?production=NAME&gate=ID   one step: what the page shows and the hashes it binds
   GET  /files/NAME/ID/<path>               that step's media, with Range support
   POST /api/decisions                      one decision; written once, never rewritten
+  POST /api/events                         review events of one step: what a reviewer did, saved as it happens
+  GET  /api/events?production=&gate=&cursor=   the events after a cursor, for every reviewer on that step
 
 A decision is accepted only for the open revision and only when it echoes that revision's
 hashes. Accepting it writes no receipt and approves nothing: the driver (weekly_auto.py) checks
 the hashes against the files and then acts. The reviewer is the Tailscale identity that Serve
 puts in the request headers; a request that did not come through Serve is recorded as local.
+
+Review events (review_events.py) are refused only for who sent them or for their shape: a step
+that has since closed or moved to a new version still keeps what a reviewer did. A decision on a
+step with events is compared with the state this Mac computes from them before it is accepted.
 
 Requests whose Host is not this Mac's loopback or tailnet name are refused, so a web page
 elsewhere cannot reach this service through the reviewer's browser. Standard library only.
@@ -36,6 +42,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import review_events  # noqa: E402
 import review_gates  # noqa: E402
 from review_gates import GateError  # noqa: E402
 
@@ -105,7 +112,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _fail(self, error: GateError) -> None:
         self.close_connection = True                         # a refused POST may leave its body unread
-        self._json(error.status, {"code": error.code, "message": error.message})
+        self._json(error.status, {"code": error.code, "message": error.message,
+                                  **({"details": error.details} if getattr(error, "details", None) else {})})
 
     def _host_allowed(self) -> bool:
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
@@ -159,7 +167,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise GateError(404, "no_production", "还没有生产")
                 return self._json(200, store.index(production))
             if path == "/api/gate":
-                return self._json(200, store.descriptor(query.get("production", ""), query.get("gate", ""), self.viewer()))
+                production, gate_id, viewer = query.get("production", ""), query.get("gate", ""), self.viewer()
+                events = review_events.EventStore(store).describe(production, gate_id, viewer)
+                return self._json(200, store.descriptor(production, gate_id, viewer, events=events))
+            if path == "/api/events":
+                return self._json(200, review_events.EventStore(store).since(
+                    query.get("production", ""), query.get("gate", ""), query.get("cursor"), self.viewer()))
             if path.startswith("/files/"):
                 parts = path.split("/", 4)
                 if len(parts) < 5:
@@ -187,7 +200,8 @@ class Handler(BaseHTTPRequestHandler):
             origin = self.headers.get("Origin")
             if origin and (urlsplit(origin).hostname or "").lower() not in self.server.allowed_hosts:
                 raise GateError(403, "forbidden_origin", "不接受来自其他网站的提交")
-            if urlsplit(self.path).path != "/api/decisions":
+            route = urlsplit(self.path).path
+            if route not in ("/api/decisions", "/api/events"):
                 raise GateError(404, "not_found", "没有这个接口")
             if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
                 raise GateError(415, "unsupported_type", "只接受 JSON")
@@ -204,7 +218,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise GateError(403, "not_a_reviewer", "这个身份不能提交决定")
             if not isinstance(decision, dict):
                 raise GateError(400, "invalid_decision", "决定必须是一个 JSON 对象")
-            record = self.server.store.record_decision(decision, viewer)
+            if route == "/api/events":
+                body = decision
+                result = review_events.EventStore(self.server.store).accept(
+                    body.get("production", ""), body.get("gate", ""), body.get("events"), viewer)
+                self._json(200, result)
+                if result["added"] and result["gate"]["state"] == "applied" and self.server.on_decision:
+                    self.server.on_decision(body["production"])        # an opinion after the approval: the driver tells the owner
+                return
+            record = self.server.store.record_decision(decision, viewer, check=review_events.decision_check(self.server.store, viewer))
             self._json(202, {"decisionId": record["decisionId"], "reviewer": record["reviewer"]["name"], "outcome": "queued"})
             if self.server.on_decision:
                 self.server.on_decision(record["decision"]["production"])

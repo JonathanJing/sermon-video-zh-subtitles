@@ -265,3 +265,17 @@ pre.json { margin: 0; padding: 10px; background: var(--input); border: 1px solid
 .steps li[data-state="running"] .stage { color: var(--warning); }
 .steps li[data-state="failed"] .stage { color: var(--danger); }
 .steps .times { font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; }
+
+/* Several reviewers on one step: who is here, what is saved, and where they do not agree yet. */
+.review-people { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+.review-people #save-state[data-offline="true"], .pending-note { color: var(--danger); }
+.review-people #save-state[data-waiting="0"][data-offline="false"] { color: var(--success); }
+ul.people { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 14px; }
+ul.people li[data-done="true"] { color: var(--success); }
+.review-people #done-toggle { justify-self: start; }
+.row.attention { border-left: 4px solid var(--danger); }
+.row-head .flag { white-space: normal; }
+.candidates { display: grid; gap: 6px; }
+.candidate { border: 1px dashed var(--control-line); border-radius: 8px; padding: 8px; display: grid; gap: 4px; }
+#confirm-acknowledge[aria-pressed="true"] { border-color: var(--success); color: var(--success); }
+.label-strip #reload { margin-left: 8px; }

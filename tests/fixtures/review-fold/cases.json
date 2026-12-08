@@ -1,0 +1,3899 @@
+{
+ "schemaVersion": "sermon-review-fold-cases-v1",
+ "foldVersion": 1,
+ "note": "Synthetic cases for the shared review state. Python (tools/ops/review_fold.py) and the page (apps/review-web/fold.mjs) must both give `expect`.",
+ "cases": [
+  {
+   "name": "3.5-01 nobody acted",
+   "note": "untouched passes by default and is counted as that",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "untouched",
+      "textResult": "1111111111111111111111111111111111111111111111111111111111111111",
+      "cut": "untouched",
+      "cutResult": "keep"
+     }
+    },
+    "approvable": true,
+    "blockers": [],
+    "edits": {
+     "replace": {},
+     "mergeWithPrevious": [],
+     "drop": []
+    },
+    "counts": {
+     "defaultPassed": 1,
+     "reviewers": 0
+    }
+   }
+  },
+  {
+   "name": "3.5-02 one proposal",
+   "note": "one reviewer's proposal is agreed",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000001",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "agreed",
+      "textResult": "1212121212121212121212121212121212121212121212121212121212121212",
+      "endorsers": [
+       "b"
+      ]
+     }
+    },
+    "approvable": true,
+    "edits": {
+     "replace": {
+      "u0001": "The city had 12 gates."
+     },
+     "mergeWithPrevious": [],
+     "drop": []
+    }
+   }
+  },
+  {
+   "name": "3.5-03 proposal and agreement",
+   "note": "a second reviewer agrees with the proposal",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000001",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:01:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:01:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000002",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "accept",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:02:00Z"
+      },
+      "target": "ev-0000000000000001"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:02:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "agreed",
+      "textResult": "1212121212121212121212121212121212121212121212121212121212121212",
+      "endorsers": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "counts": {
+     "reviewers": 2
+    }
+   }
+  },
+  {
+   "name": "3.5-04 the same proposal twice",
+   "note": "two proposals with the same result key are one result",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000003",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:03:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:03:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000004",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:04:00Z"
+      },
+      "text": "The city had 12  gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:04:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "agreed",
+      "textResult": "1212121212121212121212121212121212121212121212121212121212121212",
+      "endorsers": [
+       "a",
+       "b"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "3.5-05 confirmed base, then a proposal",
+   "note": "an explicit confirmation of the base text is not overridden silently",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000005",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "accept",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:05:00Z"
+      },
+      "target": "base"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:05:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000006",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:06:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:06:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "pending",
+      "textReason": "disagree"
+     }
+    },
+    "approvable": false,
+    "blockers": [
+     "pending_text"
+    ],
+    "edits": {
+     "replace": {},
+     "mergeWithPrevious": [],
+     "drop": []
+    }
+   }
+  },
+  {
+   "name": "3.5-06 two different proposals",
+   "note": "different results are pending",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000007",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:07:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:07:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000008",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:08:00Z"
+      },
+      "text": "The city has twelve gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:08:01Z",
+     "resultKey": "1313131313131313131313131313131313131313131313131313131313131313"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "pending",
+      "textReason": "disagree"
+     }
+    },
+    "approvable": false
+   }
+  },
+  {
+   "name": "3.5-07 one side comes round",
+   "note": "b replaces their proposal with an agreement to a's",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000007",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:07:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:07:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000008",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:08:00Z"
+      },
+      "text": "The city has twelve gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:08:01Z",
+     "resultKey": "1313131313131313131313131313131313131313131313131313131313131313"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000009",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "accept",
+      "replaces": [
+       "ev-0000000000000008"
+      ],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:09:00Z"
+      },
+      "target": "ev-0000000000000007"
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:09:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "agreed",
+      "textResult": "1212121212121212121212121212121212121212121212121212121212121212",
+      "endorsers": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "3.5-08 resolved",
+   "note": "a resolver settles the positions that differ",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000007",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:07:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:07:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000008",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:08:00Z"
+      },
+      "text": "The city has twelve gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:08:01Z",
+     "resultKey": "1313131313131313131313131313131313131313131313131313131313131313"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000010",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "resolve",
+      "replaces": [],
+      "client": {
+       "device": "d-o",
+       "at": "2026-12-06T05:10:00Z"
+      },
+      "dimension": "text",
+      "result": {
+       "target": "ev-0000000000000007"
+      },
+      "covers": [
+       "ev-0000000000000008"
+      ],
+      "note": "heard it: twelve as a numeral"
+     },
+     "actor": "o",
+     "actorName": "O",
+     "roles": [
+      "review",
+      "approve",
+      "resolve",
+      "owner"
+     ],
+     "receivedAt": "2026-12-06T05:10:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "resolved",
+      "textResult": "1212121212121212121212121212121212121212121212121212121212121212",
+      "endorsers": [
+       "a"
+      ]
+     }
+    },
+    "approvable": true,
+    "edits": {
+     "replace": {
+      "u0001": "The city had 12 gates."
+     },
+     "mergeWithPrevious": [],
+     "drop": []
+    }
+   }
+  },
+  {
+   "name": "3.5-09 a new view after the resolution",
+   "note": "a resolution covers only what it saw",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000007",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:07:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:07:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000008",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:08:00Z"
+      },
+      "text": "The city has twelve gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:08:01Z",
+     "resultKey": "1313131313131313131313131313131313131313131313131313131313131313"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000010",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "resolve",
+      "replaces": [],
+      "client": {
+       "device": "d-o",
+       "at": "2026-12-06T05:10:00Z"
+      },
+      "dimension": "text",
+      "result": {
+       "target": "ev-0000000000000007"
+      },
+      "covers": [
+       "ev-0000000000000008"
+      ],
+      "note": "heard it: twelve as a numeral"
+     },
+     "actor": "o",
+     "actorName": "O",
+     "roles": [
+      "review",
+      "approve",
+      "resolve",
+      "owner"
+     ],
+     "receivedAt": "2026-12-06T05:10:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000011",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-c",
+       "at": "2026-12-06T05:11:00Z"
+      },
+      "text": "This city had 12 gates."
+     },
+     "actor": "c",
+     "actorName": "C",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:11:01Z",
+     "resultKey": "1414141414141414141414141414141414141414141414141414141414141414"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "pending",
+      "textReason": "disagree"
+     }
+    },
+    "approvable": false
+   }
+  },
+  {
+   "name": "3.5-10 flagged",
+   "note": "a flag alone is pending",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000012",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "flag",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:12:00Z"
+      },
+      "note": "not sure about the number"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:12:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "pending",
+      "textReason": "flag"
+     }
+    },
+    "approvable": false
+   }
+  },
+  {
+   "name": "3.5-11 delete against a confirmed text",
+   "note": "confirming a text counts as keeping it when someone else deletes it",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000013",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:13:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:13:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000014",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "accept",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:14:00Z"
+      },
+      "target": "base"
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:14:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "agreed",
+      "cut": "pending"
+     }
+    },
+    "approvable": false,
+    "blockers": [
+     "pending_cut"
+    ]
+   }
+  },
+  {
+   "name": "3.5-12 one reviewer, two devices",
+   "note": "two live positions of one reviewer that differ: they choose",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000015",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:15:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:15:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000016",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:16:00Z"
+      },
+      "text": "The city has twelve gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:16:01Z",
+     "resultKey": "1313131313131313131313131313131313131313131313131313131313131313"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "pending",
+      "textReason": "self_conflict"
+     }
+    },
+    "approvable": false
+   }
+  },
+  {
+   "name": "3.5-13a an applied proposal keeps its endorsers",
+   "note": "the position follows its result onto the new sentence",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1212121212121212121212121212121212121212121212121212121212121212",
+      "text": "The city had 12 gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000017",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:17:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:17:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000018",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "accept",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:18:00Z"
+      },
+      "target": "ev-0000000000000017"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:18:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "agreed",
+      "textResult": "1212121212121212121212121212121212121212121212121212121212121212",
+      "endorsers": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "edits": {
+     "replace": {},
+     "mergeWithPrevious": [],
+     "drop": []
+    }
+   }
+  },
+  {
+   "name": "3.5-13 the proposer changes it back",
+   "note": "the new event replaces the old proposal across keys",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1212121212121212121212121212121212121212121212121212121212121212",
+      "text": "The city had 12 gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000017",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:17:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:17:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000019",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1212121212121212121212121212121212121212121212121212121212121212"
+      },
+      "act": "propose",
+      "replaces": [
+       "ev-0000000000000017"
+      ],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:19:00Z"
+      },
+      "text": "The city had twelve gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:19:01Z",
+     "resultKey": "1111111111111111111111111111111111111111111111111111111111111111"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "agreed",
+      "textResult": "1111111111111111111111111111111111111111111111111111111111111111",
+      "endorsers": [
+       "b"
+      ]
+     }
+    },
+    "edits": {
+     "replace": {
+      "u0001": "The city had twelve gates."
+     },
+     "mergeWithPrevious": [],
+     "drop": []
+    }
+   }
+  },
+  {
+   "name": "3.5-14 someone else changes it back",
+   "note": "the proposer still stands behind the applied text",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1212121212121212121212121212121212121212121212121212121212121212",
+      "text": "The city had 12 gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000017",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:17:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:17:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000020",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1212121212121212121212121212121212121212121212121212121212121212"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:20:00Z"
+      },
+      "text": "The city had twelve gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:20:01Z",
+     "resultKey": "1111111111111111111111111111111111111111111111111111111111111111"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "pending",
+      "textReason": "disagree"
+     }
+    },
+    "approvable": false
+   }
+  },
+  {
+   "name": "retract",
+   "note": "a retraction leaves no position",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000021",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:21:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:21:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000022",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "retract",
+      "replaces": [
+       "ev-0000000000000021"
+      ],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:22:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:22:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "untouched",
+      "textResult": "1111111111111111111111111111111111111111111111111111111111111111"
+     }
+    },
+    "counts": {
+     "participants": 1,
+     "reviewers": 0
+    }
+   }
+  },
+  {
+   "name": "only the author replaces",
+   "note": "an event replaced by someone else still stands",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000021",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:21:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:21:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000023",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "retract",
+      "replaces": [
+       "ev-0000000000000021"
+      ],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:23:00Z"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:23:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "agreed",
+      "textResult": "1212121212121212121212121212121212121212121212121212121212121212",
+      "endorsers": [
+       "a"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "proposal equal to the base",
+   "note": "a proposal whose result is the sentence itself is a confirmation",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000024",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:24:00Z"
+      },
+      "text": "The city had twelve gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:24:01Z",
+     "resultKey": "1111111111111111111111111111111111111111111111111111111111111111"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "agreed",
+      "textResult": "1111111111111111111111111111111111111111111111111111111111111111",
+      "endorsers": [
+       "a"
+      ]
+     }
+    },
+    "edits": {
+     "replace": {},
+     "mergeWithPrevious": [],
+     "drop": []
+    }
+   }
+  },
+  {
+   "name": "unknown target",
+   "note": "an agreement whose proposal has not arrived is pending, not agreed",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000025",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "accept",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:25:00Z"
+      },
+      "target": "ev-not-arrived-yet-0001"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:25:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "pending",
+      "textReason": "unknown_target"
+     }
+    },
+    "approvable": false
+   }
+  },
+  {
+   "name": "not on the roster",
+   "note": "an event without a reviewer is kept and not counted",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000026",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-None",
+       "at": "2026-12-06T05:26:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": null,
+     "actorName": null,
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:26:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "untouched"
+     }
+    },
+    "counts": {
+     "participants": 0
+    },
+    "uncounted": 1
+   }
+  },
+  {
+   "name": "resolver without the role",
+   "note": "a resolution by someone who may not resolve settles nothing",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000007",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:07:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:07:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000008",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:08:00Z"
+      },
+      "text": "The city has twelve gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:08:01Z",
+     "resultKey": "1313131313131313131313131313131313131313131313131313131313131313"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000027",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "resolve",
+      "replaces": [],
+      "client": {
+       "device": "d-c",
+       "at": "2026-12-06T05:27:00Z"
+      },
+      "dimension": "text",
+      "result": {
+       "target": "ev-0000000000000007"
+      },
+      "covers": [
+       "ev-0000000000000008"
+      ]
+     },
+     "actor": "c",
+     "actorName": "C",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:27:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "pending"
+     }
+    },
+    "approvable": false
+   }
+  },
+  {
+   "name": "two resolutions that differ",
+   "note": "resolvers who disagree leave it pending",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000007",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:07:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:07:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000008",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:08:00Z"
+      },
+      "text": "The city has twelve gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:08:01Z",
+     "resultKey": "1313131313131313131313131313131313131313131313131313131313131313"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000010",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "resolve",
+      "replaces": [],
+      "client": {
+       "device": "d-o",
+       "at": "2026-12-06T05:10:00Z"
+      },
+      "dimension": "text",
+      "result": {
+       "target": "ev-0000000000000007"
+      },
+      "covers": [
+       "ev-0000000000000008"
+      ],
+      "note": "heard it: twelve as a numeral"
+     },
+     "actor": "o",
+     "actorName": "O",
+     "roles": [
+      "review",
+      "approve",
+      "resolve",
+      "owner"
+     ],
+     "receivedAt": "2026-12-06T05:10:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000028",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "resolve",
+      "replaces": [],
+      "client": {
+       "device": "d-p",
+       "at": "2026-12-06T05:28:00Z"
+      },
+      "dimension": "text",
+      "result": {
+       "target": "ev-0000000000000008"
+      },
+      "covers": [
+       "ev-0000000000000007"
+      ]
+     },
+     "actor": "p",
+     "actorName": "P",
+     "roles": [
+      "review",
+      "approve",
+      "resolve",
+      "owner"
+     ],
+     "receivedAt": "2026-12-06T05:28:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "pending",
+      "textReason": "resolve_conflict"
+     }
+    }
+   }
+  },
+  {
+   "name": "finished",
+   "note": "a reviewer says they are done",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000030",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "accept",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:30:00Z"
+      },
+      "target": "base"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:30:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000029",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "gate",
+       "key": "gate"
+      },
+      "act": "declare",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:29:00Z"
+      },
+      "declare": "done"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:29:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000031",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "flag",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:31:00Z"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:31:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "done": {
+     "a": true,
+     "b": false
+    }
+   }
+  },
+  {
+   "name": "finished, then acted again",
+   "note": "the page retracts the declaration before the next action",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000029",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "gate",
+       "key": "gate"
+      },
+      "act": "declare",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:29:00Z"
+      },
+      "declare": "done"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:29:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000032",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "gate",
+       "key": "gate"
+      },
+      "act": "retract",
+      "replaces": [
+       "ev-0000000000000029"
+      ],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:32:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:32:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000033",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "accept",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:33:00Z"
+      },
+      "target": "base"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:33:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "done": {
+     "a": false
+    }
+   }
+  },
+  {
+   "name": "cut: merge and delete",
+   "note": "one reviewer's cuts are agreed and become the edits",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000034",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "join",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:34:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:34:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000035",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1515151515151515151515151515151515151515151515151515151515151515"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:35:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:35:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0002": {
+      "cut": "agreed",
+      "cutResult": "join"
+     },
+     "u0003": {
+      "cut": "agreed",
+      "cutResult": "remove"
+     }
+    },
+    "approvable": true,
+    "edits": {
+     "replace": {},
+     "mergeWithPrevious": [
+      "u0002"
+     ],
+     "drop": [
+      "u0003"
+     ]
+    }
+   }
+  },
+  {
+   "name": "cut: delete against merge",
+   "note": "different cuts on one sentence are pending",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000036",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "join",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:36:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:36:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000037",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:37:00Z"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:37:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0002": {
+      "cut": "pending"
+     }
+    },
+    "blockers": [
+     "pending_cut"
+    ]
+   }
+  },
+  {
+   "name": "cut: a deleted sentence's wording does not matter",
+   "note": "pending text on a sentence everyone deletes does not block",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000038",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "flag",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:38:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:38:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000039",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:39:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:39:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000040",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:40:00Z"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:40:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0002": {
+      "text": "pending",
+      "cut": "agreed",
+      "cutResult": "remove"
+     }
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "table: merge into a deleted sentence",
+   "note": "revise exits: both merged and dropped",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000041",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "join",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:41:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:41:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000042",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1010101010101010101010101010101010101010101010101010101010101010"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:42:00Z"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:42:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": false,
+    "blockers": [
+     "join_into_removed"
+    ],
+    "rows": {
+     "u0001": {
+      "blocked": [
+       "join_into_removed"
+      ]
+     },
+     "u0002": {
+      "blocked": [
+       "join_into_removed"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "table: the first sentence merged",
+   "note": "revise exits: no previous unit",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000043",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1010101010101010101010101010101010101010101010101010101010101010"
+      },
+      "act": "join",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:43:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:43:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": false,
+    "blockers": [
+     "join_first"
+    ]
+   }
+  },
+  {
+   "name": "table: nothing left",
+   "note": "every sentence deleted or merged away",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000044",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1010101010101010101010101010101010101010101010101010101010101010"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:44:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:44:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000045",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:45:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:45:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000046",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1515151515151515151515151515151515151515151515151515151515151515"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:46:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:46:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": false,
+    "blockers": [
+     "nothing_left"
+    ]
+   }
+  },
+  {
+   "name": "reading: unanswered",
+   "note": "a reading that needs an answer blocks until it has one",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": [
+     {
+      "spanId": "s01",
+      "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "direct_quote",
+      "required": true,
+      "recutNeeded": true,
+      "recutUnitIds": [
+       "u0002"
+      ],
+      "recutMergeUnitIds": [
+       "u0003"
+      ],
+      "unitIds": [
+       "u0002",
+       "u0003"
+      ]
+     }
+    ]
+   },
+   "records": [],
+   "policy": null,
+   "expect": {
+    "spans": {
+     "s01": {
+      "status": "untouched"
+     }
+    },
+    "blockers": [
+     "span_unanswered"
+    ]
+   }
+  },
+  {
+   "name": "reading: confirmed",
+   "note": "one answer is agreed",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": [
+     {
+      "spanId": "s01",
+      "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "direct_quote",
+      "required": true,
+      "recutNeeded": true,
+      "recutUnitIds": [
+       "u0002"
+      ],
+      "recutMergeUnitIds": [
+       "u0003"
+      ],
+      "unitIds": [
+       "u0002",
+       "u0003"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000047",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "span",
+       "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:47:00Z"
+      },
+      "value": "confirmed"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:47:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "spans": {
+     "s01": {
+      "status": "agreed",
+      "value": "confirmed"
+     }
+    },
+    "approvable": true,
+    "scripture": {
+     "s01": "confirmed"
+    }
+   }
+  },
+  {
+   "name": "reading: two answers",
+   "note": "different answers are pending",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": [
+     {
+      "spanId": "s01",
+      "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "direct_quote",
+      "required": true,
+      "recutNeeded": true,
+      "recutUnitIds": [
+       "u0002"
+      ],
+      "recutMergeUnitIds": [
+       "u0003"
+      ],
+      "unitIds": [
+       "u0002",
+       "u0003"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000047",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "span",
+       "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:47:00Z"
+      },
+      "value": "confirmed"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:47:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000048",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "span",
+       "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:48:00Z"
+      },
+      "value": "as_spoken"
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:48:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "spans": {
+     "s01": {
+      "status": "pending"
+     }
+    },
+    "blockers": [
+     "span_pending"
+    ],
+    "scripture": {}
+   }
+  },
+  {
+   "name": "reading: confirmed, and a word added inside the cut sentence",
+   "note": "revise exits: text does not have one token per word",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": [
+     {
+      "spanId": "s01",
+      "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "direct_quote",
+      "required": true,
+      "recutNeeded": true,
+      "recutUnitIds": [
+       "u0002"
+      ],
+      "recutMergeUnitIds": [
+       "u0003"
+      ],
+      "unitIds": [
+       "u0002",
+       "u0003"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000047",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "span",
+       "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:47:00Z"
+      },
+      "value": "confirmed"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:47:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000049",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:49:00Z"
+      },
+      "text": "The holy city had twelve gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:49:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": false,
+    "blockers": [
+     "recut_word_count"
+    ],
+    "rows": {
+     "u0002": {
+      "text": "agreed",
+      "blocked": [
+       "recut_word_count"
+      ]
+     }
+    },
+    "spans": {
+     "s01": {
+      "blocked": [
+       "recut_word_count"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "reading: confirmed, same number of words",
+   "note": "a correction that keeps the word count can still be cut",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": [
+     {
+      "spanId": "s01",
+      "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "direct_quote",
+      "required": true,
+      "recutNeeded": true,
+      "recutUnitIds": [
+       "u0002"
+      ],
+      "recutMergeUnitIds": [
+       "u0003"
+      ],
+      "unitIds": [
+       "u0002",
+       "u0003"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000047",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "span",
+       "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:47:00Z"
+      },
+      "value": "confirmed"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:47:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000050",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:50:00Z"
+      },
+      "text": "The city had twelve doors."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:50:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": true,
+    "blockers": []
+   }
+  },
+  {
+   "name": "reading: kept as spoken, word added",
+   "note": "no cut, so the word count does not matter",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": [
+     {
+      "spanId": "s01",
+      "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "direct_quote",
+      "required": true,
+      "recutNeeded": true,
+      "recutUnitIds": [
+       "u0002"
+      ],
+      "recutMergeUnitIds": [
+       "u0003"
+      ],
+      "unitIds": [
+       "u0002",
+       "u0003"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000051",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "span",
+       "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:51:00Z"
+      },
+      "value": "as_spoken"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:51:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000052",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:52:00Z"
+      },
+      "text": "The holy city had twelve gates."
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:52:01Z",
+     "resultKey": "1212121212121212121212121212121212121212121212121212121212121212"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": true
+   }
+  },
+  {
+   "name": "reading: confirmed, and the sentence it cuts deleted",
+   "note": "the tool would cut first and drop only the first piece, so this is stricter than the tool",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": [
+     {
+      "spanId": "s01",
+      "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "direct_quote",
+      "required": true,
+      "recutNeeded": true,
+      "recutUnitIds": [
+       "u0002"
+      ],
+      "recutMergeUnitIds": [
+       "u0003"
+      ],
+      "unitIds": [
+       "u0002",
+       "u0003"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000047",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "span",
+       "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:47:00Z"
+      },
+      "value": "confirmed"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:47:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000053",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:53:00Z"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:53:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": false,
+    "blockers": [
+     "recut_merge_removed",
+     "recut_removed"
+    ]
+   }
+  },
+  {
+   "name": "reading: confirmed, and the sentence a verse merges into deleted",
+   "note": "revise exits: both merged and dropped",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": [
+     {
+      "spanId": "s01",
+      "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "direct_quote",
+      "required": true,
+      "recutNeeded": true,
+      "recutUnitIds": [],
+      "recutMergeUnitIds": [
+       "u0003"
+      ],
+      "unitIds": [
+       "u0002",
+       "u0003"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000047",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "span",
+       "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:47:00Z"
+      },
+      "value": "confirmed"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:47:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000054",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:54:00Z"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:54:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": false,
+    "blockers": [
+     "recut_merge_removed"
+    ],
+    "spans": {
+     "s01": {
+      "blocked": [
+       "recut_merge_removed"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "reading: confirmed, and the merged sentence itself deleted",
+   "note": "revise exits: both merged and dropped",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1010101010101010101010101010101010101010101010101010101010101010",
+      "text": "First sentence here.",
+      "wordCount": 3,
+      "lineage": null
+     },
+     {
+      "id": "u0002",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     },
+     {
+      "id": "u0003",
+      "key": "1515151515151515151515151515151515151515151515151515151515151515",
+      "text": "Last one.",
+      "wordCount": 2,
+      "lineage": null
+     }
+    ],
+    "spans": [
+     {
+      "spanId": "s01",
+      "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "direct_quote",
+      "required": true,
+      "recutNeeded": true,
+      "recutUnitIds": [],
+      "recutMergeUnitIds": [
+       "u0003"
+      ],
+      "unitIds": [
+       "u0002",
+       "u0003"
+      ]
+     }
+    ]
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000047",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "span",
+       "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      },
+      "act": "answer",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:47:00Z"
+      },
+      "value": "confirmed"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:47:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000055",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1515151515151515151515151515151515151515151515151515151515151515"
+      },
+      "act": "remove",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T05:55:00Z"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:55:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": false,
+    "blockers": [
+     "recut_merge_removed"
+    ]
+   }
+  },
+  {
+   "name": "lineage: pieces of a verse cut",
+   "note": "derived, and one confirmation is asked for",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": {
+       "kind": "split",
+       "from": [
+        "u0001",
+        "u0002"
+       ]
+      }
+     }
+    ],
+    "spans": []
+   },
+   "records": [],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "derived"
+     }
+    },
+    "approvable": false,
+    "blockers": [
+     "derived_unconfirmed"
+    ]
+   }
+  },
+  {
+   "name": "lineage: pieces confirmed",
+   "note": "a confirmation makes it agreed",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": {
+       "kind": "split",
+       "from": [
+        "u0001",
+        "u0002"
+       ]
+      }
+     }
+    ],
+    "spans": []
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000056",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "accept",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T05:56:00Z"
+      },
+      "target": "base"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T05:56:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "agreed",
+      "endorsers": [
+       "a"
+      ]
+     }
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "lineage: pieces, policy says the reading's confirmation covers them",
+   "note": "policy derivedSplit=auto",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": {
+       "kind": "split",
+       "from": [
+        "u0001",
+        "u0002"
+       ]
+      }
+     }
+    ],
+    "spans": []
+   },
+   "records": [],
+   "policy": {
+    "derivedSplit": "auto"
+   },
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "derived"
+     }
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "lineage: merged",
+   "note": "derived, and not asked again by default",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": {
+       "kind": "merged",
+       "from": [
+        "u0001",
+        "u0002"
+       ]
+      }
+     }
+    ],
+    "spans": []
+   },
+   "records": [],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "derived"
+     }
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "lineage: machine changed",
+   "note": "a place reviewers had a position on now reads something nobody settled",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": {
+       "kind": "machine",
+       "from": [
+        "u0001",
+        "u0002"
+       ]
+      }
+     }
+    ],
+    "spans": []
+   },
+   "records": [],
+   "policy": null,
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "machine_changed"
+     }
+    },
+    "approvable": false,
+    "blockers": [
+     "machine_changed"
+    ]
+   }
+  }
+ ]
+}

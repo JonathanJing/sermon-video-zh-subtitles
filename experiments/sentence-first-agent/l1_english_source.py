@@ -120,6 +120,21 @@ def build(args) -> dict:
                         + "被批准的是应用这些修改之后的句表。" + timing_note + " 单讲员，未跑说话人区分。"
                         + (f" 审核者备注：{decision['note']}" if decision.get("note") else "")
                         + (" 这是演练，不是人工审核，不能用于翻译或发布。" if args.rehearsal else ""))}
+    if args.review_evidence:
+        # Several reviewers worked on this table through review events. The evidence file says, per
+        # sentence, what was settled and which reviewers stand behind it; it is evidence for this
+        # receipt and approves nothing by itself.
+        found = json.loads(args.review_evidence.read_text(encoding="utf-8"))
+        if found.get("decisionId") != record["decisionId"] or found.get("bindings") != decision["bindings"]:
+            raise SystemExit("the review evidence is about another decision")
+        counts = found["counts"]
+        receipt["reviewEvidence"] = {"file": rel(args.review_evidence), "sha256": sha(args.review_evidence),
+                                     "eventSetSha256": found["eventSetSha256"], "eventCount": found["eventCount"]}
+        receipt["reviewScope"].update(mode="review_events", reviewers=counts["reviewers"], agreedUnits=counts["agreed"],
+                                      resolvedUnits=counts["resolved"], derivedUnits=counts["derived"],
+                                      approvedByDefaultUnits=counts["defaultPassed"])
+        receipt["note"] += (f" 这张表由 {counts['reviewers']} 位审核人通过审核事件共同审核：一致 {counts['agreed']} 句、裁决 {counts['resolved']} 句，"
+                            f"没有人动过、按默认通过 {counts['defaultPassed']} 句。提交批准的是其中一位；每句由谁认可见审核证据文件。")
     receipt_path = out_dir / "english-approval-receipt.json"
     write(receipt_path, receipt)
 
@@ -159,6 +174,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--media", type=Path, required=True, help="the source media file")
     parser.add_argument("--review-csv", type=Path, required=True)
     parser.add_argument("--decision", type=Path, required=True, help="the decision record the review service stored")
+    parser.add_argument("--review-evidence", type=Path, help="review-evidence-<decisionId>.json, when reviewers worked through review events")
     parser.add_argument("--authority", required=True, help="where the rule that a page decision is a formal conclusion is recorded")
     parser.add_argument("--root", type=Path, required=True, help="base for the relative evidence paths (the checkout root)")
     parser.add_argument("--out", type=Path, required=True, help="english-source.json; the receipts are written next to it")

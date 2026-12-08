@@ -60,7 +60,13 @@
   },
   "review": {
     "bind": "127.0.0.1",
-    "port": 8444
+    "port": 8444,
+    "events": {
+      "kinds": [
+        "english"
+      ],
+      "policy": {}
+    }
   },
   "authorizations": {
     "sourceAutoStart": {

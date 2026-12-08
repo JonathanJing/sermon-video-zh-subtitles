@@ -35,7 +35,8 @@
       <h2 id="rows-title" data-en="Check sentence by sentence">逐句核对</h2>
       <span class="small muted" id="shown"></span>
     </header>
-    <p class="lead" data-en="Tap ▶ to hear the original audio for a sentence and compare it with the text. Start with the flagged sentences; you do not have to go through every one. If something is wrong you can edit the text, merge the sentence into the previous one, or delete it. Your edits are applied when you submit, and what gets approved is the transcript after those edits.">点 ▶ 可以听这一句的原声，对照文字。建议先看有标记的句子，不必逐句看完。发现问题时，可以直接改字、并入上一句或删除；这些修改会在提交时一并生效，最终批准的是修改之后的英文表。</p>
+    <p class="lead" data-en="Tap ▶ to hear the original audio for a sentence and compare it with the text. Start with the flagged sentences; nobody has to go through every one. If something is wrong, edit the text, merge the sentence into the previous one, or delete it. Each change is saved as it is made, and several reviewers can work at the same time: everyone sees the same table. Where two reviewers want different things, the sentence is marked and waits for them to agree. What gets approved is the transcript after the agreed changes.">点 ▶ 可以听这一句的原声，对照文字。建议先看有标记的句子，不必逐句看完。发现问题时，可以直接改字、并入上一句或删除。每一处修改当场保存，几位审核者可以同时审：大家看到的是同一张表。两位审核者意见不同的句子会被标出来，等意见一致再定。最终批准的是按一致意见修改之后的英文表。</p>
+    <div class="review-people" id="people" aria-live="polite"></div>
     <div class="chips" id="filters" role="group" aria-label="筛选" data-en-aria-label="Filter">
       <button type="button" data-filter="all" aria-pressed="true" data-en="All">全部</button>
       <button type="button" data-filter="flagged" aria-pressed="false" data-en="Flagged">有标记</button>
@@ -44,7 +45,9 @@
       <button type="button" data-filter="number" aria-pressed="false" data-en="Numbers / Scripture">数字／经文</button>
       <button type="button" data-filter="long" aria-pressed="false" data-en="Over 12 s">超过 12 秒</button>
       <button type="button" data-filter="scripture" aria-pressed="false" data-en="Scripture reading">读经</button>
-      <button type="button" data-filter="mine" aria-pressed="false" data-en="Edited by me">我改过的</button>
+      <button type="button" data-filter="pending" aria-pressed="false" data-en="Needs a decision">待定</button>
+      <button type="button" data-filter="mine" aria-pressed="false" data-en="Touched by me">我动过的</button>
+      <button type="button" data-filter="others" aria-pressed="false" data-en="Touched by others">别人动过的</button>
       <button type="button" data-filter="unheard" aria-pressed="false" data-en="Flagged, not heard">有标记但没听</button>
     </div>
     <div class="toolbar">
@@ -55,7 +58,7 @@
 
   <section class="card" aria-labelledby="decision-title">
     <header><h2 id="decision-title" data-en="Decision">结论</h2></header>
-    <p class="lead" data-en="You do not need to check every sentence. Go through the flagged ones and approve when you are satisfied: sentences you did not check one by one pass by default when you approve, and the review record states honestly how many you heard and how many you edited.">不必逐句看完。先看有标记的句子，觉得可以了就批准：没有逐句看过的句子会在批准时按默认通过，审核记录会如实写明听了几句、改了几句。</p>
+    <p class="lead" data-en="Nobody needs to check every sentence. Go through the flagged ones and approve when satisfied: sentences nobody acted on pass by default at approval, and the review record states honestly how many those are and which reviewers stand behind each change. One reviewer submits the approval; it covers the changes of the others, which are listed before sending.">不必逐句看完。先看有标记的句子，觉得可以了就批准：没有人动过的句子会在批准时按默认通过，审核记录会如实写明这样的句子有多少、每处修改由哪几位审核者认可。批准由其中一位提交，它同时让其他审核者的修改生效，提交前会逐项列出。</p>
     <h3 data-en="Approving confirms that">批准即表示你确认</h3>
     <ul class="status-list" id="affirms">
       <li data-affirm="sourceIdentity"><span class="mark">·</span><span data-en="The source is right">来源正确<small data-en="This is this week's broadcast version, and the speaker and title match.">这就是本周的正式播放版，讲员和讲题都对得上。</small></span></li>
@@ -85,6 +88,7 @@
 <dialog id="confirm-dialog" aria-labelledby="confirm-title">
   <h2 id="confirm-title"></h2>
   <ul id="confirm-summary"></ul>
+  <button type="button" class="small" id="confirm-acknowledge" aria-pressed="false" hidden></button>
   <p class="error" id="submit-error" role="alert"></p>
   <div class="buttons">
     <button type="button" id="confirm-cancel" data-en="Back">返回</button>

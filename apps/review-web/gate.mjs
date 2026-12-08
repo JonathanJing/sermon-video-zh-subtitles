@@ -92,6 +92,10 @@ const REFUSALS = {
   no_production: () => t("现在还没有进行中的制作。", "No production is under way yet."),
   unknown_production: () => t("没有找到这一期制作，请确认链接是否完整。", "This production was not found. Please check that the link is complete."),
   unknown_gate: () => t("没有找到这一步审核，请从总览重新进入。", "This review step was not found. Please open it again from the overview."),
+  state_changed: () => t("在提交的这一刻，审核内容有了变化（例如另一位审核者刚改了一句）。没有提交任何东西；变化的地方已在页面上标出，请看过之后再提交。",
+    "The review changed at the moment of submitting (another reviewer may just have edited a sentence). Nothing was submitted; what changed is marked on the page. Please look at it and submit again."),
+  page_outdated: () => t("这个页面的版本比制作系统旧。已做的审核都已保存，请刷新页面后再提交。", "This page is older than the production system. Everything reviewed so far is saved; please refresh the page and submit again."),
+  events_disabled: () => t("这一步没有启用逐步保存，请刷新页面。", "Step-by-step saving is not on for this step. Please refresh the page."),
 };
 const refusal = (reply, fallback) => (REFUSALS[reply && reply.code] ? REFUSALS[reply.code]() : (reply && reply.message) || fallback);
 
@@ -131,6 +135,16 @@ export async function loadGate(kind) {
     `This link belongs to a different kind of step (${gate.kind}). Please open it from the overview.`));
   renderShell(gate);
   return gate;
+}
+
+// Ask the Mac again what state this step is in (someone else may have decided it), and show it.
+export async function refreshGate(gate) {
+  const fresh = await getJson(`api/gate?production=${encodeURIComponent(gate.production)}&gate=${encodeURIComponent(gate.gateId)}`);
+  gate.state = fresh.state;
+  gate.lastDecision = fresh.lastDecision;
+  renderState(gate);
+  if (fresh.lastDecision && fresh.revision === gate.revision) renderResult(gate, fresh.lastDecision);
+  return fresh;
 }
 
 export function renderState(gate) {
@@ -241,21 +255,27 @@ export async function submitDecision(gate, body, idempotencyKey) {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(decision) });
   const reply = await response.json().catch(() => ({}));
   if (response.status === 401) { signIn(); throw new Error(t("登录已过期，正在跳转到 Google 登录。草稿已保存在这台设备上，不会丢。", "Your sign-in has expired. Redirecting to Google sign-in — your draft is saved on this device.")); }
-  if (!response.ok) throw new Error(refusal(reply, t(`没有提交成功，请稍后再试。（HTTP ${response.status}）`, `The decision was not submitted. Please try again in a moment. (HTTP ${response.status})`)));
+  if (!response.ok) {
+    const error = new Error(refusal(reply, t(`没有提交成功，请稍后再试。（HTTP ${response.status}）`, `The decision was not submitted. Please try again in a moment. (HTTP ${response.status})`)));
+    error.reply = reply;                                    // a page may show what the service says differs
+    throw error;
+  }
   return { ...reply, decision };
 }
 
 // The decision bar every gate page ends with.
-//   collect(verdict) -> { payload, client?, summary: [lines], blocked?: "why approving is not possible", ready?: "hint when it is" }
+//   collect(verdict, { acknowledged }) -> { payload, client?, summary: [lines or elements], blocked?: "why approving is not possible",
+//     ready?: "hint when it is", acknowledge?: "what has to be confirmed in the dialog before sending" }
+//   onRefused(reply) is told what the service answered when it refused the decision, so the page can mark what differs.
 // What approving confirms is listed as [data-affirm] items: approving is the one action that confirms
 // all of the visible ones (nothing has to be ticked first), and the decision records each as true.
 // Requesting changes records them as false. Checkboxes inside #checks are still honoured if a page has any.
-export function setupDecision(gate, { collect, onChange }) {
+export function setupDecision(gate, { collect, onChange, onRefused, onSubmitted }) {
   const approve = $("approve"), reject = $("request-changes"), note = $("note"), hint = $("hint");
   const dialog = $("confirm-dialog");
   const boxes = Array.from(document.querySelectorAll("#checks input[type=checkbox][data-check]"));
   const editable = gate.state === "open";
-  let pendingVerdict = null, key = null;
+  let pendingVerdict = null, key = null, acknowledged = false;
 
   const visible = element => !element.closest("[hidden]");
   function checks(verdict = "approved") {
@@ -283,12 +303,22 @@ export function setupDecision(gate, { collect, onChange }) {
     pendingVerdict = verdict;
     key = key || newKey();
     $("confirm-title").textContent = verdict === "approved" ? approve.textContent.trim() : reject.textContent.trim();
-    $("confirm-summary").replaceChildren(...result.summary.map(line => h("li", { text: line })));
+    $("confirm-summary").replaceChildren(...result.summary.map(line => h("li", {}, line)));
     $("submit-error").textContent = "";
+    // Something the person has to confirm in so many words before this can be sent (for example:
+    // other reviewers have not finished). One press, shown in the dialog, recorded in the decision.
+    acknowledged = false;
+    const ask = $("confirm-acknowledge");
+    if (ask) {
+      ask.hidden = !result.acknowledge;
+      ask.textContent = result.acknowledge || "";
+      ask.setAttribute("aria-pressed", "false");
+    }
+    $("confirm-send").disabled = Boolean(result.acknowledge);
     dialog.showModal();
   }
   async function send() {
-    const result = collect(pendingVerdict);
+    const result = collect(pendingVerdict, { acknowledged });
     $("confirm-send").disabled = true;
     try {
       const reply = await submitDecision(gate, {
@@ -300,11 +330,13 @@ export function setupDecision(gate, { collect, onChange }) {
       renderResult(gate, { decisionId: reply.decisionId, verdict: pendingVerdict, reviewer: reply.reviewer,
         submittedAt: reply.decision.client.submittedAt, outcome: reply.outcome || "queued" }, demo ? reply.decision : null);
       $("result").scrollIntoView({ behavior: "smooth" });
+      if (onSubmitted) onSubmitted(reply);
       if (!demo) { createDraft(gate).clear(); poll(); }
     } catch (error) {
       $("submit-error").textContent = String(error.message || error);
+      if (onRefused && error.reply) onRefused(error.reply);
     } finally {
-      $("confirm-send").disabled = false;
+      $("confirm-send").disabled = Boolean(collect(pendingVerdict, { acknowledged }).acknowledge) && !acknowledged;
     }
   }
   // After a real submit, ask the Mac what it did with the decision.
@@ -326,6 +358,11 @@ export function setupDecision(gate, { collect, onChange }) {
   approve.addEventListener("click", () => open("approved"));
   reject.addEventListener("click", () => open("changes_requested"));
   $("confirm-send").addEventListener("click", send);
+  if ($("confirm-acknowledge")) $("confirm-acknowledge").addEventListener("click", event => {
+    acknowledged = !acknowledged;
+    event.currentTarget.setAttribute("aria-pressed", String(acknowledged));
+    $("confirm-send").disabled = !acknowledged;
+  });
   $("confirm-cancel").addEventListener("click", () => dialog.close());
   if (!editable) for (const control of document.querySelectorAll("#checks input, #note")) control.disabled = true;
   if (!editable) $("actions").dataset.closed = "true";

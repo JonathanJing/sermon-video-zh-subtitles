@@ -102,6 +102,11 @@ EVENTS = {
     "decision.rejected_stale": ("driver", "timeSensitive", "gate", "决定没有生效 · {gateName}",
                                 "你提交的时候文件刚好变了，这一版作废，没有产生批准。麻烦打开新版本再审一次。"),
     "decision.failed": ("driver", "timeSensitive", "index", "决定没能应用 · {gateName}", "{reason}。决定已经保存，不用重新提交。"),
+    # Several reviewers on one step (docs/design/multi-reviewer-review-events.zh.md)
+    "decision.reopened_by_review": ("driver", "timeSensitive", "gate", "按新意见重开 · {gateName}",
+                                    "提交之后又收到不同的审核意见，这次提交没有生效，没有产生批准。已有的审核记录都在，打开页面只需要看标出的那几处。"),
+    "decision.late_opinions": ("driver", "timeSensitive", "gate", "批准之后收到新意见 · {gateName}",
+                           "有 {count} 条审核意见是在批准之后到的。它们已保存，没有改动任何已生效的内容。要不要采纳由你决定；采纳英文表的意见等于各语言的翻译和配音重做。"),
     # Machine stages
     "stage.failed": ("driver", "timeSensitive", "index", "失败 · {stageName}", "{errorClass}：{message}。已停在这一步，不会自动重试。"),
     "stage.stalled": ("driver", "timeSensitive", "index", "可能卡住 · {stageName}", "最后一次进展是 {age} 前。先查进程，不要重启整条流程。"),
