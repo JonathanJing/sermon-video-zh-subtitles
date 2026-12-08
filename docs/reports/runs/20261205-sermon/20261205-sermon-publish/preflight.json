@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "pageId": "shocking-our-loving-god-wants-the-unwanted-20261206",
+  "environment": "production",
+  "origin": "https://ai-for-god-sermon-audio.web.app",
+  "locales": [
+    "zh-Hans",
+    "ko",
+    "es"
+  ],
+  "englishSourceJsonSha256": "3ae243864ebfe01059f500ef00c05e689e614c779c97e14ed5f600e653642b93",
+  "sourceMediaSha256": "73dfc8a6a56812839fba6c13f104803e100da30376d53b5943a0e2a671fe1fff",
+  "verdict": {
+    "reviewedAt": "2026-12-06T07:49:06+00:00",
+    "reviewer": "Jonathan Jing (google, review page)"
+  },
+  "decisions": {
+    "zh-Hans": {
+      "form": "full",
+      "sync": true,
+      "publish": true,
+      "title": "爱我们的神看重被轻看的人"
+    },
+    "ko": {
+      "form": "full",
+      "sync": true,
+      "publish": true,
+      "title": "爱我们的神看重被轻看的人"
+    },
+    "es": {
+      "form": "full",
+      "sync": true,
+      "publish": true,
+      "title": "爱我们的神看重被轻看的人"
+    }
+  },
+  "titleCheck": {
+    "mode": "approved_exception",
+    "series": "shocking-christmas",
+    "week": 1,
+    "expected": {
+      "zh-Hans": "爱我们的神看重被轻看的人",
+      "ko": "사랑의 하나님은 아무도 원하지 않는 사람들을 원하십니다",
+      "es": "Nuestro Dios de amor quiere a quienes nadie quiere"
+    },
+    "actual": {
+      "zh-Hans": "爱我们的神看重被轻看的人",
+      "ko": "사랑의 하나님은 아무도 원하지 않는 사람들을 원하십니다",
+      "es": "Nuestro Dios de amor quiere a quienes nadie quiere"
+    },
+    "skipped": null
+  },
+  "warnings": []
+}
