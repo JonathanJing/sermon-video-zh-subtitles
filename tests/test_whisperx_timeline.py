@@ -176,6 +176,7 @@ class TimelineTests(unittest.TestCase):
     def run_tool(self, *args: str) -> int:
         return timeline.main([
             "--english-source", str(self.package), "--out", str(self.root / "out"),
+            "--aligner", "whisperx",
             "--runtime-python", sys.executable, "--adapter", str(fake_runtime(self.root)),
             "--no-review-snippets", *args,
         ])
@@ -235,6 +236,7 @@ class TimelineTests(unittest.TestCase):
     def run_tool_with_mode(self, mode: str) -> int:
         return timeline.main([
             "--english-source", str(self.package), "--out", str(self.root / f"out-{mode}"),
+            "--aligner", "whisperx",
             "--runtime-python", sys.executable, "--adapter", str(fake_runtime(self.root, mode=mode)),
             "--no-review-snippets",
         ])
@@ -355,7 +357,7 @@ class TimelineTests(unittest.TestCase):
     def run_table(self, table: dict, name: str, *args: str) -> Path:
         out = self.root / f"out-{name}"
         self.assertEqual(timeline.main([
-            "--english-source", str(self.package), "--out", str(out),
+            "--english-source", str(self.package), "--out", str(out), "--aligner", "whisperx",
             "--runtime-python", sys.executable, "--adapter", str(table_runtime(self.root, table, name)),
             "--chunk-target-seconds", "0.5", *args,
         ]), 0)
@@ -486,6 +488,118 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(listening["mode"], "sampled")
         self.assertEqual(listening["heardUnitIds"], ["u0002"])
         self.assertIn("1 of 2", json.loads((out / "english-source.approved.json").read_text())["review"]["note"])
+
+
+def make_anchor_fixture(root: Path) -> tuple[Path, Path]:
+    """A podcast-style anchor manifest in media time, with speech starting at 1.5 s."""
+    media = root / "episode.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                    "aevalsrc=0.5*sin(2*PI*(200+150*t)*t):s=16000", "-t", "4", "-ac", "1",
+                    "-c:a", "pcm_s16le", str(media)], check=True)
+    units = [
+        {"sourceUnitId": "u0001", "english": "Hello.", "start": 1.5, "end": 2.3, "speaker": "A",
+         "boundary": {"pauseAfterSeconds": 0.3}, "words": [{"text": "Hello.", "start": 1.5, "end": 2.3}]},
+        {"sourceUnitId": "u0002", "english": "World.", "start": 2.6, "end": 3.4, "speaker": "B",
+         "boundary": {"pauseAfterSeconds": 0.0}, "words": [{"text": "World.", "start": 2.6, "end": 3.4}]},
+    ]
+    manifest = root / "podcast-anchor.json"
+    manifest.write_text(json.dumps({
+        "schemaVersion": "sermon-sentence-anchor-manifest-v2", "status": "candidate", "releaseEligible": False,
+        "input": {"mediaSha256": sha(media)}, "humanReview": {}, "sourceUnits": units,
+    }), encoding="utf-8")
+    return media, manifest
+
+
+class AnchorModeTests(unittest.TestCase):
+    def setUp(self):
+        if shutil.which("ffmpeg") is None:
+            self.skipTest("ffmpeg is required")
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.media, self.manifest = make_anchor_fixture(self.root)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_anchor_mode_aligns_with_context_cuts_clips_in_media_time_and_needs_listening(self):
+        out = self.root / "layer1-cohere"
+        # the fake adapter answers in clip time; the window starts at 1.0 s of the media
+        adapter = table_runtime(self.root, {"Hello.": [0.6, 1.25], "World.": [1.7, 2.35]}, "anchor")
+        self.assertEqual(timeline.main([
+            "--anchor-manifest", str(self.manifest), "--media", str(self.media), "--window-start", "1.0",
+            "--out", str(out), "--aligner", "whisperx", "--runtime-python", sys.executable,
+            "--adapter", str(adapter), "--chunk-target-seconds", "0.5",
+        ]), 0)
+        request = json.loads((out / "runtime-request.json").read_text())
+        self.assertEqual([chunk["context"]["afterUnitIds"] for chunk in request["chunks"]], [["u0002"], []])
+        self.assertEqual([chunk["context"]["beforeUnitIds"] for chunk in request["chunks"]], [[], ["u0001"]])
+        self.assertEqual(request["chunks"][1]["text"], "Hello. World.")
+        units = json.loads((out / "anchor-manifest.json").read_text())["sourceUnits"]
+        self.assertEqual([(unit["start"], unit["end"]) for unit in units], [(1.6, 2.25), (2.7, 3.35)])
+        import wave
+        with wave.open(str(out / "source-clip.wav"), "rb") as source:
+            rate = source.getframerate()
+            source.setpos(int(round(0.6 * rate)))
+            expected = source.readframes(int(round(1.25 * rate)) - int(round(0.6 * rate)))
+        with wave.open(str(out / "review-snippets" / "u0001.wav"), "rb") as snippet:
+            self.assertEqual(snippet.readframes(snippet.getnframes()), expected)
+        receipt = json.loads((out / "whisperx-timeline-receipt.json").read_text())
+        self.assertEqual(receipt["mode"], "anchor_manifest")
+        self.assertEqual(receipt["runtime"]["producerVersion"], "whisperx-timeline-v3")
+        self.assertEqual(receipt["review"]["minListenedUnits"], 2)
+        self.assertEqual(timeline.main(["--out", str(out), "--check"]), 0)
+
+        approve = ["--out", str(out), "--approve", "Tester", "--approved-at", "2026-12-08T10:00:00+00:00"]
+        with self.assertRaises(timeline.TimelineError) as caught:
+            timeline.main(approve)
+        self.assertEqual(caught.exception.code, "listening_file_missing")
+        write_listening(out, {"u0001": "ok", "u0002": "end_late"})
+        with self.assertRaises(timeline.TimelineError) as caught:
+            timeline.main(approve)
+        self.assertEqual(caught.exception.code, "listening_found_problems")
+        self.assertFalse((out / "anchor-manifest.approved.json").exists())
+        write_listening(out, {"u0001": "ok", "u0002": "ok"})
+        self.assertEqual(timeline.main(approve), 0)
+        approved = json.loads((out / "anchor-manifest.approved.json").read_text())
+        self.assertEqual(approved["status"], "timing_approved")
+        self.assertEqual(approved["timelineApproval"]["heardUnitIds"], ["u0001", "u0002"])
+        approval = json.loads((out / "timeline-approval-receipt.json").read_text())
+        self.assertEqual(approval["listening"]["mode"], "all_units")
+        self.assertEqual(approval["reviewFileSha256"], sha(out / "timeline-listening.json"))
+        self.assertEqual(timeline.main(["--out", str(out), "--check"]), 0)
+        (out / "timeline-listening.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(timeline.main(["--out", str(out), "--check"]), 1)
+
+
+def load_cohere_adapter():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("cohere_adapter_under_test",
+                                                  ROOT / "tools" / "ops" / "cohere_align_runtime.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+class CohereAdapterWindowTests(unittest.TestCase):
+    def test_a_context_chunk_is_aligned_over_the_producer_window_and_left_alone_across_chunks(self):
+        adapter = load_cohere_adapter()
+        context = {"id": "c0001", "start": 4.0, "end": 9.0, "context": {"tokensBefore": 3}}
+        legacy = {"id": "c0002", "start": 9.0, "end": 12.0}
+        self.assertEqual(adapter.audio_window(context, 0.35, 20.0), (4.0, 9.0))
+        self.assertEqual(adapter.audio_window(legacy, 0.35, 20.0), (8.65, 12.35))
+        # the context chunk overlaps the chunk before it on purpose: its words stay put
+        out = [{"id": "c0000", "words": [{"text": "a", "start": 5.0, "end": 6.0}]},
+               {"id": "c0001", "words": [{"text": "b", "start": 4.5, "end": 5.5}]}]
+        chunks = [{"id": "c0000", "start": 3.0, "end": 7.0, "context": {}},
+                  {"id": "c0001", "start": 4.0, "end": 9.0, "context": {}}]
+        adapter.push_legacy_chunks_forward(chunks, out, 20.0)
+        self.assertEqual(out[1]["words"][0]["start"], 4.5)
+        # legacy chunks are still made one monotonic stream
+        out = [{"id": "c0000", "words": [{"text": "a", "start": 5.0, "end": 6.0}]},
+               {"id": "c0001", "words": [{"text": "b", "start": 5.5, "end": 6.5}]}]
+        adapter.push_legacy_chunks_forward([{"id": "c0000"}, {"id": "c0001"}], out, 20.0)
+        self.assertEqual(out[1]["words"][0]["start"], 6.0)
 
 
 if __name__ == "__main__":

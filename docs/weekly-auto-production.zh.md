@@ -43,8 +43,9 @@
 | 审核服务 | LaunchAgent `org.sermonvideo.weekly-auto.review`，常驻运行 `tools/ops/review_gate_server.py`，只监听本机回环地址 | 日志同目录 `review.log` |
 | 云同步 | LaunchAgent `org.sermonvideo.weekly-auto.cloud-sync`，每 15 秒把本期审核任务和页面点名的媒体推到审核站；原始视频以 `source/episode.mp4` 一份上传 | 日志同目录 `cloud-sync.log` |
 | tailnet 入口 | `tailscale serve --bg --https=8444 http://127.0.0.1:8444`，仅 tailnet 内可见的 HTTPS | `tailscale serve status` |
-| 本机设置 | 产物所在的检出、端口、Python、tailnet 地址、WhisperX runtime 路径；不进 Git | `~/Library/Application Support/org.sermonvideo.weekly-auto/local.json` |
-| WhisperX runtime | 独立 Python 3.11 + `whisperx==3.8.6` + torch 2.8；模型缓存约 3.3 GB | `local.json` 的 `whisperxPython`（或用 `WHISPERX_PYTHON`） |
+| 本机设置 | 产物所在的检出、端口、Python、tailnet 地址、对齐 runtime 路径与设备；不进 Git | `~/Library/Application Support/org.sermonvideo.weekly-auto/local.json` |
+| Cohere runtime（默认） | 独立 Python 3.11 + `transformers` main 分支 + torch；权重约 4.3 GB | `local.json` 的 `coherePython`（或用 `COHERE_PYTHON`）、`cohereDevice`（默认 `mps`） |
+| WhisperX runtime（回退） | 独立 Python 3.11 + `whisperx==3.8.6` + torch 2.8；模型缓存约 3.3 GB | `local.json` 的 `whisperxPython`（或用 `WHISPERX_PYTHON`） |
 
 代码从主检出下的 `artifacts/worktrees/weekly-auto`（一个固定在已部署提交上的 worktree）运行，产物也写在这个 worktree 自己的 `artifacts/` 下：路线的脚本按自己所在的检出找运行目录、渲染锁和证据路径，所以代码和产物必须在同一个检出里。生产记录在 `artifacts/weekly-auto/<生产名>/`，Layer 1 来源目录在 `artifacts/sentence-first-agent/<生产名>-source/`，三种语言的运行目录是 `<生产名>-zh`、`-ko`、`-es`。真实生产名是 `<周六日期>-sermon`。这个 worktree 有自己的 `.venv`（`tools/development/worktree_venv.py` 建的），OpenAI 凭据文件仍在主检出，路径记在 `local.json` 的 `envFile`。
 
@@ -58,9 +59,18 @@
 .venv/bin/python tools/ops/weekly_auto.py agents status
 ```
 
-`agents install` 会读出本机的 tailnet 名称并写进 `local.json` 和审核服务的启动参数；`agents uninstall` 卸载两个 LaunchAgent，不动产物。更新代码：在部署 worktree 里 `git fetch origin dev && git checkout --detach origin/dev`，把 WhisperX runtime 的绝对路径写进 `local.json` 的 `whisperxPython`，再运行一次 `agents install`（它会重启驱动；正在做的阶段从已有产物续跑，已配好的句子不会重配）。
+`agents install` 会读出本机的 tailnet 名称并写进 `local.json` 和审核服务的启动参数；`agents uninstall` 卸载两个 LaunchAgent，不动产物。更新代码：在部署 worktree 里 `git fetch origin dev && git checkout --detach origin/dev`，把 Cohere runtime 的绝对路径写进 `local.json` 的 `coherePython`（默认后端），再运行一次 `agents install`（它会重启驱动；正在做的阶段从已有产物续跑，已配好的句子不会重配）。回退到 WhisperX 时把 `transcription.timelineBackend` 改成 `whisperx` 并写 `whisperxPython`。
 
-WhisperX runtime 不能装进部署 worktree 的 `.venv`；用独立 Python 3.11：
+Cohere runtime 不能装进部署 worktree 的 `.venv`；用独立 Python 3.11（默认后端）：
+
+```bash
+uv venv artifacts/cohere-runtime --python 3.11
+uv pip install --python artifacts/cohere-runtime/bin/python \
+  'transformers[torch,audio] @ git+https://github.com/huggingface/transformers'
+# local.json: {"coherePython": "<检出>/artifacts/cohere-runtime/bin/python", "cohereDevice": "mps"}
+```
+
+WhisperX 回退 runtime 同样不能装进 `.venv`；用独立 Python 3.11：
 
 ```bash
 uv venv artifacts/whisperx-timeline-ab/runtime --python 3.11
@@ -80,7 +90,7 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 - **可续跑。** 每一步的产物已经在就跳过；中途停了，下一次运行接着做。
 - **失败不自动重试。** 一步失败后，定时运行不会再碰它；人看过之后用 `run --production <名> --retry` 重试这一步。
 - **读经标记在英文表之前（2026-11-29）。** 拆句后 `l1.scripture` 找出直接读经并对到节，英文表页用「读经」标出；确认是读经且一节跨了几句时，先按节重切再请你批准一次。本期经文段默认取标题表这一周的「经文」，开工确认页上可以改；改了就按新的经文段重做读经标记，英文表再出一版。批准后 `l2.scripture` 把确认的整节换成各语言登记的译本（中文和合本；韩语 NKRV-1998、西语 RVR60-1960，生产机 `artifacts/scripture-downloads/` 里要有哈希相符的文件，否则该语言按原话翻译）。设计见 [Layer 1 经文识别与按节对齐](design/l1-scripture-alignment.zh.md)。
-- **WhisperX 默认在英文表之前。** `transcription.timelineBackend` 默认 `whisperx`：付费转写后先用 WhisperX 对 timing-pass 的分段文本做强制对齐（2026-12-08 起每块连同前后各一段一起对齐、只保留本块的词时间，块边界不再被 `whisper-1` 的分段边界钉住；两块交界的小重叠取中点并记在 `raw-whisperx.json` 的 `whisperx.seamsResolved`，大重叠让这一步失败），再用 `raw-whisperx.json` 建句表；你在英文表页看到并批准的就是这份时间轴（不需要再单独批准一次）。对齐失败或 `local.json` 没有 `whisperxPython` 时这一步失败并通知，不会静默退回 `whisper-1`。回滚：把 `timelineBackend` 设为 `whisper-1`，或对该 run 用 `--allow-parent-timeline`。
+- **本地词时间在英文表之前。** `transcription.timelineBackend` 默认 `cohere`（2026-12-07 起）：文本遍之后在本机用 Cohere 转写 `source.wav` 得到词级时间（`raw-cohere.json`），再建句表；你在英文表页看到并批准的就是这份时间轴（不需要再单独批准一次）。`local.json` 没有 `coherePython` 或这一步失败时通知，不会静默退回 `whisper-1`。回退 `whisperx` 时，付费 timing 遍之后用 WhisperX 对分段文本做强制对齐（2026-12-08 起每块连同前后各一段一起对齐、只保留本块的词时间，块边界不再被 `whisper-1` 的分段边界钉住；两块交界的小重叠取中点并记在 `raw-whisperx.json` 的 `whisperx.seamsResolved`，大重叠让这一步失败）。回滚：把 `timelineBackend` 设为 `whisperx` 或 `whisper-1`，或对该 run 用 `--allow-parent-timeline`。
 - **付费先预留。** 转写前在周预算账本（`artifacts/weekly-auto/budget/openai-<年>-W<周>.json`，按花钱当天所在的 ISO 周，不按证道所属的周）按最坏情况预留；超过上限就不发请求。预留用的单价是估算，不是账单。
 - **结果不明就停。** 付费步骤没有明确结果时记为未知，之后所有付费步骤都不再发出，直到用 `reconcile --production <名> --outcome charged|not_charged` 对账。
 - **决定要再核对一次。** 审核服务只接受当前版本、带着当前哈希的决定；驱动应用之前再把哈希和文件比一遍，对不上就作废，不产生批准；作废之后驱动按现在的文件把这一步重开成新版本并再通知一次，不会停在那里。开工确认绑定的是来源文件和页面上给出的选项（默认值、标题表里这一周的那一行、讲员列表），不是整个配置文件：2026-11-25 一次部署改了配置里别的设置，把一个已经提交的开工确认判成了作废，之后也没有重开。
