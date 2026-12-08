@@ -1,0 +1,102 @@
+{
+ "schemaVersion": "sentence-first-page-config-v1",
+ "pageId": "if-i-had-more-time-jesus-will-begin-a-better-beginning",
+ "environment": "production",
+ "locales": [
+  "zh-Hans",
+  "ko",
+  "es"
+ ],
+ "defaultTargetLocale": "zh-Hans",
+ "runsRoot": "artifacts/sentence-first-agent",
+ "runs": {
+  "zh-Hans": "20261203-jesus-will-begin-better-beginning-zh",
+  "ko": "20261203-jesus-will-begin-better-beginning-ko",
+  "es": "20261203-jesus-will-begin-better-beginning-es"
+ },
+ "source": {
+  "url": "https://www.youtube.com/watch?v=G-xmNtVKtI4",
+  "date": "2026-11-29",
+  "window": {
+   "start": 0.0,
+   "end": 2307.28
+  },
+  "englishSource": "artifacts/sentence-first-agent/20261203-jesus-will-begin-better-beginning-source/layer1/english-source.json"
+ },
+ "sentences": 582,
+ "speakers": "Christine Caine · John Thomas",
+ "category": {
+  "schemaVersion": "sermon-page-display-category-v1",
+  "labels": {
+   "zh-Hans": "证道播客",
+   "en": "Sermon Podcast",
+   "ko": "설교 팟캐스트",
+   "es": "Pódcast del sermón"
+  }
+ },
+ "title": "如果我有更多时间 · 耶稣将开始一个更好的开始",
+ "meta": {
+  "zh-Hans": {
+   "title": "如果我有更多时间 · 耶稣将开始一个更好的开始",
+   "series": "如果我有更多时间",
+   "scripture": "启示录 21:9–21",
+   "badge": "证道播客 · AI 合成配音 · 已人工审核",
+   "source": "英文来源 / English source",
+   "note": "自然语速配音，独立音轨，不与原视频同步，不提供听音定位。整轨审核为审核页声明式听审（页面未计时有声播放）。本项目与 Mariners Church 无隶属关系。"
+  },
+  "ko": {
+   "title": "If I Had More Time · 예수님은 더 나은 시작을 여실 것입니다",
+   "series": "If I Had More Time",
+   "scripture": "요한계시록 21:9-21",
+   "badge": "설교 팟캐스트 · AI 합성 음성 · 검토 완료",
+   "source": "英文来源 / English source",
+   "note": "자연스러운 속도의 더빙으로, 원본 영상과 동기화되지 않는 독립 음성이며 오디오 정렬을 제공하지 않습니다. 트랙 검토는 검토 페이지의 선언 방식으로 기록되었습니다(페이지 내 재생 시간 측정 없음). 이 프로젝트는 Mariners Church와 관련이 없습니다."
+  },
+  "es": {
+   "title": "If I Had More Time · Jesús comenzará un comienzo mejor",
+   "series": "If I Had More Time",
+   "scripture": "Apocalipsis 21:9-21",
+   "badge": "Pódcast del sermón · Voz sintetizada por IA · Revisado",
+   "source": "英文来源 / English source",
+   "note": "Doblaje a ritmo natural, pista independiente no sincronizada con el video original y sin alineación de audio. La revisión de la pista se registró como declaración en la página (sin medición de reproducción). La pista en español dura unos 37% más que la ventana del original (3152,6 s / 2307,3 s), por encima del rango de referencia 0,75–1,35; se publica por decisión del usuario, con esta salvedad. Este proyecto no está afiliado a Mariners Church."
+  }
+ },
+ "verdict": "artifacts/sentence-first-agent/20261203-jesus-will-begin-better-beginning-review/human-review-verdict.json",
+ "candidate": {
+  "schemaVersion": "sentence-first-episode-candidate-v1",
+  "translationBasis": {
+   "default": "{locale}: Claude Code CLI Opus translation (4 parts) with an independent Opus fidelity audit; audit revisions applied"
+  }
+ },
+ "audioPackage": {
+  "schemaVersion": "sentence-first-episode-audio-package-v1",
+  "voices": "from-speakers",
+  "synchronization": "not on the source video clock; natural-rate dub of the full episode; no audio alignment or fingerprint index"
+ },
+ "releasePackageId": "{pageId}-{locale}-{environment}-v1",
+ "verify": {
+  "schemaVersion": "sentence-first-episode-http-verification-v1"
+ },
+ "englishReference": {
+  "mode": "full"
+ },
+ "summary": {
+  "includeEnvironment": true
+ },
+ "baseline": {
+  "allowDefaultLocaleDrift": true
+ },
+ "mediaType": "podcast",
+ "titleCheck": {
+  "englishTitle": "Jesus will make all things new",
+  "mode": "approved_exception",
+  "seriesKey": "revelation-comfort-and-hope",
+  "publishedTitles": {
+   "zh-Hans": "如果我有更多时间 · 耶稣将开始一个更好的开始",
+   "ko": "If I Had More Time · 예수님은 더 나은 시작을 여실 것입니다",
+   "es": "If I Had More Time · Jesús comenzará un comienzo mejor"
+  },
+  "reason": "本期是播客系列 If I Had More Time 的第 12 期，页面标题取 YouTube 播客原标题「If I Had More Time | Jesus will Begin a Better Beginning」的逐语译名；标题表第 12 周登记的是同日周日证道标题「Jesus will make all things new」，只用于把页面绑定到当周，不作为播客标题。",
+  "approvedBy": "Jony (chat, 2026-12-07: 继续制作；标题沿用本期播客原标题)"
+ }
+}
