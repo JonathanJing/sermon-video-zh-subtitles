@@ -491,53 +491,49 @@ python3 $EXP/preflight.py --stage full --run $RUN --locale <locale> --english-pa
 
 每种语言都要通过（三语各跑一次，或用主 run 一次 + 每语 `--run`）。失败先修，不要进 §6。
 
-### 6 本机配音：单路 batch 8（mbp14）
+### 6 本机配音：MLX 8bit 逐句流式（mbp14，2026-12-08 起）
 
-TTS 栈固定为 Qwen3-TTS 12Hz 1.7B Base（Registry `fd4b254…`）、MPS/float32、batch 8、seed 7；渲染器是本目录的 `tts_sentences.py`，本机直接跑，不上传、不进容器。完整栈见[模型栈](../../docs/sentence-first-model-stack.zh.md)。
+TTS 栈固定为 Qwen3-TTS 12Hz 1.7B Base（Registry `fd4b254…`），**权重是 MLX 转换版**（`mlx_audio.convert --model-domain tts`，8bit 2.9 GB，`model.safetensors` sha256 `a5dc8be7…`），音色由 checkpoint 内置的讲员名提供（Eric `eric_pilot`）。渲染器是 `tts_mlx.py`：mlx-audio 一次只生成一句，逐句流式写入 `<id>.partial.wav`，完整后才改名 `<id>.wav`；没有批处理、没有 `tts-batches.jsonl`，重配就是重配那一句。完整栈见[模型栈](../../docs/sentence-first-model-stack.zh.md)。
 
-**2026-11-21 起本线配音从 Spark 8×8 改为 14 英寸 M5 Max 本机单路。** 代价（2026-11-09 组件实测）：同一 checkpoint 与输入下本机单路 RTF 0.368（约 2.7× 实时），Spark 8×8 是 4.3–5.9× 实时；31 分钟证道每语约 12–13 分钟、三语串行约 36–39 分钟，Spark 是 6–8 分钟/语、18–24 分钟三语。换来的是不开 Spark 会话、不上传、不排队。
+速度（2026-12-08，M1 Max，同一 8 句、解码参数对齐）：MLX 8bit 39.04 秒音频用 15.52 秒（2.52×），加载 2.07 秒，峰值 6.59 GB；torch batch 8 用 21.06 秒、峰值 12.25 GB。生产机（M5 Max）的绝对值另测，方向与这台一致。
 
-**先 dry run，再正式跑**：dry run 只读 speech、打印窗口/seed 与内存准入，不加载模型。
+**先 dry run，再正式跑**：dry run 只读 speech、打印计划与内存准入，不加载模型。
 
 ```bash
-RT=artifacts/model-routing/macbook-tts/runtime/bin/python   # → ~/tts-runtime/venv（torch 2.14.0 + qwen-tts 0.1.1）
-CKPT=artifacts/model-routing/macbook-tts/checkpoint-75d28    # → ~/tts-runtime/checkpoint-75d28（Eric）
-SHA=75d28ce6022b3df3a72df3dd6dbc01e53f584d685770d60ea04b341920968c9a
-# 换讲员只改这两行；Steve：CKPT=artifacts/model-routing/macbook-tts/checkpoint-b480bc6a \
-#   SHA=b480bc6ab05863ccf1971bb7d968d99b31f64c5570d21d9cb7d10d4c993953a9
-
-$RT $EXP/tts_sentences.py --speech $RUN/speech.jsonl --checkpoint $CKPT --out $RUN/tts \
-  --device mps --dtype float32 --seed 7 --batch-size 8 \
-  --expect-checkpoint-sha256 $SHA --min-available-gib 15 --dry-run
+RT=~/tts-runtime/mlx/venv/bin/python
+CKPT=~/tts-runtime/checkpoint-75d28-mlx8bit      # 转换后的 Eric；Steve 是 checkpoint-b480bc6a-mlx8bit
+$RT $EXP/tts_mlx.py --speech $RUN/speech.jsonl --checkpoint $CKPT --out $RUN/tts \
+  --seed 7 --streaming-interval 1.0 --dry-run
 ```
 
 正式渲染（stdout 留日志）：
 
 ```bash
-$RT $EXP/tts_sentences.py --speech $RUN/speech.jsonl --checkpoint $CKPT --out $RUN/tts \
-  --device mps --dtype float32 --seed 7 --batch-size 8 \
-  --expect-checkpoint-sha256 $SHA --min-available-gib 15 | tee -a $RUN/tts-run.log
+$RT $EXP/tts_mlx.py --speech $RUN/speech.jsonl --checkpoint $CKPT --out $RUN/tts \
+  --seed 7 --streaming-interval 1.0 | tee -a $RUN/tts-run.log
 ```
 
-- `--out` 必须是 `$RUN/tts`：`finish_run.py`、`merge_track.py`、`repair_sentence.py` 都按 `<run>/tts/<id>.wav` 与 `tts-batches.jsonl` 读。
-- dry run 会打印 `memoryAdmission` 和 `plan`；内存不够时退出码 1 并给出可用/所需两个数字，不要继续。
-- `tts-log.jsonl` 每句一行（含 `memAvailableBytes`、`mpsAllocatedBytes`、`mpsDriverAllocatedBytes`），`tts-batches.jsonl` 每个窗口一行（`ids`、`seed`、`batchSize`）。
+- `--out` 仍是 `$RUN/tts`；`finish_run.py`/`merge_track.py` 只按 `<id>.wav` 读，不依赖批次记录。
+- 每句一个 seed：`sha256(句 id)` 混进 `--seed`，与渲染顺序无关；重配同一句得到同一 take。
+- dry run 打印 `memoryAdmission`（默认要 8 GiB）和 `plan`；不通过就退出码 1。
+- `tts-log.jsonl` 每句一行（`seconds`/`wallSeconds`/`rtf`/`seed`/`activeBytes`/`peakBytes`）；`tts-mlx-manifest.json` 记模型哈希、mlx-audio 与 mlx 版本、流式间隔。
 
 **内存（36 GiB 机身，硬约束）**
 
-- **只开一路**：单副本 batch 8 的 MPS 驱动分配实测冷首窗 **16.73 GB**、整期峰值 **17.52 GB**，批后回落到 8.66 GB（2026-11-21，本机第 10 周 zh 整期 435 句）；两路要 ~33 GB 驱动加系统，36 GiB 放不下。两路 1×8 只适用于 64 GiB 机器（[两路 1×8](../../docs/mac-tts-two-way.zh.md)）。
-- **起跑门**：free+inactive+speculative ≥ 15 GiB 才加载模型；脚本按设备默认 15 GiB，低于就拒绝。这个数来自 2026-11-21 本机实测：冷首窗 MPS 驱动峰值 16.73 GB（15.6 GiB），13.7 GiB 起跑也能跑完（floor 10.8 GB、swap 只涨约 0.45 GB），15 GiB 在其中间留了余量。不要为绕过它硬压——先退出 Chrome、Codex／Claude CLI 等重活。
-- **运行中**：每批写 `memAvailableBytes`；低于 6 GiB 会在下一批之前停（`--abort-below-gib` 默认 6）。已完成的 WAV 保留，重跑同一条命令续跑。
-- **不要在渲染期间跑** `firebase deploy` 或第二个大 Node 进程：2026-11-15 这台机器就是被部署进程推到 jetsam 的（[复盘](../../docs/reports/runs/20261115-jesus-is-better-podcast/RETROSPECTIVE.md)）。
-- 每条配完在 `run.md` 记 `tts-log.jsonl` 的 `memAvailableBytes` 首尾值和 `mpsDriverAllocatedBytes` 最大值；首尾差超过几 GiB 是异常，先查再续跑。
+- **只开一路**：`render_lock` 仍持有到整轮结束。MLX 8bit 实测峰值 6.59 GB、加载后驻留 3.14 GB；两路没有收益，只会和听审播放器抢内存。
+- **起跑门**：free+inactive+speculative ≥ 8 GiB 才加载模型（`--min-available-gib` 默认 8）；低于就拒绝，先退出 Chrome 等重活。
+- **运行中**：每句写 `peakBytes`；低于 3 GiB 会在下一句之前停（`--abort-below-gib` 默认 3），已完成的 WAV 保留，重跑同一条命令续跑。
+- **不要在渲染期间跑** `firebase deploy` 或第二个大 Node 进程（2026-11-15 的 jetsam 复盘）。
+- 每条配完在 `run.md` 记 `tts-log.jsonl` 首尾 `memAvailableBytes` 与最大 `peakBytes`。
 
 **续跑、身份与双讲员**
 
-- 已有 `<out>/<id>.wav` 会跳过；断了直接重跑同一条命令，不要换 `--out`，也不要手工拼接。
-- batch 固定 8、seed 固定 7；batch>1 的批成员共享声音身份，改一句按第 9 步重配它的窗口。改批量要先问用户。
-- 双讲员：每个 speaker 各跑一次，加 `--only-speaker <key>` 和该讲员自己的 `--checkpoint`／`--expect-checkpoint-sha256`；不要用一份 checkpoint 配两位讲员。
-- checkpoint 只从 Registry 取哈希核对，路径或哈希不符就停。本机已备 Eric（`artifacts/model-routing/macbook-tts/checkpoint-75d28`，`75d28ce6…`）与 Steve（`artifacts/model-routing/macbook-tts/checkpoint-b480bc6a`，`b480bc6a…`）；换讲员只改 `CKPT`/`SHA` 两行。John（`3f722b17…`）尚未落地，缺就问用户，不自行下载。
-- 续跑前先 `pgrep -f tts_sentences.py` 为空；两路并发不是“更快”，只会争内存。
+- 已有 `<out>/<id>.wav` 会跳过；断了直接重跑同一条命令，不要换 `--out`。
+- seed 固定 7、流式间隔 1.0 秒；改这两项要问用户，并会改变这一轮的音频身份。
+- 双讲员：每个 speaker 各跑一次，加 `--only-speaker <key>` 和该讲员自己的 MLX checkpoint；不要用一份 checkpoint 配两位讲员。
+- checkpoint 只从 Registry 取哈希核对；MLX 目录按 `checkpoint-<sha 前缀>-mlx8bit` 放在 `~/tts-runtime` 或 `artifacts/model-routing/macbook-tts`。本机已备 Eric 与 Steve 的转换版；John 尚未落地，缺就问用户。
+- 续跑前先 `pgrep -f tts_mlx.py` 为空；两路并发不是“更快”，只会争内存。
+- 回退到 torch：把 `local.json` 的 `ttsBackend` 设为 `torch`，驱动会用 `tts_sentences.py`（batch 8、`--expect-checkpoint-sha256`、15 GiB 门）并恢复旧的窗口重配。同一 run 不要混两种渲染身份。
 
 **Spark 回退（可选，默认不用）**：需要显式改回 Spark 时，上传 `spark_run.sh`／`tts_sentences.py`／`tts_pool.py`／`asr_check.py` 到 `SPARK:sentence-first-agent/tools/`，用 `spark_queue.py --batch-size 8` 排队，产物与 `finish_run.py --remote` 仍兼容；那是 CUDA/BF16 的另一条执行身份，同一个 run 不要混着配。队列侧（上游 2026-11-21 前已定）：`spark_session_job.py` 只认带本任务 `job=<id>` 的退出行；内存准入拒绝（`refused`）立即结束任务；连续 `--max-poll-failures`（默认 20 次，约 10 分钟）ssh 轮询失败就报错退出，队列随之标记失败，Spark 恢复后用 `--resume-job <id>` 接着等；会话一次只接一个任务，所以语言与讲员排成一条队列。
 
