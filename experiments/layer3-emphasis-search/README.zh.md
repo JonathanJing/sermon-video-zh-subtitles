@@ -40,15 +40,24 @@ V2（最强指令）对 V0 的结果：
 
 ## 讲员权重备份（2026-12-08）
 
-Spark 不可达后，本机仅存两位讲员的权重，已复制并复核：
+Spark 不可达后已把全部 8 位讲员的权重集中到 NAS 同步目录，并逐个按 sha256 与 config/speaker-voice-registry.json 比对：
 
-| 讲员 | 备份目录 | sha256 复核 |
+| 讲员 | 目录 | sha256 |
 |---|---|---|
-| eric_geiger | eric_geiger-checkpoint-75d28（4.2 GB） | 与 registry 一致 |
-| esther_chung | esther_chung-checkpoint-epoch-1（7.8 GB） | 与 registry 一致 |
+| eric_geiger | eric_geiger-checkpoint-75d28（4.2 GB） | 75d28ce6… |
+| esther_chung | esther_chung-checkpoint-epoch-1（7.8 GB） | 4ced07d0… |
+| john_thomas | from-spark-offload-20261121/john_thomas-3f722b17 | 3f722b17… |
+| christine_caine | from-spark-offload-20261121/christine_caine-480bc27e | 480bc27e… |
+| doug_fields | from-spark-offload-20261121/doug_fields-010b54bc | 010b54bc… |
+| jared_kirkwood | from-spark-offload-20261121/jared_kirkwood-a9938147 | a9938147… |
+| kenton_beshore | from-spark-offload-20261121/kenton_beshore-d9949de3 | d9949de3… |
+| steve_bang_lee | from-spark-offload-20261121/steve_bang_lee-b480bc6a | b480bc6a… |
 
-位置：~/SynologyDrive/Backups/sermon-voice-checkpoints/2026-12-08（含 manifest.json）。
-**registry 里另外 6 位（jared_kirkwood、christine_caine、doug_fields、kenton_beshore、steve_bang_lee、john_thomas）本机没有权重**，需重训或从别处恢复；恢复前不能用零样本克隆冒充其 SFT 音色。
+位置：~/SynologyDrive/Backups/sermon-voice-checkpoints/2026-12-08（manifest.json v2）。
+
+来源：六位来自 ~/Backups/spark-offload-20261121（2026-11-21 从 Spark rsync 拉回的 55 GB 离线备份，manifests/backup-B.log 记录逐文件传输）；Eric 与 Esther 来自本机训练/部署目录。Eric 在 offload 里的 sermon-voice-poc 与本机 macbook-tts 副本 hash 相同，互相印证。
+
+_superseded 目录里是 Eric 的旧 epoch（3b46fc0f，487.4 秒扩充训练），与 registry 绑定的 75d28ce6 不同，保留但不用于推理。
 
 ## 重跑
 
