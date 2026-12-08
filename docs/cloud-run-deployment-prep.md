@@ -249,7 +249,7 @@ python3 scripts/validate_offline_chain.py \
 ```
 
 Pass criteria: the verifier reports `status=ok`, uses a caption source or
-`gpt-4o-transcribe` ASR fallback, confirms `gpt-5.4-mini` translation, rejects
+`gpt-transcribe` ASR fallback, confirms `gpt-5.4-mini` translation, rejects
 any `gpt-realtime-translate` use in the offline path, confirms
 `offline_route.strategy=captions_first_then_asr`, confirms caption routes did
 not extract audio and ASR routes are marked as `no_requested_caption_track`
@@ -288,7 +288,7 @@ python3 tools/ops/validate_sunday_manifest.py \
 
 Pass criteria: the verifier reports `status=ok`, includes translated Chinese
 VTT/SRT outputs, confirms the playback JS has `translationStatus=ready`, records
-`gpt-4o-transcribe` for offline ASR, `gpt-5.4-mini` for offline translation and
+`gpt-transcribe` for offline ASR, `gpt-5.4-mini` for offline translation and
 stable correction, `gpt-realtime-translate` for realtime draft, and finds no raw
 key material or Secret Manager resource names.
 
@@ -487,7 +487,7 @@ python3 tools/ops/run_offline_archive_preflight.py \
 Pass criteria: `status=ok` and `offlineRoute.strategy=captions_first_then_asr`.
 If `offlineRoute.decision=use_caption_track`, proceed with the caption route. If
 `decision=use_asr_fallback`, confirm the ASR fallback run uses
-`gpt-4o-transcribe` and does not touch realtime.
+`gpt-transcribe` and does not touch realtime.
 
 Before any offline translation or stable-correction run, preflight the text
 model through the same OpenAI Responses route used by production:

@@ -128,6 +128,36 @@ PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisper
 2. **一期真实周更**：用 `sfa.py start --timeline-package <approved>` 走完 L2/L3。
 3. **两期通过后**再讨论把 `--aligner cohere` 写进默认命令；在此之前不宣称默认切换。
 
+## 每周自动流程：以 `gpt-transcribe` 文本为底（2026-12-08，DEV-L1-005/006/007）
+
+周六 weekly-auto 的英文表原来以首轮识别（Cohere 或 `whisper-1`）的文本为底，`gpt-transcribe` 只做逐句核对，和上面 T 层的权威正好相反。2026-12-08 起默认反过来（`config/weekly-sermon-auto.json` 的 `transcription.textBase=gpt-transcribe`）：
+
+| 步骤 | 命令 | 产物 | 说明 |
+|---|---|---|---|
+| 1 首轮识别 | `l1_cohere.py` | `raw-cohere.json`、`words.json` | 本地、无 API 费；只用来放文本遍的切块点、给对齐窗口粗时间，以及事后逐句核对文字 |
+| 2 文本遍 | `l1_transcribe.py --pass text --reference-raw raw-cohere.json` | `gpt-transcribe-chunks.json`、`raw-gpt-transcribe.txt` | 付费；每 240 秒在最近的 Cohere 词界切块；请求 `response_format=json`、`languages=["en"]`；同一时间窗、同一模型的块才复用 |
+| 3 文本底稿（T） | `l1_anchor.py base` | `raw-text-base.json`（`textBase` 块：`sermon-l1-text-base-v1`，绑定文本块与首轮识别的 SHA-256，记录对上／替换／插入／无锚点的词数） | `gpt-transcribe` 的词按词序对到 Cohere 词上取粗时间，只用来给对齐器分窗；粗时间不进句表 |
+| 4 强制对齐（S） | `l1_whisperx.py --aligner cohere --evidence-prefix raw-aligned` | `raw-aligned.json` 与请求／结果证据 | 带上下文窗口（见上节）；`timingQuality` 必须以 `forced_alignment` 结尾，`build` 拒绝没对齐过的底稿；同一底稿只对齐一次 |
+| 5 拆句（B） | `l1_anchor.py build --raw raw-aligned.json --crosscheck-raw raw-cohere.json` | 句表候选、`english-crosscheck.json`、`english-boundaries.json` | 在对齐后的时间上拆句；Cohere 自己的识别做逐句核对 |
+| 6 审核 | 英文表页 | — | 「边界可疑」与「重对齐后边界移动」两个提示，可以筛选 |
+| 7 改后重对齐 | `revise` → `realign-raw` → 对齐 → `realign-apply` | `english-realign.json`（`sermon-l1-realign-v1`） | 只在有替换文字时跑；整篇按改后文本再对齐一次，句子不拆不并 |
+
+**拆句规则（DEV-L1-006）**：句子在 `.?!` 处收尾，但称谓缩写（Dr.、Mr.、Rev.、Pr. 等）、首字母缩写（“U.S.”，不含代词 “I.”）、已知缩写和后面跟数字的书卷缩写（“Rev. 21”）之后不收。超过 `--max-seconds` 的句子在得分最高的点切开：停顿长度、切点前的逗号等标点（+0.35）、切点后的连词（+0.1）、两边是否均衡（×0.2）；每边至少 2 个词，称谓和首字母后不切，没有找不到好切点就从中间硬切的兜底。不会再产出 1 个词的单元。
+
+**边界可疑提示（DEV-L1-007）**：`english-boundaries.json`（`sermon-l1-boundary-hints-v1`，绑定句表 SHA-256）按句列出原因：`seam`（两个对齐窗口的交界落在句内）、`low_edge_score`（首词或末词对齐分低于 0.4）、`no_pause`（与相邻句之间停顿 ≤0.02 秒，两句都标）。这是机器提示，不是结论；两个阈值未经定标。提示文件的句表哈希对不上当前句表时，审核页忽略它并在 stderr 说明，不报错。
+
+**改后重对齐（DEV-L1-007）**：审核人提交「要求修改」时，驱动应用修改后整篇重新对齐，下一版审核页里移动超过 `realignReviewSeconds`（默认 0.3 秒）的句子带「重对齐后边界移动」并显示首尾位移。审核人直接「批准」但带了改字时，驱动先在 `layer1/realign-check/<决定 ID>/` 里重对齐：没有句子移动超过阈值就按对齐后的句表批准；有就把这份句表作为下一版候选重开审核，只标出移动了的句子，读经结论按经文跟到下一版，并发一次「要求修改」通知。
+
+**回退与失败**：
+- `textBase=timing-pass` 退回旧路线（首轮识别的文本为底、`gpt-transcribe` 核对），不需要强制对齐。
+- `gpt-transcribe` 底稿配 `timelineBackend=whisper-1` 是配置错误（没有本地对齐器），阶段直接失败，不静默退回。
+- 对齐器 runtime 缺失、对齐结果词数和文本对不上、相邻句重叠、或对齐结果不是这份句表的：这一步失败并通知，不发布半成品；修好后 `run --production <名> --retry`，已有的文本遍和首轮识别不重跑、不重新付费。
+- 2026-12-08 之前开始的运行：已经写下的旧文本遍文件只读兼容（`weekly_auto.py` 的 `LEGACY_TEXT_PASS`），不重跑、不改名；已批准的句表不动。
+
+**范围**：只改了 weekly-auto 的英文表路线。手动路线（`build_anchor_manifest.py` 与冻结的单元策略）没有改：那条路的单元策略被冻结身份哈希，改它要先冻结新策略。
+
+**证据与限制**：代码与单元测试（`tests/test_l1_text_base.py`、`tests/test_weekly_auto.py`、`tests/test_sentence_first_layer1.py`）通过；审核页 demo 在浏览器里中英两种界面都看过。**还没有真实音频跑过**：没有付费的 `gpt-transcribe` 文本遍、没有真实的 Cohere 对齐，Cohere 对齐器对数字和长窗口的处理、两个提示阈值和 0.3 秒重审阈值都还没定标。
+
 ## 验收测试
 
 - 复现 11-08：同一份父包分别用 WhisperX 与 Cohere 生成候选，文本/单元/词数逐字一致，只有时间不同；与三方定标的数字一致（Cohere 对 MFA 的 P50/P95 不超过 0.02/0.08 秒）。
