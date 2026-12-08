@@ -1,6 +1,6 @@
 {
  "schemaVersion": "sermon-review-fold-cases-v1",
- "foldVersion": 1,
+ "foldVersion": 2,
  "note": "Synthetic cases for the shared review state. Python (tools/ops/review_fold.py) and the page (apps/review-web/fold.mjs) must both give `expect`.",
  "cases": [
   {
@@ -3893,6 +3893,3404 @@
     "blockers": [
      "machine_changed"
     ]
+   }
+  },
+  {
+   "name": "track: nobody listened",
+   "note": "a flagged sentence nobody heard: not enough to approve",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "partial",
+     "flaggedUnheard": 1,
+     "missing": [
+      "s2"
+     ],
+     "heardSecondsAt1x": 0,
+     "scope": null
+    },
+    "approvable": false,
+    "blockers": [
+     "listening_partial"
+    ]
+   }
+  },
+  {
+   "name": "track: nothing flagged, nobody listened",
+   "note": "as before events: with nothing flagged, approving is allowed and recorded as flagged only",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "flagged_only",
+     "flaggedSentences": 0
+    },
+    "approvable": true,
+    "blockers": []
+   }
+  },
+  {
+   "name": "track: one reviewer, the whole track at 1x",
+   "note": "measured, and one person reached it alone",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000001",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:01:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 10,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:01:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000002",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:02:00Z"
+      },
+      "listen": {
+       "from": 10,
+       "to": 20,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:02:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000003",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:03:00Z"
+      },
+      "listen": {
+       "from": 20,
+       "to": 30,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:03:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "whole_track",
+     "basis": "measured",
+     "scope": "single",
+     "wholeTrackAlone": [
+      "a"
+     ],
+     "heardSecondsAt1x": 30,
+     "heardSentences": 3
+    },
+    "approvable": true,
+    "trackRows": {
+     "s2": {
+      "heard": true,
+      "heardBy": [
+       "a"
+      ],
+      "heardAt1x": true
+     }
+    }
+   }
+  },
+  {
+   "name": "track: two reviewers, half each",
+   "note": "combined: together they heard it all, neither did alone, and the state says so",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000004",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:04:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 15,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:04:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000005",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:05:00Z"
+      },
+      "listen": {
+       "from": 15,
+       "to": 30,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:05:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "whole_track",
+     "basis": "measured",
+     "scope": "combined",
+     "wholeTrackAlone": [],
+     "heardSecondsAt1x": 30,
+     "combinedSecondsAt1x": 30,
+     "reviewers": [
+      {
+       "actor": "a",
+       "secondsAt1x": 15,
+       "secondsAnySpeed": 15,
+       "sentencesHeard": 1,
+       "measuredBy": [
+        "timeupdate"
+       ]
+      },
+      {
+       "actor": "b",
+       "secondsAt1x": 15,
+       "secondsAnySpeed": 15,
+       "sentencesHeard": 1,
+       "measuredBy": [
+        "timeupdate"
+       ]
+      }
+     ]
+    },
+    "approvable": true,
+    "trackRows": {
+     "s2": {
+      "heard": true,
+      "heardBy": [],
+      "heardAt1x": true
+     }
+    },
+    "counts": {
+     "listeners": 2
+    }
+   }
+  },
+  {
+   "name": "track: two reviewers, half each, policy single",
+   "note": "one person must reach 98% alone; the flagged sentence was heard between them",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000006",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:06:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 15,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:06:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000007",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:07:00Z"
+      },
+      "listen": {
+       "from": 15,
+       "to": 30,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:07:01Z"
+    }
+   ],
+   "policy": {
+    "wholeTrack": "single"
+   },
+   "expect": {
+    "listening": {
+     "mode": "flagged_only",
+     "scope": null,
+     "heardSecondsAt1x": 15,
+     "combinedSecondsAt1x": 30
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "track: half of it at double speed",
+   "note": "another speed is heard, but it is not the whole track at 1x",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000008",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:08:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 15,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:08:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000009",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:09:00Z"
+      },
+      "listen": {
+       "from": 15,
+       "to": 30,
+       "rate": 2,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:09:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "flagged_only",
+     "heardSecondsAt1x": 15,
+     "heardSecondsAnySpeed": 30,
+     "playbackRates": [
+      1,
+      2
+     ]
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "track: a second pass at 1x over a stretch first heard fast",
+   "note": "the 1x listening counts once it happens",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000010",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:10:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 30,
+       "rate": 1.5,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:10:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000011",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:11:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 30,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:11:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "whole_track",
+     "scope": "single",
+     "heardSecondsAt1x": 30
+    }
+   }
+  },
+  {
+   "name": "track: one says they heard it elsewhere, another measured half",
+   "note": "the basis is the statement, and it names who made it",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000012",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "gate",
+       "key": "gate"
+      },
+      "act": "declare",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:12:00Z"
+      },
+      "declare": "heard_elsewhere"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:12:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000013",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:13:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 15,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:13:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "whole_track",
+     "basis": "declared",
+     "declaredBy": [
+      "a"
+     ],
+     "scope": null,
+     "heardSecondsAt1x": 15
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "track: the statement taken back",
+   "note": "back to what was measured",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000012",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "gate",
+       "key": "gate"
+      },
+      "act": "declare",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:12:00Z"
+      },
+      "declare": "heard_elsewhere"
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:12:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000014",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "gate",
+       "key": "gate"
+      },
+      "act": "retract",
+      "replaces": [
+       "ev-t000000000000012"
+      ],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:14:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:14:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000015",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:15:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 9,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:15:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "partial",
+     "declaredBy": [],
+     "missing": [
+      "s2"
+     ]
+    },
+    "approvable": false
+   }
+  },
+  {
+   "name": "track: a flagged sentence heard on its own",
+   "note": "the sentence counts as heard; a clip adds nothing to the whole track",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000016",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "3232323232323232323232323232323232323232323232323232323232323232"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:16:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 9,
+       "rate": 1,
+       "basis": "clip"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:16:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "flagged_only",
+     "heardSecondsAt1x": 0,
+     "heardSentences": 1,
+     "reviewers": [
+      {
+       "actor": "a",
+       "secondsAt1x": 0,
+       "secondsAnySpeed": 0,
+       "sentencesHeard": 1,
+       "measuredBy": [
+        "clip"
+       ]
+      }
+     ]
+    },
+    "approvable": true,
+    "trackRows": {
+     "s2": {
+      "heard": true,
+      "heardBy": [
+       "a"
+      ],
+      "heardAt1x": false
+     }
+    }
+   }
+  },
+  {
+   "name": "track: 98 seconds of 100",
+   "note": "the threshold",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 100
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000017",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:17:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 98,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:17:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "whole_track",
+     "heardSecondsAt1x": 98
+    }
+   }
+  },
+  {
+   "name": "track: 97 seconds of 100",
+   "note": "one second short",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 100
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000018",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:18:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 97,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:18:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "flagged_only",
+     "heardSecondsAt1x": 97
+    }
+   }
+  },
+  {
+   "name": "track: listening on a track this step never had",
+   "note": "ignored",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000019",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "cfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcf"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:19:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 30,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:19:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "partial",
+     "heardSecondsAt1x": 0,
+     "reviewers": []
+    }
+   }
+  },
+  {
+   "name": "track: listening by a sign-in that is not a reviewer",
+   "note": "kept, not counted",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000020",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-None",
+       "at": "2026-12-06T07:20:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 30,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": null,
+     "actorName": null,
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:20:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "partial",
+     "heardSecondsAt1x": 0
+    },
+    "uncounted": 1
+   }
+  },
+  {
+   "name": "track: ranges the browser recorded while locked",
+   "note": "measured by default",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000021",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:21:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 30,
+       "rate": 1,
+       "basis": "played_ranges"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:21:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "whole_track",
+     "reviewers": [
+      {
+       "actor": "a",
+       "secondsAt1x": 30,
+       "secondsAnySpeed": 30,
+       "sentencesHeard": 3,
+       "measuredBy": [
+        "played_ranges"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "track: ranges the browser recorded while locked, policy excludes them",
+   "note": "a platform that failed the device check does not count",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000022",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:22:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 30,
+       "rate": 1,
+       "basis": "played_ranges"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:22:01Z"
+    }
+   ],
+   "policy": {
+    "backgroundPlayed": "excluded"
+   },
+   "expect": {
+    "listening": {
+     "mode": "partial",
+     "heardSecondsAt1x": 0
+    }
+   }
+  },
+  {
+   "name": "track: a problem marked",
+   "note": "a marked sentence blocks approving; it goes into the request for changes",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000023",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "issue",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:23:00Z"
+      },
+      "value": {
+       "tags": [
+        "translation"
+       ],
+       "note": "wrong number",
+       "dubKey": "3131313131313131313131313131313131313131313131313131313131313131"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:23:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000024",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "3232323232323232323232323232323232323232323232323232323232323232"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:24:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 9,
+       "rate": 1,
+       "basis": "clip"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:24:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": false,
+    "blockers": [
+     "issues_open"
+    ],
+    "issueIds": [
+     "s1"
+    ],
+    "marks": {
+     "s1": {
+      "tags": [
+       "translation"
+      ],
+      "note": "wrong number"
+     }
+    },
+    "trackRows": {
+     "s1": {
+      "issue": "open"
+     }
+    },
+    "counts": {
+     "issues": 1
+    }
+   }
+  },
+  {
+   "name": "track: a problem mark taken back",
+   "note": "only its author's retraction clears it",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000023",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "issue",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:23:00Z"
+      },
+      "value": {
+       "tags": [
+        "translation"
+       ],
+       "note": "wrong number",
+       "dubKey": "3131313131313131313131313131313131313131313131313131313131313131"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:23:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000025",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "retract",
+      "replaces": [
+       "ev-t000000000000023"
+      ],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:25:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:25:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000026",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "3232323232323232323232323232323232323232323232323232323232323232"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:26:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 9,
+       "rate": 1,
+       "basis": "clip"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:26:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": true,
+    "issueIds": [],
+    "marks": {},
+    "trackRows": {
+     "s1": {
+      "issue": null
+     }
+    }
+   }
+  },
+  {
+   "name": "track: someone else's retraction does not clear it",
+   "note": "b names a's event: nothing happens",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000023",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "issue",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:23:00Z"
+      },
+      "value": {
+       "tags": [
+        "translation"
+       ],
+       "note": "wrong number",
+       "dubKey": "3131313131313131313131313131313131313131313131313131313131313131"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:23:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000027",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "retract",
+      "replaces": [
+       "ev-t000000000000023"
+      ],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:27:00Z"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:27:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000028",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "3232323232323232323232323232323232323232323232323232323232323232"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:28:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 9,
+       "rate": 1,
+       "basis": "clip"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:28:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": false,
+    "issueIds": [
+     "s1"
+    ]
+   }
+  },
+  {
+   "name": "track: two reviewers mark one sentence",
+   "note": "kinds are joined, both notes are kept",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000023",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "issue",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:23:00Z"
+      },
+      "value": {
+       "tags": [
+        "translation"
+       ],
+       "note": "wrong number",
+       "dubKey": "3131313131313131313131313131313131313131313131313131313131313131"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:23:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000029",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "issue",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:29:00Z"
+      },
+      "value": {
+       "tags": [
+        "audio",
+        "translation"
+       ],
+       "note": "noise at the end",
+       "dubKey": "3131313131313131313131313131313131313131313131313131313131313131"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:29:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "issueIds": [
+     "s1"
+    ],
+    "marks": {
+     "s1": {
+      "tags": [
+       "audio",
+       "translation"
+      ],
+      "note": "wrong number | noise at the end"
+     }
+    }
+   }
+  },
+  {
+   "name": "track: a mark rewritten by its author",
+   "note": "the later one replaces the earlier one",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000023",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "issue",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:23:00Z"
+      },
+      "value": {
+       "tags": [
+        "translation"
+       ],
+       "note": "wrong number",
+       "dubKey": "3131313131313131313131313131313131313131313131313131313131313131"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:23:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000030",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "issue",
+      "replaces": [
+       "ev-t000000000000023"
+      ],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:30:00Z"
+      },
+      "value": {
+       "tags": [
+        "facts"
+       ],
+       "note": "it is twelve",
+       "dubKey": "3131313131313131313131313131313131313131313131313131313131313131"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:30:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "marks": {
+     "s1": {
+      "tags": [
+       "facts"
+      ],
+      "note": "it is twelve"
+     }
+    }
+   }
+  },
+  {
+   "name": "track: a mark dismissed by the owner",
+   "note": "a resolver may clear someone else's mark",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000023",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "issue",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:23:00Z"
+      },
+      "value": {
+       "tags": [
+        "translation"
+       ],
+       "note": "wrong number",
+       "dubKey": "3131313131313131313131313131313131313131313131313131313131313131"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:23:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000031",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "resolve",
+      "replaces": [],
+      "client": {
+       "device": "d-o",
+       "at": "2026-12-06T07:31:00Z"
+      },
+      "dimension": "text",
+      "result": {
+       "issue": "dismiss"
+      },
+      "covers": [
+       "ev-t000000000000023"
+      ]
+     },
+     "actor": "o",
+     "actorName": "O",
+     "roles": [
+      "review",
+      "approve",
+      "resolve",
+      "owner"
+     ],
+     "receivedAt": "2026-12-06T07:31:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000032",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "3232323232323232323232323232323232323232323232323232323232323232"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:32:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 9,
+       "rate": 1,
+       "basis": "clip"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:32:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": true,
+    "issueIds": []
+   }
+  },
+  {
+   "name": "track: a mark dismissed by someone who may not",
+   "note": "no resolve role: the mark stands",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000023",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "issue",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:23:00Z"
+      },
+      "value": {
+       "tags": [
+        "translation"
+       ],
+       "note": "wrong number",
+       "dubKey": "3131313131313131313131313131313131313131313131313131313131313131"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:23:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000033",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "resolve",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:33:00Z"
+      },
+      "dimension": "text",
+      "result": {
+       "issue": "dismiss"
+      },
+      "covers": [
+       "ev-t000000000000023"
+      ]
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:33:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000034",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "3232323232323232323232323232323232323232323232323232323232323232"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:34:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 9,
+       "rate": 1,
+       "basis": "clip"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:34:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": false,
+    "issueIds": [
+     "s1"
+    ]
+   }
+  },
+  {
+   "name": "track: a mark on a sentence dubbed again since",
+   "note": "it no longer blocks; the page asks whether the problem is still there",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000035",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "text",
+       "key": "2121212121212121212121212121212121212121212121212121212121212121"
+      },
+      "act": "issue",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:35:00Z"
+      },
+      "value": {
+       "tags": [
+        "translation"
+       ],
+       "note": "noise",
+       "dubKey": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:35:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000036",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "3232323232323232323232323232323232323232323232323232323232323232"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:36:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 9,
+       "rate": 1,
+       "basis": "clip"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:36:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "approvable": true,
+    "issueIds": [],
+    "trackRows": {
+     "s1": {
+      "issue": "addressed"
+     }
+    },
+    "counts": {
+     "addressed": 1
+    }
+   }
+  },
+  {
+   "name": "track: who is taking part",
+   "note": "listening is taking part; done is said, not inferred",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000038",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:38:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 5,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:38:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000037",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "gate",
+       "key": "gate"
+      },
+      "act": "declare",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:37:00Z"
+      },
+      "declare": "done"
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:37:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "done": {
+     "a": false,
+     "b": true
+    },
+    "counts": {
+     "participants": 2
+    }
+   }
+  },
+  {
+   "name": "track: after a repair: unchanged sentences stay heard",
+   "note": "what a heard on the old track counts for the sentences whose audio is the same; the one dubbed again does not",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [
+     {
+      "trackKey": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+      "rows": [
+       {
+        "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+        "start": 0.5,
+        "dur": 9.0
+       },
+       {
+        "dubKey": "3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+        "start": 10.0,
+        "dur": 7.0
+       },
+       {
+        "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+        "start": 17.5,
+        "dur": 10.0
+       }
+      ]
+     }
+    ],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000039",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:39:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 28,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:39:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "partial",
+     "missing": [
+      "s2"
+     ],
+     "heardSecondsAt1x": 21,
+     "heardSentences": 2
+    },
+    "approvable": false,
+    "trackRows": {
+     "s1": {
+      "heard": true,
+      "heardBy": [
+       "a"
+      ]
+     },
+     "s2": {
+      "heard": false
+     },
+     "s3": {
+      "heard": true
+     }
+    }
+   }
+  },
+  {
+   "name": "track: after a repair: someone else hears the new sentence in the track",
+   "note": "a's earlier listening and b's listening now add up to the whole track",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": false
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [
+     {
+      "trackKey": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+      "rows": [
+       {
+        "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+        "start": 0.5,
+        "dur": 9.0
+       },
+       {
+        "dubKey": "3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+        "start": 10.0,
+        "dur": 7.0
+       },
+       {
+        "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+        "start": 17.5,
+        "dur": 10.0
+       }
+      ]
+     }
+    ],
+    "previousMode": null
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000039",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-06T07:39:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 28,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:39:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000040",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:40:00Z"
+      },
+      "listen": {
+       "from": 9.5,
+       "to": 19.5,
+       "rate": 1,
+       "basis": "timeupdate"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:40:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "whole_track",
+     "scope": "combined",
+     "heardSecondsAt1x": 30,
+     "wholeTrackAlone": []
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "track: after a repair: only what changed is heard, the version before was heard in full",
+   "note": "recorded as changes only, with how the earlier version was heard",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": true
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": true,
+      "changed": false
+     }
+    ],
+    "earlier": [
+     {
+      "trackKey": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+      "rows": [
+       {
+        "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+        "start": 0.5,
+        "dur": 9.0
+       },
+       {
+        "dubKey": "3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+        "start": 10.0,
+        "dur": 7.0
+       },
+       {
+        "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+        "start": 17.5,
+        "dur": 10.0
+       }
+      ]
+     }
+    ],
+    "previousMode": "whole_track"
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000041",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "3232323232323232323232323232323232323232323232323232323232323232"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:41:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 9,
+       "rate": 1,
+       "basis": "clip"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:41:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "changed_only",
+     "requiredSet": "changed",
+     "earlierMode": "whole_track",
+     "flaggedSentences": 1,
+     "flaggedUnheard": 0
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "track: after a repair: a changed sentence nobody heard",
+   "note": "not enough",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": true
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": true,
+      "changed": false
+     }
+    ],
+    "earlier": [
+     {
+      "trackKey": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+      "rows": [
+       {
+        "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+        "start": 0.5,
+        "dur": 9.0
+       },
+       {
+        "dubKey": "3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+        "start": 10.0,
+        "dur": 7.0
+       },
+       {
+        "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+        "start": 17.5,
+        "dur": 10.0
+       }
+      ]
+     }
+    ],
+    "previousMode": "whole_track"
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000042",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:42:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 9,
+       "rate": 1,
+       "basis": "clip"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:42:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "partial",
+     "requiredSet": "changed",
+     "missing": [
+      "s2"
+     ]
+    },
+    "approvable": false
+   }
+  },
+  {
+   "name": "track: after a repair: a clip of the old audio does not count for the new",
+   "note": "the key is the audio, not the sentence number",
+   "table": {
+    "kind": "track",
+    "track": {
+     "key": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+     "seconds": 30
+    },
+    "rows": [
+     {
+      "id": "s1",
+      "key": "2121212121212121212121212121212121212121212121212121212121212121",
+      "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+      "start": 0.5,
+      "dur": 9.0,
+      "flagged": false,
+      "changed": false
+     },
+     {
+      "id": "s2",
+      "key": "2222222222222222222222222222222222222222222222222222222222222222",
+      "dubKey": "3232323232323232323232323232323232323232323232323232323232323232",
+      "start": 10.0,
+      "dur": 9.0,
+      "flagged": true,
+      "changed": true
+     },
+     {
+      "id": "s3",
+      "key": "2323232323232323232323232323232323232323232323232323232323232323",
+      "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+      "start": 19.5,
+      "dur": 10.0,
+      "flagged": false,
+      "changed": false
+     }
+    ],
+    "earlier": [
+     {
+      "trackKey": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+      "rows": [
+       {
+        "dubKey": "3131313131313131313131313131313131313131313131313131313131313131",
+        "start": 0.5,
+        "dur": 9.0
+       },
+       {
+        "dubKey": "3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+        "start": 10.0,
+        "dur": 7.0
+       },
+       {
+        "dubKey": "3333333333333333333333333333333333333333333333333333333333333333",
+        "start": 17.5,
+        "dur": 10.0
+       }
+      ]
+     }
+    ],
+    "previousMode": "flagged_only"
+   },
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-t000000000000043",
+      "production": "demo-sample",
+      "gateId": "l3.review.ko",
+      "subject": {
+       "type": "audio",
+       "key": "3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e"
+      },
+      "act": "listen",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-06T07:43:00Z"
+      },
+      "listen": {
+       "from": 0,
+       "to": 9,
+       "rate": 1,
+       "basis": "clip"
+      }
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-06T07:43:01Z"
+    }
+   ],
+   "policy": null,
+   "expect": {
+    "listening": {
+     "mode": "partial",
+     "missing": [
+      "s2"
+     ]
+    }
    }
   }
  ]

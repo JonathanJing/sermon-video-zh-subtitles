@@ -21,6 +21,10 @@ Rules: docs/design/multi-reviewer-review-events.zh.md, sections 3.2 to 3.7. In s
   - some combinations cannot be applied even though each sentence is settled; those are table
     conflicts and block the approval like a pending sentence
 
+A track step (table kind "track") has its own rules, in fold_track: what was listened to is a
+union of facts, never a position; a problem mark stands until its author takes it back, a
+resolver dismisses it, or the sentence is dubbed again.
+
 Standard library only.
 """
 from __future__ import annotations
@@ -29,7 +33,7 @@ import json
 import re
 import unicodedata
 
-FOLD_VERSION = 1
+FOLD_VERSION = 2
 DEFAULT_POLICY = {
     "untouched": "default_pass",                # sentences nobody acted on pass by default
     "minEndorsers": 1,
@@ -81,6 +85,8 @@ def _status(positions: list[dict], resolves: list[dict], untouched: str = "untou
 
 
 def fold(table: dict, records: list[dict], policy: dict | None = None) -> dict:
+    if table.get("kind") == "track":
+        return fold_track(table, records, policy)
     policy = policy_with_defaults(policy)
     unique: dict[str, dict] = {}
     for r in sorted(records, key=lambda r: (r["event"]["eventId"], r.get("contentSha256") or "")):
@@ -272,4 +278,204 @@ def fold(table: dict, records: list[dict], policy: dict | None = None) -> dict:
             "removed": len(removed), "joined": len(joined), "replaced": len(replace),
             "defaultPassed": sum(1 for row in rows if row["text"]["status"] == "untouched" and row["cut"]["status"] == "untouched"),
             "reviewers": len(endorsing), "participants": len(people)},
+    }
+
+
+# ---- a dubbed track: what was heard, by whom, and which sentences are marked
+WHOLE_TRACK_PERCENT = 98
+
+
+def _seconds(start: float, end: float, total: int | None = None) -> range:
+    """The whole seconds a stretch [start, end) touches, as the page has always counted them."""
+    first = max(0, int(start // 1))
+    last = max(first + 1, int(-(-end // 1)))
+    return range(first, last if total is None else min(total, last))
+
+
+def _people(counted: list[dict], live: list[dict]) -> list[dict]:
+    people: dict[str, dict] = {}
+    for r in counted:
+        person = people.setdefault(r["actor"], {"actor": r["actor"], "name": r.get("actorName") or r["actor"], "events": 0, "lastAt": "", "done": False})
+        person["events"] += 1
+        person["lastAt"] = max(person["lastAt"], r.get("receivedAt") or r["event"]["client"]["at"])
+    for r in live:
+        if r["event"]["act"] == "declare" and r["event"].get("declare") == "done":
+            people[r["actor"]]["done"] = True
+    return [people[actor] for actor in sorted(people)]
+
+
+def fold_track(table: dict, records: list[dict], policy: dict | None = None) -> dict:
+    """table: {kind, track: {key, seconds}, rows: [{id, key, dubKey, start, dur, flagged, changed}],
+               earlier: [{trackKey, rows: [{dubKey, start, dur}]}], previousMode}
+
+    Listening adds up. A second of this track counts as heard at 1x when someone played it at 1x
+    on this track, or it lies in a sentence whose audio is unchanged and was heard in full at 1x
+    on an earlier version of the track, or in the pause between two sentences heard that way.
+    With policy wholeTrack "combined" the reviewers' seconds are joined before the 98% is taken;
+    the result says whether anyone reached it alone, so nobody is recorded as having heard a
+    whole track they did not. Listening on this track counts exactly the seconds played."""
+    policy = policy_with_defaults(policy)
+    unique: dict[str, dict] = {}
+    for r in sorted(records, key=lambda r: (r["event"]["eventId"], r.get("contentSha256") or "")):
+        unique.setdefault(r["event"]["eventId"], r)
+    records = list(unique.values())
+    counted = [r for r in records if r.get("actor")]
+    replaced = {(target, r["actor"]) for r in counted for target in r["event"].get("replaces") or []}
+    live = [r for r in counted if (r["event"]["eventId"], r["actor"]) not in replaced]
+
+    track, rows_in = table["track"], table["rows"]
+    total = max(0, int(-(-(track.get("seconds") or 0) // 1)))
+    spans = [_seconds(row["start"], row["start"] + row["dur"], total) for row in rows_in]
+    earlier = {item["trackKey"]: item["rows"] for item in table.get("earlier") or [] if item["trackKey"] != track["key"]}
+    dub_keys = {row["dubKey"] for row in rows_in}
+
+    here: dict[str, dict] = {}                              # actor -> {"normal": seconds, "other": seconds} on this track
+    before: dict[tuple, dict] = {}                          # (actor, earlier track) -> the same on that track
+    clips: dict[str, set] = {}                              # actor -> dub keys played on their own
+    bases: dict[str, set] = {}
+    rates: set = set()
+    for r in live:
+        event = r["event"]
+        if event["act"] != "listen":
+            continue
+        heard, key, actor = event["listen"], event["subject"]["key"], r["actor"]
+        if heard["basis"] == "played_ranges" and policy["backgroundPlayed"] == "excluded":
+            continue
+        if key in dub_keys:
+            clips.setdefault(actor, set()).add(key)
+            continue
+        if key == track["key"]:
+            buckets, limit = here.setdefault(actor, {"normal": set(), "other": set()}), total
+            rates.add(int((heard["rate"] * 100 + 0.5) // 1) / 100)
+        elif key in earlier:
+            buckets, limit = before.setdefault((actor, key), {"normal": set(), "other": set()}), None
+        else:
+            continue                                        # a track or a clip no version of this step has
+        bases.setdefault(actor, set()).add(heard["basis"])
+        buckets["normal" if abs(heard["rate"] - 1) < 0.01 else "other"].update(_seconds(heard["from"], heard["to"], limit))
+
+    def carried(actors: list[str]) -> tuple[set, set]:
+        """Dub keys heard in full on an earlier track by these reviewers together: (at 1x, at any speed)."""
+        at_normal, at_any = set(), set()
+        for key, old_rows in earlier.items():
+            normal, anything = set(), set()
+            for actor in actors:
+                buckets = before.get((actor, key))
+                if buckets:
+                    normal |= buckets["normal"]
+                    anything |= buckets["normal"] | buckets["other"]
+            if not anything:
+                continue
+            for old in old_rows:
+                seconds = _seconds(old["start"], old["start"] + old["dur"])
+                if all(s in anything for s in seconds):
+                    at_any.add(old["dubKey"])
+                    if all(s in normal for s in seconds):
+                        at_normal.add(old["dubKey"])
+        return at_normal, at_any
+
+    def cover(actors: list[str]) -> dict:
+        normal, other = set(), set()
+        for actor in actors:
+            normal |= here.get(actor, {}).get("normal", set())
+            other |= here.get(actor, {}).get("other", set())
+        carried_normal, carried_any = carried(actors)
+        clip = set().union(*(clips.get(actor, set()) for actor in actors)) if actors else set()
+        full = [bool(spans[i]) and (all(s in normal for s in spans[i]) or row["dubKey"] in carried_normal) for i, row in enumerate(rows_in)]
+        was = [row["dubKey"] in carried_normal for row in rows_in]      # heard on an earlier track, not on this one
+        seconds = set(normal)
+        for i, row in enumerate(rows_in):
+            if was[i]:
+                seconds.update(spans[i])
+            # the pause next to a sentence heard on an earlier track was heard there too, when its neighbour was heard as well
+            if i + 1 < len(rows_in) and full[i] and full[i + 1] and (was[i] or was[i + 1]):
+                seconds.update(range(spans[i].stop, spans[i + 1].start))
+        if rows_in and was[0]:
+            seconds.update(range(0, spans[0].start))
+        if rows_in and was[-1]:
+            seconds.update(range(spans[-1].stop, total))
+        seconds = {s for s in seconds if 0 <= s < total}
+        anything = normal | other
+        heard = [bool(spans[i]) and all(s in anything for s in spans[i]) or row["dubKey"] in carried_any or row["dubKey"] in clip
+                 for i, row in enumerate(rows_in)]
+        return {"at1x": seconds, "any": {s for s in seconds | other if 0 <= s < total}, "heard": heard, "full": full}
+
+    actors = sorted(set(here) | set(clips) | {actor for actor, _ in before})
+    alone = {actor: cover([actor]) for actor in actors}
+    together = cover(actors)
+    enough = lambda seconds: total > 0 and len(seconds) * 100 >= WHOLE_TRACK_PERCENT * total
+    whole_alone = [actor for actor in actors if enough(alone[actor]["at1x"])]
+    measured_whole = bool(whole_alone) or (policy["wholeTrack"] == "combined" and enough(together["at1x"]))
+    declared = sorted({r["actor"] for r in live if r["event"]["act"] == "declare" and r["event"].get("declare") == "heard_elsewhere"})
+
+    # ---- problem marks
+    dismissed = set()
+    for r in live:
+        event = r["event"]
+        if event["act"] == "resolve" and event.get("dimension") == "text" and (event.get("result") or {}).get("issue") == "dismiss" \
+                and ({"resolve", "owner"} & set(r.get("roles") or [])):
+            dismissed.update(event.get("covers") or [])
+    marks_by_key: dict[str, list] = {}
+    for r in live:
+        event = r["event"]
+        if event["act"] == "issue" and event["subject"]["type"] == "text" and event["eventId"] not in dismissed:
+            marks_by_key.setdefault(event["subject"]["key"], []).append(r)
+
+    changed_only = table.get("previousMode") in ("whole_track", "flagged_only")
+    rows, issue_ids, marks, missing, required = [], [], {}, [], 0
+    for i, row in enumerate(rows_in):
+        found = []
+        for r in sorted(marks_by_key.get(row["key"], []), key=lambda r: (r["actor"], r["event"]["eventId"])):
+            value = r["event"]["value"] if isinstance(r["event"].get("value"), dict) else {}
+            found.append({"actor": r["actor"], "eventId": r["event"]["eventId"], "tags": sorted({str(tag) for tag in value.get("tags") or []}),
+                          "note": str(value.get("note") or ""),
+                          # the sound was made again after the mark: it no longer blocks, and the page asks whether it still holds
+                          "addressed": bool(value.get("dubKey")) and value["dubKey"] != row["dubKey"]})
+        open_marks = [mark for mark in found if not mark["addressed"]]
+        if open_marks:
+            issue_ids.append(row["id"])
+            notes = [mark["note"] for mark in open_marks if mark["note"]]
+            marks[row["id"]] = {"tags": sorted({tag for mark in open_marks for tag in mark["tags"]}), "note": " | ".join(notes)}
+        heard_by = [actor for actor in actors if alone[actor]["heard"][i]]
+        needed = bool(row.get("changed")) if changed_only else bool(row.get("flagged"))
+        if needed:
+            required += 1
+            if not together["heard"][i]:
+                missing.append(row["id"])
+        rows.append({"id": row["id"], "key": row["key"], "dubKey": row["dubKey"], "heard": together["heard"][i], "heardBy": heard_by,
+                     "heardAt1x": together["full"][i], "required": needed, "issues": found,
+                     "issue": "open" if open_marks else "addressed" if found else None})
+
+    if measured_whole:
+        mode, basis = "whole_track", "measured"
+    elif declared:
+        mode, basis = "whole_track", "declared"
+    elif not missing:
+        mode, basis = ("changed_only" if changed_only else "flagged_only"), "measured"
+    else:
+        mode, basis = "partial", "measured"
+    best = together["at1x"] if policy["wholeTrack"] == "combined" or not actors else max((alone[a]["at1x"] for a in actors), key=lambda found: (len(found), ))
+    listening = {
+        "trackSeconds": total, "heardSecondsAt1x": len(best), "heardSecondsAnySpeed": len(together["any"]),
+        "combinedSecondsAt1x": len(together["at1x"]),
+        "mode": mode, "basis": basis,
+        # "combined": the 98% is several reviewers' listening put together and none of them reached it alone
+        "scope": (("single" if whole_alone else "combined") if measured_whole else None),
+        "wholeTrackAlone": whole_alone, "declaredBy": declared,
+        "requiredSet": "changed" if changed_only else "flagged", "flaggedSentences": required, "flaggedUnheard": len(missing), "missing": missing,
+        "heardSentences": sum(1 for row in rows if row["heard"]), "playbackRates": sorted(rates),
+        "earlierMode": table.get("previousMode") if changed_only else None,
+        "reviewers": [{"actor": actor, "secondsAt1x": len(alone[actor]["at1x"]), "secondsAnySpeed": len(alone[actor]["any"]),
+                       "sentencesHeard": sum(1 for flag in alone[actor]["heard"] if flag),
+                       "measuredBy": sorted(bases.get(actor, set()) | ({"clip"} if clips.get(actor) else set()))} for actor in actors],
+    }
+    blockers = ([{"code": "issues_open", "rows": issue_ids, "spans": []}] if issue_ids else []) \
+        + ([{"code": "listening_partial", "rows": missing, "spans": []}] if mode == "partial" else [])
+    participants = _people(counted, live)
+    return {
+        "foldVersion": FOLD_VERSION, "kind": "track", "policy": policy, "eventCount": len(counted), "uncounted": len(records) - len(counted),
+        "rows": rows, "listening": listening, "issueIds": issue_ids, "marks": marks,
+        "blockers": blockers, "approvable": not blockers, "participants": participants,
+        "counts": {"rows": len(rows), "issues": len(issue_ids), "addressed": sum(1 for row in rows if row["issue"] == "addressed"),
+                   "heard": listening["heardSentences"], "listeners": len(actors), "participants": len(participants)},
     }

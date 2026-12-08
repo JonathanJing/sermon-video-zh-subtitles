@@ -10,6 +10,11 @@ const fixture = JSON.parse(readFileSync(new URL("./fixtures/review-fold/cases.js
 
 function check(state, expect) {
   const rows = new Map(state.rows.map(row => [row.id, row]));
+  for (const [id, want] of Object.entries(expect.trackRows || {})) {       // a track step: what was heard and what is marked
+    for (const [name, value] of Object.entries(want)) assert.deepEqual(rows.get(id)[name], value, `${id} ${name}`);
+  }
+  for (const [name, value] of Object.entries(expect.listening || {})) assert.deepEqual(state.listening[name], value, name);
+  for (const name of ["issueIds", "marks"]) if (name in expect) assert.deepEqual(state[name], expect[name], name);
   for (const [id, want] of Object.entries(expect.rows || {})) {
     const row = rows.get(id);
     const got = {
@@ -18,7 +23,7 @@ function check(state, expect) {
     };
     for (const [name, value] of Object.entries(want)) assert.deepEqual(got[name], value, `${id} ${name}`);
   }
-  const spans = new Map(state.spans.map(span => [span.spanId, span]));
+  const spans = new Map((state.spans || []).map(span => [span.spanId, span]));
   for (const [id, want] of Object.entries(expect.spans || {})) {
     const span = spans.get(id);
     const got = { status: span.answer.status, value: span.answer.value, blocked: span.blocked };

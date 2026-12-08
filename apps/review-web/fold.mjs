@@ -8,7 +8,7 @@
 //
 // No DOM, no clock, no network: the same module runs under node for its tests.
 
-export const FOLD_VERSION = 1;
+export const FOLD_VERSION = 2;
 export const DEFAULT_POLICY = {
   untouched: "default_pass", minEndorsers: 1, derivedSplit: "confirm", derivedMerge: "auto",
   approveWhileOthersUnfinished: "warn", wholeTrack: "combined", backgroundPlayed: "measured",
@@ -56,6 +56,7 @@ function status(positions, resolves, untouched = "untouched") {
 }
 
 export function fold(table, records, policyInput) {
+  if (table.kind === "track") return foldTrack(table, records, policyInput);
   const policy = policyWithDefaults(policyInput);
   const once = new Map();
   const order = (a, b) => (a.event.eventId < b.event.eventId ? -1 : a.event.eventId > b.event.eventId ? 1
@@ -247,5 +248,188 @@ export function fold(table, records, policyInput) {
       replaced: Object.keys(replace).length,
       defaultPassed: rows.filter(row => row.text.status === "untouched" && row.cut.status === "untouched").length,
       reviewers: endorsing.size, participants: people.size },
+  };
+}
+
+// ---- a dubbed track: what was heard, by whom, and which sentences are marked (fold_track in review_fold.py)
+const WHOLE_TRACK_PERCENT = 98;
+
+// The whole seconds a stretch [start, end) touches: [first, stop).
+function seconds(start, end, total) {
+  const first = Math.max(0, Math.floor(start));
+  const last = Math.max(first + 1, Math.ceil(end));
+  return { start: first, stop: total === undefined ? last : Math.min(total, last) };
+}
+const mark = (set, span) => { for (let s = span.start; s < span.stop; s += 1) set.add(s); };
+const within = (set, span) => { for (let s = span.start; s < span.stop; s += 1) if (!set.has(s)) return false; return true; };
+const join = (...sets) => { const out = new Set(); for (const set of sets) for (const value of set) out.add(value); return out; };
+const numbers = values => [...values].sort((a, b) => a - b);
+
+function people(counted, live) {
+  const found = new Map();
+  for (const r of counted) {
+    if (!found.has(r.actor)) found.set(r.actor, { actor: r.actor, name: r.actorName || r.actor, events: 0, lastAt: "", done: false });
+    const person = found.get(r.actor), at = r.receivedAt || r.event.client.at;
+    person.events += 1;
+    if (at > person.lastAt) person.lastAt = at;
+  }
+  for (const r of live) if (r.event.act === "declare" && r.event.declare === "done") found.get(r.actor).done = true;
+  return sorted(found.keys()).map(actor => found.get(actor));
+}
+
+export function foldTrack(table, recordsInput, policyInput) {
+  const policy = policyWithDefaults(policyInput);
+  const once = new Map();
+  const ordered = [...recordsInput].sort((a, b) => (a.event.eventId < b.event.eventId ? -1 : a.event.eventId > b.event.eventId ? 1
+    : (a.contentSha256 || "") < (b.contentSha256 || "") ? -1 : (a.contentSha256 || "") > (b.contentSha256 || "") ? 1 : 0));
+  for (const r of ordered) if (!once.has(r.event.eventId)) once.set(r.event.eventId, r);
+  const records = [...once.values()];
+  const counted = records.filter(r => r.actor);
+  const replaced = new Set(counted.flatMap(r => (r.event.replaces || []).map(target => `${target}\n${r.actor}`)));
+  const live = counted.filter(r => !replaced.has(`${r.event.eventId}\n${r.actor}`));
+
+  const track = table.track, rowsIn = table.rows;
+  const total = Math.max(0, Math.ceil(track.seconds || 0));
+  const spans = rowsIn.map(row => seconds(row.start, row.start + row.dur, total));
+  const size = span => Math.max(0, span.stop - span.start);
+  const earlier = new Map((table.earlier || []).filter(item => item.trackKey !== track.key).map(item => [item.trackKey, item.rows]));
+  const dubKeys = new Set(rowsIn.map(row => row.dubKey));
+
+  const here = new Map(), before = new Map(), clips = new Map(), bases = new Map(), rates = new Set();
+  const buckets = (map, key) => { if (!map.has(key)) map.set(key, { normal: new Set(), other: new Set() }); return map.get(key); };
+  const into = (map, key) => { if (!map.has(key)) map.set(key, new Set()); return map.get(key); };
+  for (const r of live) {
+    const event = r.event;
+    if (event.act !== "listen") continue;
+    const heard = event.listen, key = event.subject.key, actor = r.actor;
+    if (heard.basis === "played_ranges" && policy.backgroundPlayed === "excluded") continue;
+    if (dubKeys.has(key)) { into(clips, actor).add(key); continue; }
+    let target, limit;
+    if (key === track.key) { target = buckets(here, actor); limit = total; rates.add(Math.floor(heard.rate * 100 + 0.5) / 100); }
+    else if (earlier.has(key)) target = buckets(before, `${actor}\n${key}`);
+    else continue;
+    into(bases, actor).add(heard.basis);
+    mark(Math.abs(heard.rate - 1) < 0.01 ? target.normal : target.other, seconds(heard.from, heard.to, limit));
+  }
+
+  function carried(actors) {
+    const atNormal = new Set(), atAny = new Set();
+    for (const [key, oldRows] of earlier) {
+      let normal = new Set(), anything = new Set();
+      for (const actor of actors) {
+        const found = before.get(`${actor}\n${key}`);
+        if (found) { normal = join(normal, found.normal); anything = join(anything, found.normal, found.other); }
+      }
+      if (!anything.size) continue;
+      for (const old of oldRows) {
+        const span = seconds(old.start, old.start + old.dur);
+        if (within(anything, span)) { atAny.add(old.dubKey); if (within(normal, span)) atNormal.add(old.dubKey); }
+      }
+    }
+    return [atNormal, atAny];
+  }
+
+  function cover(actors) {
+    let normal = new Set(), other = new Set(), clip = new Set();
+    for (const actor of actors) {
+      if (here.has(actor)) { normal = join(normal, here.get(actor).normal); other = join(other, here.get(actor).other); }
+      if (clips.has(actor)) clip = join(clip, clips.get(actor));
+    }
+    const [carriedNormal, carriedAny] = carried(actors);
+    const full = rowsIn.map((row, i) => (size(spans[i]) > 0 && within(normal, spans[i])) || carriedNormal.has(row.dubKey));
+    const was = rowsIn.map(row => carriedNormal.has(row.dubKey));      // heard on an earlier track, not on this one
+    const at1x = new Set(normal);
+    rowsIn.forEach((row, i) => {
+      if (was[i]) mark(at1x, spans[i]);
+      // the pause next to a sentence heard on an earlier track was heard there too, when its neighbour was heard as well
+      if (i + 1 < rowsIn.length && full[i] && full[i + 1] && (was[i] || was[i + 1])) mark(at1x, { start: spans[i].stop, stop: spans[i + 1].start });
+    });
+    if (rowsIn.length && was[0]) mark(at1x, { start: 0, stop: spans[0].start });
+    if (rowsIn.length && was[rowsIn.length - 1]) mark(at1x, { start: spans[rowsIn.length - 1].stop, stop: total });
+    const inside = set => new Set([...set].filter(s => s >= 0 && s < total));
+    const anything = join(normal, other);
+    const heard = rowsIn.map((row, i) => (size(spans[i]) > 0 && within(anything, spans[i])) || carriedAny.has(row.dubKey) || clip.has(row.dubKey));
+    const seen = inside(at1x);
+    return { at1x: seen, any: inside(join(seen, other)), heard, full };
+  }
+
+  const actors = unique([...here.keys(), ...clips.keys(), ...[...before.keys()].map(key => key.split("\n")[0])]);
+  const alone = new Map(actors.map(actor => [actor, cover([actor])]));
+  const together = cover(actors);
+  const enough = set => total > 0 && set.size * 100 >= WHOLE_TRACK_PERCENT * total;
+  const wholeAlone = actors.filter(actor => enough(alone.get(actor).at1x));
+  const measuredWhole = wholeAlone.length > 0 || (policy.wholeTrack === "combined" && enough(together.at1x));
+  const declared = unique(live.filter(r => r.event.act === "declare" && r.event.declare === "heard_elsewhere").map(r => r.actor));
+
+  const dismissed = new Set();
+  for (const r of live) {
+    const event = r.event, roles = r.roles || [];
+    if (event.act === "resolve" && event.dimension === "text" && (event.result || {}).issue === "dismiss" && (roles.includes("resolve") || roles.includes("owner"))) {
+      for (const id of event.covers || []) dismissed.add(id);
+    }
+  }
+  const marksByKey = new Map();
+  for (const r of live) {
+    const event = r.event;
+    if (event.act === "issue" && event.subject.type === "text" && !dismissed.has(event.eventId)) {
+      if (!marksByKey.has(event.subject.key)) marksByKey.set(event.subject.key, []);
+      marksByKey.get(event.subject.key).push(r);
+    }
+  }
+
+  const changedOnly = table.previousMode === "whole_track" || table.previousMode === "flagged_only";
+  const rows = [], issueIds = [], marks = {}, missing = [];
+  let required = 0;
+  rowsIn.forEach((row, i) => {
+    const found = (marksByKey.get(row.key) || []).map(r => {
+      const value = r.event.value && typeof r.event.value === "object" && !Array.isArray(r.event.value) ? r.event.value : {};
+      return { actor: r.actor, eventId: r.event.eventId, tags: unique((value.tags || []).map(String)), note: String(value.note || ""),
+        // the sound was made again after the mark: it no longer blocks, and the page asks whether it still holds
+        addressed: Boolean(value.dubKey) && value.dubKey !== row.dubKey };
+    }).sort(byActorThenEvent);
+    const open = found.filter(item => !item.addressed);
+    if (open.length) {
+      issueIds.push(row.id);
+      marks[row.id] = { tags: unique(open.flatMap(item => item.tags)), note: open.map(item => item.note).filter(Boolean).join(" | ") };
+    }
+    const needed = Boolean(changedOnly ? row.changed : row.flagged);
+    if (needed) { required += 1; if (!together.heard[i]) missing.push(row.id); }
+    rows.push({ id: row.id, key: row.key, dubKey: row.dubKey, heard: together.heard[i], heardBy: actors.filter(actor => alone.get(actor).heard[i]),
+      heardAt1x: together.full[i], required: needed, issues: found, issue: open.length ? "open" : found.length ? "addressed" : null });
+  });
+
+  let mode, basis = "measured";
+  if (measuredWhole) mode = "whole_track";
+  else if (declared.length) { mode = "whole_track"; basis = "declared"; }
+  else if (!missing.length) mode = changedOnly ? "changed_only" : "flagged_only";
+  else mode = "partial";
+  let best = together.at1x;
+  if (policy.wholeTrack !== "combined" && actors.length) {
+    best = alone.get(actors[0]).at1x;
+    for (const actor of actors) if (alone.get(actor).at1x.size > best.size) best = alone.get(actor).at1x;
+  }
+  const listening = {
+    trackSeconds: total, heardSecondsAt1x: best.size, heardSecondsAnySpeed: together.any.size, combinedSecondsAt1x: together.at1x.size,
+    mode, basis,
+    // "combined": the 98% is several reviewers' listening put together and none of them reached it alone
+    scope: measuredWhole ? (wholeAlone.length ? "single" : "combined") : null,
+    wholeTrackAlone: wholeAlone, declaredBy: declared,
+    requiredSet: changedOnly ? "changed" : "flagged", flaggedSentences: required, flaggedUnheard: missing.length, missing,
+    heardSentences: rows.filter(row => row.heard).length, playbackRates: numbers(rates),
+    earlierMode: changedOnly ? table.previousMode : null,
+    reviewers: actors.map(actor => ({ actor, secondsAt1x: alone.get(actor).at1x.size, secondsAnySpeed: alone.get(actor).any.size,
+      sentencesHeard: alone.get(actor).heard.filter(Boolean).length,
+      measuredBy: unique([...(bases.get(actor) || []), ...(clips.has(actor) && clips.get(actor).size ? ["clip"] : [])]) })),
+  };
+  const blockers = [
+    ...(issueIds.length ? [{ code: "issues_open", rows: issueIds, spans: [] }] : []),
+    ...(mode === "partial" ? [{ code: "listening_partial", rows: missing, spans: [] }] : []),
+  ];
+  const participants = people(counted, live);
+  return {
+    foldVersion: FOLD_VERSION, kind: "track", policy, eventCount: counted.length, uncounted: records.length - counted.length,
+    rows, listening, issueIds, marks, blockers, approvable: blockers.length === 0, participants,
+    counts: { rows: rows.length, issues: issueIds.length, addressed: rows.filter(row => row.issue === "addressed").length,
+      heard: listening.heardSentences, listeners: actors.length, participants: participants.length },
   };
 }

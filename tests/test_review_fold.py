@@ -30,6 +30,14 @@ PAGE_FOLD = ROOT / "apps" / "review-web" / "fold.mjs"
 def check(state: dict, expect: dict) -> None:
     """`expect` names only what the case is about; everything it names must match exactly."""
     rows = {row["id"]: row for row in state["rows"]}
+    for row_id, want in expect.get("trackRows", {}).items():      # a track step: what was heard and what is marked
+        for name, value in want.items():
+            assert rows[row_id][name] == value, (row_id, name, rows[row_id][name], value)
+    for name, value in expect.get("listening", {}).items():
+        assert state["listening"][name] == value, (name, state["listening"][name], value)
+    for name in ("issueIds", "marks"):
+        if name in expect:
+            assert state[name] == expect[name], (name, state[name], expect[name])
     for row_id, want in expect.get("rows", {}).items():
         row = rows[row_id]
         got = {
@@ -43,7 +51,7 @@ def check(state: dict, expect: dict) -> None:
         }
         for name, value in want.items():
             assert got[name] == value, (row_id, name, got[name], value)
-    spans = {span["spanId"]: span for span in state["spans"]}
+    spans = {span["spanId"]: span for span in state.get("spans", [])}
     for span_id, want in expect.get("spans", {}).items():
         span = spans[span_id]
         got = {"status": span["answer"]["status"], "value": span["answer"]["value"], "blocked": span["blocked"]}
@@ -90,8 +98,12 @@ def test_the_function_does_not_change_what_it_is_given():
         assert table == case["table"] and records == case["records"]
 
 
+ENGLISH = [case for case in CASES["cases"] if case["table"]["kind"] == "english"]
+TRACK = [case for case in CASES["cases"] if case["table"]["kind"] == "track"]
+
+
 def test_a_blocked_state_never_carries_edits_that_were_not_agreed():
-    for case in CASES["cases"]:
+    for case in ENGLISH:
         state = review_fold.fold(case["table"], case["records"], case["policy"])
         settled = {row["id"] for row in state["rows"] if row["text"]["status"] in ("agreed", "resolved")}
         assert set(state["edits"]["replace"]) <= settled, case["name"]
@@ -108,7 +120,7 @@ def test_the_table_checks_say_no_exactly_when_the_table_tool_would_exit():
 
     mirrored = {"join_first", "join_into_removed", "recut_word_count", "recut_merge_removed"}
     seen = set()
-    for case in CASES["cases"]:
+    for case in ENGLISH:
         state = review_fold.fold(case["table"], case["records"], case["policy"])
         text = {row["id"]: row["text"] for row in case["table"]["rows"]}
         units, t = [], 0.0
@@ -169,3 +181,34 @@ def test_the_page_and_the_mac_compute_the_same_state(tmp_path):
     for case, state in zip(cases, page["states"], strict=True):
         mac = json.loads(json.dumps(review_fold.fold(case["table"], case["records"], case["policy"])))
         assert state == mac, case["name"]
+
+
+# ---- a track: listening adds up and is never credited to someone who did not do it
+def test_combined_listening_never_says_one_person_heard_the_whole_track():
+    assert len(TRACK) >= 25
+    for case in TRACK:
+        state = review_fold.fold(case["table"], case["records"], case["policy"])
+        listening, total = state["listening"], state["listening"]["trackSeconds"]
+        alone = {person["actor"] for person in listening["reviewers"] if person["secondsAt1x"] * 100 >= 98 * total and total}
+        assert set(listening["wholeTrackAlone"]) == alone, case["name"]
+        if listening["scope"] == "combined":
+            assert not alone and len(listening["reviewers"]) >= 2 and listening["basis"] == "measured", case["name"]
+        if listening["scope"] == "single":
+            assert alone, case["name"]
+        assert (listening["scope"] is None) == (not (listening["mode"] == "whole_track" and listening["basis"] == "measured")), case["name"]
+        assert state["approvable"] is (not state["blockers"]) and state["issueIds"] == sorted(state["marks"]), case["name"]
+        for row in state["rows"]:
+            assert set(row["heardBy"]) <= {person["actor"] for person in listening["reviewers"]}, case["name"]
+
+
+def test_more_listening_never_lowers_what_was_heard():
+    """Listening is a union of facts: adding a listen event can only add seconds and sentences."""
+    for case in TRACK:
+        listens = [record for record in case["records"] if record["event"]["act"] == "listen"]
+        rest = [record for record in case["records"] if record["event"]["act"] != "listen"]
+        previous = None
+        for count in range(len(listens) + 1):
+            listening = review_fold.fold(case["table"], rest + listens[:count], case["policy"])["listening"]
+            now = (listening["heardSecondsAt1x"], listening["heardSecondsAnySpeed"], listening["heardSentences"])
+            assert previous is None or all(a >= b for a, b in zip(now, previous)), case["name"]
+            previous = now
