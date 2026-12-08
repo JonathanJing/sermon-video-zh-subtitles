@@ -1,6 +1,6 @@
 # Dev 统一 Backlog
 
-更新：2026-10-25。本页是项目 **Dev 开发工作的唯一顶层 backlog**，统一管理四层生产、Firebase Dev、Web／iOS、现场对齐、审核后台、Tracker、CI/CD 和独立 `live_session` 的优先级与依赖。新增开发事项先在这里取得稳定 ID；专项文档只展开接口、实现和验收，不再各自形成互相竞争的顶层排期。
+更新：2026-12-07。本页是项目 **Dev 开发工作的唯一顶层 backlog**，统一管理四层生产、Firebase Dev、Web／iOS、现场对齐、审核后台、Tracker、CI/CD 和独立 `live_session` 的优先级与依赖。新增开发事项先在这里取得稳定 ID；专项文档只展开接口、实现和验收，不再各自形成互相竞争的顶层排期。
 
 English index: [backlog.md](./backlog.md)
 
@@ -21,6 +21,16 @@ English index: [backlog.md](./backlog.md)
 7. 查某个 ID 或前缀当前在哪几行、状态是什么：`python3 tools/development/backlog_ids.py DEV-R242-011`（或 `DEV-R242`）；文件越靠前的小节越新。
 
 状态枚举：`verified_baseline`、`in_progress`、`pending`、`waiting_evidence`、`blocked`、`complete`。`verified_baseline` 只说明列出的基线已验证，不代表该项所有未来周次完成；只有满足本页第 2 条维护规则和该项验收定义后才能标记 `complete`。
+
+<a id="backlog-layer1-three-layer-20261207"></a>
+
+## 2026-12-07：Layer 1 三层解耦（文本／断句／时间轴）
+
+决定与证据见[三层解耦](layer1-three-layer-decoupling.zh.md)，实测与三方定标见[Cohere Transcribe 2 实验](../experiments/cohere-transcribe2-ab/README.zh.md)和[运行报告](reports/runs/20261207-cohere-transcribe2-ab/INDEX.md)。本轮只登记工程项，不改生产默认值，不授权付费或发布。
+
+| ID | 优先级／状态 | 内容与完成条件 |
+|---|---|---|
+| `DEV-L1-002` | P1 / `pending` | S 层（时间轴）可插拔：新增 `tools/ops/cohere_align_runtime.py`（与 WhisperX 适配器同契约），生产者加 `--aligner cohere|whisperx`，收据写 `aligner` 身份块；把句界吸附、词级修整、窗口夹取做成纯函数并带单元测试；`slice_sentences.py` 的 `--pad` 默认 0.08→0.25 秒并在 `slices.json` 记左右边距。完成条件：一期真实候选生成并通过 `--check`；复现 11-08 时文本/单元/词数与父包逐字一致、只有时间不同；候选包被 `sfa.py start --timeline-package` 拒绝、人工批准后被接受；切片 `leftMarginSeconds<0` 的句数为 0。 |
 
 <a id="backlog-sentence-first-next-round-20261025"></a>
 

@@ -1,0 +1,111 @@
+# Layer 1 三层解耦：文本 / 断句 / 时间轴
+
+状态：`decided_2026-12-07`。三层各自有独立的权威来源、独立产物和独立检查；时间轴对齐器由 [Cohere Transcribe 2 实测](../experiments/cohere-transcribe2-ab/README.zh.md) 与三方定标选定。**本页只管 Layer 1 内部的职责划分与判定规则；生产门禁和批准语义仍以 [WhisperX Layer 1 时间轴生产手册](whisperx-layer1-timeline-production.zh.md) 为准。**
+
+## 为什么要拆
+
+实测暴露了三件事同时影响一句英文的"位置"：
+
+1. **文本**决定这一句读什么（`gpt-transcribe` 原始 + 人工校正；Cohere 的 WER 是 5.8–7.4% 对 0.9%）。
+2. **断句**决定这一句从哪到哪（人工批准稿的标点 + 说话人切换；静音只够覆盖 24% 的句界）。
+3. **时间轴**决定每个词落在哪（强制对齐；生产 `whisper-1` 时间轴 P95 0.235 秒，Cohere 强制对齐 0.055 秒）。
+
+三者混在一个"ASR 结果"里时，换任何一环都会被读成"换模型"，而且断句错误和时间错误无法区分。拆开之后，每层只被自己那层的证据推翻。
+
+## 三层定义与权威
+
+| 层 | 权威来源 | 产物 | 谁能改 | 改了会怎样 |
+|---|---|---|---|---|
+| **T 文本** | `gpt-transcribe` 原始 + 人工逐句校正 | `english-source.json` 的 `sourceUnits[].english` | 只有人工审校 | 新的 Layer 1 身份，所有 locale 失效 |
+| **B 断句** | 批准文本的标点 + 说话人切换（`podcast_clause_stable_speaker_split_v1`，最长 12 秒） | 单元边界：`sourceUnitId`、单元顺序、每单元包含的词 | 只有人工审校改标点 | 同上（单元 ID 变化会让英文对照逐单元对不上） |
+| **S 时间轴** | 强制对齐器 + 确定性后处理规则（下节） | `words[].start/end`、单元 `start/end`、切片边界 | 对齐器版本或规则版本 | 新的 Layer 1 身份，所有 locale 失效 |
+
+**不变量**：T 和 B 一旦批准，S 层**只能移动时间，不能增删词、不能拆并单元、不能改文本**。S 层的候选包固定 `translationEligible=false`、`review.humanApproval=false`，必须人工听审后 `--approve`。
+
+## S 层：对齐器与规则
+
+### 对齐器
+
+| 角色 | 组件 | 身份绑定 |
+|---|---|---|
+| 主选 | Cohere Transcribe 2 强制对齐（`CohereLabs/cohere-transcribe-2.0`） | HF revision + 权重 SHA-256 + 独立 runtime + 适配器 SHA-256 |
+| 备选/回退 | WhisperX 3.8.6 + `WAV2VEC2_ASR_BASE_960H` | 同上（已有生产实现） |
+| 不选 | `whisper-1` 时间轴 | 仅作为历史父包保留 |
+
+依据（11-08 三方定标，MFA 参照，5,080 可比较词）：Cohere 词中点 P50/P95 = 0.010/0.055 秒，WhisperX 0.033/0.103，`whisper-1` 0.055/0.235；句首 P50/P95：0.020/0.233、0.051/0.421、0.100/0.463。参照无关的静音校验同向（整词落静音 0.37% / 1.48% / 1.71%）。
+
+### 确定性后处理规则（S 层规则 v1）
+
+对一个单元 `u`，对齐器给出首词 `w0` 与末词 `wn` 的时间，然后：
+
+1. **句界吸附**：若句首前 0.30 秒内存在时长 ≥0.15 秒的静音段，把单元起点移到该静音段中点；位移上限 0.20 秒。句尾同理（向后吸附，上限 0.20 秒）。
+   - 不满足条件时保留 `w0.start` / `wn.end`，不做插值。
+   - 吸附不得越过相邻单元的已对齐词，也不得使单元时长为负。
+2. **词级修整**：起点单调不减；时长 >0（零/负时长按 10 ms 修到下一词起点前）；相邻词不重叠（当前词终点夹到下一词起点）。
+3. **窗口夹取**：所有时间夹在批准窗口 `[windowStart, windowEnd]` 内。
+4. **记录每次改动**：`boundary.snap = {applied, deltaSeconds, silenceSeconds}`；被修整的词数写进收据的 `structure` 块。
+
+### 切片边距（S 层的下游消费者）
+
+`slice_sentences.py` 的 `--pad` 默认从 **0.08 秒改为 0.25 秒**，并夹在 `[0.08, 0.50]`、且不越过相邻句与音频边界。依据：实测句首误差 P95 约 0.23–0.41 秒，0.08 秒余量会咬掉首辅音。切片报告要记 `leftMarginSeconds = sliceStart - unitStart`，并在听审页显示小于 0 的异常。
+
+## 数据契约
+
+S 层产出的目录（不改名、不迁移旧包）：
+
+| 文件 | 说明 |
+|---|---|
+| `anchor-manifest.json` | `sermon-sentence-anchor-manifest-v2`；单元文本/ID 与父包逐字一致 |
+| `<aligner>-words.json` | 对齐器原始输出（`whisperx-words.json` 或 `cohere-words.json`） |
+| `timeline-receipt.json` | 绑定父包、媒体、窗口、文本、对齐器身份、适配器、参数与结果哈希 |
+| `timeline-review.csv` / `.html` | 听审页：按与父时间轴位移最大的单元切原声 |
+| `english-source.json` → `english-source.approved.json` | 候选包 → 批准包（`--approve` 写） |
+| `timeline-approval-receipt.json` | 批准收据，绑定 `reviewFileSha256` |
+
+收据新增 `aligner` 块：`{name, modelId, revision, weightsSha256, runtimePython, adapterSha256, params:{pad, language, device, dtype}}`。旧的 `sermon-whisperx-timeline-receipt-v1` 批准包继续有效，不追溯。
+
+## 门禁
+
+| 门 | 检查 | 失败即拒 |
+|---|---|---|
+| 文本不变 | 每个单元的 `english` 与父包逐字相等；单元数、顺序、`sourceUnitId` 相同 | 是 |
+| 词数一致 | 每单元词数 = 该单元文本的 token 数（允许词内合并，不允许增删） | 是 |
+| 结构 | 0 零/负时长、0 相邻重叠、起点单调、全部在窗口内 | 是 |
+| 吸附合规 | 每次吸附满足时长/距离/上限条件，且不跨邻居 | 是 |
+| 人工批准 | `--approve` 前必须有人听审 CSV；收据绑定 CSV 哈希 | 是 |
+| 候选拒绝 | `sfa.py start --timeline-package <candidate>` 报 `not translation-eligible` | 是 |
+
+## 失效与回滚
+
+- 任何一层改动（T、B 或 S 的规则/对齐器版本）都是新的 Layer 1 身份；所有 locale 下游失效，按新 run 重建 L2/L3，旧 run 不迁移。
+- 回退：不传 `--timeline-package`，用父 `english-source.json` 与父 anchor；或把对齐器切回 WhisperX 重新生成候选并重新听审。
+- 已批准的包不改写；结论变了另存新版本并把新哈希记进 `run.md`。
+
+## 落地顺序
+
+1. **对齐器可插拔**：新增 `tools/ops/cohere_align_runtime.py`（与 `whisperx_align_runtime.py` 同契约：一次请求、逐单元精确对齐、任何 token 不匹配即报错），生产者加 `--aligner cohere|whisperx` 与 `--aligner-python`；收据写 `aligner` 块。
+2. **规则实现**：把吸附、修整、窗口夹取做成纯函数并加单元测试（给定对齐结果与静音段，输出确定时间）；规则版本写进收据。
+3. **切片边距**：`slice_sentences.py` 默认 0.25 秒、`slices.json` 记左右边距。
+4. **一期真实候选**：下一期用 Cohere 对齐器生成候选 → 听审页 → 用户批准 → 用 `--timeline-package` 开工。
+5. **两期通过后**再讨论默认值；在此之前不宣称默认切换。
+
+## 验收测试
+
+- 复现 11-08：同一份父包分别用 WhisperX 与 Cohere 生成候选，文本/单元/词数逐字一致，只有时间不同；与三方定标的数字一致（Cohere 对 MFA 的 P50/P95 不超过 0.02/0.08 秒）。
+- 规则：构造 10 个边界案例（静音恰好在 0.30 秒外、位移超 0.20 秒、吸附越过邻居、零时长词、窗口边缘），断言输出符合规则且 `--check` 通过。
+- 切片：重建一期切片，断言 `leftMarginSeconds < 0` 的句数为 0，且 P95 边距 ≥ 0.20 秒。
+- 门禁：候选包被 `sfa.py start --timeline-package` 拒绝；批准后被接受并自动填 anchor/media/window/english-package。
+
+## 不做的事
+
+- 不用 Cohere 的文本进 T 层（WER 5.8–7.4%，且 clean 模式黏句）。
+- 不用任何 ASR 自带分段当 B 层（模型间断句不一致）。
+- 不用静音检测单独切句（只有 24% 的句界有静音支撑）。
+- 不在既有的旧 run 上就地改时间。
+
+## 相关
+
+- [Cohere Transcribe 2 实测与三方定标](../experiments/cohere-transcribe2-ab/README.zh.md)
+- [WhisperX Layer 1 时间轴生产手册](whisperx-layer1-timeline-production.zh.md)
+- [四层合同](multilingual-production-interfaces.zh.md)
+- [逐句优先生产路线](sentence-first-agent-production.zh.md)
