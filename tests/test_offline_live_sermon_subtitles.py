@@ -18,8 +18,8 @@ class OfflineLiveSermonSubtitlesTest(unittest.TestCase):
     def test_default_langs_prefer_stable_original_captions(self):
         self.assertEqual(mod.DEFAULT_LANGS, ["en-orig", "en"])
 
-    def test_default_asr_model_uses_gpt_4o_transcribe(self):
-        self.assertEqual(mod.DEFAULT_ASR_MODEL, "gpt-4o-transcribe")
+    def test_default_asr_model_uses_gpt_transcribe(self):
+        self.assertEqual(mod.DEFAULT_ASR_MODEL, "gpt-transcribe")
 
     def test_rejects_realtime_model_for_offline_asr(self):
         with self.assertRaises(SystemExit):
@@ -27,7 +27,7 @@ class OfflineLiveSermonSubtitlesTest(unittest.TestCase):
 
     def test_rejects_non_required_model_for_offline_asr(self):
         with self.assertRaises(SystemExit):
-            mod.validate_asr_model("gpt-4o-mini-transcribe")
+            mod.validate_asr_model("whisper-1")
 
     def test_caption_route_decision_records_captions_first_path(self):
         route = mod.caption_route_decision(
@@ -133,7 +133,7 @@ class OfflineLiveSermonSubtitlesTest(unittest.TestCase):
                 cues = mod.transcribe_audio_chunks_to_cues(
                     audio_path=audio,
                     api_key="key",
-                    model="gpt-4o-transcribe",
+                    model="gpt-transcribe",
                     fallback_duration_ms=1_450_000,
                 )
             finally:
@@ -144,8 +144,8 @@ class OfflineLiveSermonSubtitlesTest(unittest.TestCase):
         self.assertEqual([cue.start_ms for cue in cues], [0, 600_000, 1_200_000])
         self.assertEqual([cue.end_ms for cue in cues], [600_000, 1_200_000, 1_450_000])
 
-    def test_gpt_4o_transcribe_uses_json_response_format(self):
-        fields = mod.transcription_request_fields("gpt-4o-transcribe")
+    def test_gpt_transcribe_uses_json_response_format(self):
+        fields = mod.transcription_request_fields("gpt-transcribe")
 
         self.assertIn(("response_format", "json"), fields)
         self.assertNotIn(("response_format", "verbose_json"), fields)

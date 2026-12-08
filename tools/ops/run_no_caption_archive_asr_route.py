@@ -16,7 +16,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BUCKET = "sermon-zh-artifacts-ai-for-god"
 DEFAULT_SESSION_ID = "no-caption-asr-route"
-DEFAULT_ASR_MODEL = "gpt-4o-transcribe"
+DEFAULT_ASR_MODEL = "gpt-transcribe"
 DEFAULT_TRANSLATION_MODEL = "gpt-5.4-mini"
 SECRET_RESOURCE_RE = re.compile(
     r"^projects/[^/\s]+/secrets/[^/\s]+(?:/versions/[^/\s]+)?$"
@@ -63,7 +63,7 @@ def parse_args() -> argparse.Namespace:
 
 def validate_args(args: argparse.Namespace) -> None:
     if args.asr_model != DEFAULT_ASR_MODEL:
-        raise SystemExit("Offline no-caption ASR fallback must use gpt-4o-transcribe.")
+        raise SystemExit("Offline no-caption ASR fallback must use gpt-transcribe.")
     if args.translation_model != DEFAULT_TRANSLATION_MODEL:
         raise SystemExit("Offline no-caption translation must use gpt-5.4-mini.")
     if args.asr_model == "gpt-realtime-translate" or args.translation_model == "gpt-realtime-translate":

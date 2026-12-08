@@ -12,9 +12,10 @@ from the decision record. With --rehearsal the same files are written but marked
 humanApproval is false, the package is not eligible for translation, and nothing downstream
 will accept it.
 
-Agent-built source: there is no MFA alignment, so the transcript artifact is the whisper-1 word
-stream. The package and the receipt say so (the field name mfaSegmentsSha256 is kept because
-the consumers read it).
+Agent-built source: there is no MFA alignment, so the transcript artifact is the word stream the
+timeline backend produced (Cohere or WhisperX forced alignment of the approved text, or the older
+whisper-1 word times). The package and the receipt say so (the field name mfaSegmentsSha256 is
+kept because the consumers read it).
 
 This is the 2026-11-21 week-11 builder with the episode-specific values turned into arguments.
 """
@@ -26,6 +27,12 @@ import json
 from pathlib import Path
 
 CHECKS = ("sourceIdentity", "transcriptCompleteness", "wordAlignment", "sentenceAndPauseBoundaries")
+TIMING = {"whisperx": "WhisperX wav2vec2 强制对齐", "cohere": "Cohere Transcribe 2（本地）", "whisper-1": "whisper-1"}
+
+
+def default_timing_note(timing_model: str, text_model: str) -> str:
+    timing = next((label for key, label in TIMING.items() if key in timing_model.lower()), timing_model)
+    return f"{timing} 提供词级时间，{text_model} 提供文本；不是 MFA 音素对齐。"
 
 
 def sha_bytes(data: bytes) -> str:
@@ -65,12 +72,7 @@ def build(args) -> dict:
     if missing:
         raise SystemExit(f"the decision does not confirm: {', '.join(missing)}")
     human = not args.rehearsal
-    timing_note = args.timing_note or (
-        "WhisperX wav2vec2 强制对齐提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。"
-        if "whisperx" in args.timing_model.lower()
-        else "Cohere Transcribe 2（本地）提供词级时间与分段，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。"
-        if "cohere" in args.timing_model.lower()
-        else "whisper-1 提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。")
+    timing_note = args.timing_note or default_timing_note(args.timing_model, args.text_model)
     who = f"{reviewer.get('name') or reviewer['login']} ({reviewer['source']}, review page)"
     if args.rehearsal:
         who = f"rehearsal, not a human review ({who})"
@@ -155,8 +157,8 @@ def build(args) -> dict:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--anchor", type=Path, required=True, help="the revised anchor-manifest.json")
-    parser.add_argument("--words", type=Path, required=True, help="words.json from the timing pass")
-    parser.add_argument("--raw-text", type=Path, required=True, help="raw-gpt-4o-transcribe.txt")
+    parser.add_argument("--words", type=Path, required=True, help="words.json: the approved table's timed words")
+    parser.add_argument("--raw-text", type=Path, required=True, help="raw-gpt-transcribe.txt (the text pass as returned)")
     parser.add_argument("--upload", type=Path, required=True, help="the audio that was sent for transcription")
     parser.add_argument("--media", type=Path, required=True, help="the source media file")
     parser.add_argument("--review-csv", type=Path, required=True)
@@ -166,7 +168,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", type=Path, required=True, help="english-source.json; the receipts are written next to it")
     parser.add_argument("--timing-model", default="whisper-1")
     parser.add_argument("--timing-note", help="policy text for how word-level timing was produced")
-    parser.add_argument("--text-model", default="gpt-4o-transcribe")
+    parser.add_argument("--text-model", default="gpt-transcribe")
     parser.add_argument("--rehearsal", action="store_true", help="write everything, approve nothing")
     return parser
 

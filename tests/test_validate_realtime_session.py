@@ -161,12 +161,12 @@ class ValidateRealtimeSessionTest(unittest.TestCase):
         self.assertIn("input_transcript_events", report["failedChecks"])
         self.assertIn("input_transcript_english", report["failedChecks"])
 
-    def test_accepts_gpt4o_transcribe_fallback_input_transcript(self):
+    def test_accepts_gpt_transcribe_fallback_input_transcript(self):
         events = self.ready_events()
         for event in events:
             if event.get("type") in mod.INPUT_TYPES:
                 event["source"] = "openai_audio_transcription_fallback"
-                event["model"] = "gpt-4o-transcribe"
+                event["model"] = "gpt-transcribe"
 
         report = self.report_for(events)
 

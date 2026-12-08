@@ -8,6 +8,13 @@ emits, so the producer and its rules stay aligner-agnostic.
 
 Request schema:  sermon-whisperx-alignment-request-v1
 Result schema:   sermon-whisperx-alignment-result-v1
+
+A chunk that carries ``context`` (the producer's context windows) already has its
+window padded and its text widened with the neighbouring units: it is aligned over
+exactly that window, every word of the text comes back, and the producer keeps the
+core words. Such chunks overlap, so the cross-chunk monotonic pass below is only for
+legacy chunks without context; for context chunks the producer resolves the seam
+(midpoint for a few frames, otherwise it fails) and records it.
 """
 from __future__ import annotations
 
@@ -61,6 +68,37 @@ def load_audio(path: Path, start: float, end: float):
         frames = int(round((end - start) * rate))
         data = handle.read(max(0, frames), dtype="float32", always_2d=True)
     return data.mean(axis=1), rate
+
+
+def audio_window(chunk: dict, pad: float, audio_duration: float) -> tuple[float, float]:
+    """The audio a chunk is aligned over: the producer's window as given for a context
+    chunk, the chunk span plus ``pad`` for a legacy chunk."""
+    start, end = float(chunk["start"]), float(chunk["end"])
+    pad = 0.0 if chunk.get("context") is not None else pad
+    return max(0.0, start - pad), min(audio_duration, end + pad)
+
+
+def push_legacy_chunks_forward(chunks: list[dict], out_chunks: list[dict], audio_duration: float) -> None:
+    """Make legacy (context-free) chunks one monotonic, positive stream inside the audio.
+
+    Chunk-local clamping can leave a tail word with no room at a chunk edge; this pushes
+    the stream forward, bounded by those edge cases. Context chunks overlap on purpose:
+    they are left untouched and the producer resolves their seams and records them.
+    """
+    legacy = {str(chunk["id"]) for chunk in chunks if chunk.get("context") is None}
+    cursor_time = 0.0
+    for chunk in out_chunks:
+        if chunk["id"] not in legacy:
+            continue
+        for word in chunk["words"]:
+            start = max(float(word["start"]), cursor_time)
+            end = max(float(word["end"]), start + 0.001)
+            end = min(end, audio_duration)
+            if end <= start:
+                start = max(0.0, end - 0.001)
+            word["start"] = round(start, 6)
+            word["end"] = round(end, 6)
+            cursor_time = end
 
 
 def main() -> int:
@@ -133,8 +171,7 @@ def main() -> int:
         expected = normalized_tokens(text)
         if not expected:
             raise SystemExit(f"{chunk_id}: empty text")
-        window_start = max(0.0, start - args.pad)
-        window_end = end + args.pad
+        window_start, window_end = audio_window(chunk, args.pad, audio_duration)
         audio, rate = load_audio(audio_path, window_start, window_end)
         inputs = processor.apply_transcription_request(audio, language=args.language)
         inputs = inputs.to(device, dtype=dtype)
@@ -200,20 +237,7 @@ def main() -> int:
     if edge_squeezed:
         attempts["word_squeezed_at_chunk_edge"] = edge_squeezed
 
-    # Global pass: chunk-local clamping can leave a tail word with no room at a
-    # chunk edge. Push the stream forward so the whole timeline is monotonic,
-    # positive and inside the audio; the shift is bounded by those edge cases.
-    cursor_time = 0.0
-    for chunk in out_chunks:
-        for word in chunk["words"]:
-            start = max(float(word["start"]), cursor_time)
-            end = max(float(word["end"]), start + 0.001)
-            end = min(end, audio_duration)
-            if end <= start:
-                start = max(0.0, end - 0.001)
-            word["start"] = round(start, 6)
-            word["end"] = round(end, 6)
-            cursor_time = end
+    push_legacy_chunks_forward(chunks, out_chunks, audio_duration)
 
     payload = {
         "schemaVersion": RESULT_SCHEMA,
@@ -227,6 +251,7 @@ def main() -> int:
             "dtype": args.dtype,
             "device": device,
             "padSeconds": args.pad,
+            "padAppliesTo": "chunks without context; context chunks use the producer window as given",
         },
         "audio": str(audio_path),
         "elapsedSeconds": round(time.monotonic() - started, 3),

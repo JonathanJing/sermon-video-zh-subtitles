@@ -106,7 +106,7 @@ PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisper
 
 - 该校验父清单的 `input.mediaSha256`、schema、单元文本与 `sourceUnitId`；任何不一致即失败退出。
 - 产物：候选 `anchor-manifest.json`、`cohere-words.json`、`cohere-timeline-receipt.json`、`timeline-review.csv/.html`。先跑 `--check`，通过后再听审。
-- 听审后 `--approve "<reviewer>" --approved-at "<带时区 ISO-8601>"` 写 `anchor-manifest.approved.json` 与 `timeline-approval-receipt.json`；收据绑定听审 CSV 哈希。
+- 听审页 `timeline-review.html` 列出全部单元，每句原声按新边界精确切出；逐句判断、听完点「导出」得到 `timeline-listening.json`。`--approve "<reviewer>" --approved-at "<带时区 ISO-8601>" --review-file <timeline-listening.json>` 写 `anchor-manifest.approved.json` 与 `timeline-approval-receipt.json`；有问题句、必听句没听完或听过的句子太少都拒绝，收据绑定这个文件的哈希并写明实际听过哪些句子（2026-12-08 起，见[时间轴生产手册](whisperx-layer1-timeline-production.zh.md#2-检查与听审)）。12-07 生成的候选要重新生成才有新听审页。
 - 开工时把 `prepare_clip.py --anchor`（或 `sfa.py start --anchor`）指向**批准副本**，不要指向候选清单。
 - 规则：词级归一化必跑；`--snap` 默认关闭（会改首/末词时间）。
 - 失效与回滚：时间轴变化等于新的 Layer 1 身份，已翻译或配音的 locale 必须重做；回滚即继续用父 `anchor-manifest.json`。

@@ -19,7 +19,7 @@ from backend.cloud import upload_file_to_gcs
 
 OFFLINE_POC = REPO_ROOT / "tools" / "ops" / "offline_live_sermon_subtitles.py"
 BUILD_PLAYBACK = REPO_ROOT / "scripts" / "build_playback_simulation.py"
-DEFAULT_ASR_MODEL = "gpt-4o-transcribe"
+DEFAULT_ASR_MODEL = "gpt-transcribe"
 DEFAULT_REALTIME_MODEL = "gpt-realtime-translate"
 DEFAULT_TRANSLATION_MODEL = "gpt-5.4-mini"
 FORBIDDEN_ASR_MODEL = "gpt-realtime-translate"
@@ -201,10 +201,10 @@ def validate_asr_model(model: str) -> None:
     if model == FORBIDDEN_ASR_MODEL:
         raise SystemExit(
             "Offline no-caption ASR fallback must not use gpt-realtime-translate; "
-            "use gpt-4o-transcribe."
+            "use gpt-transcribe."
         )
     if model != DEFAULT_ASR_MODEL:
-        raise SystemExit("Offline no-caption ASR fallback must use gpt-4o-transcribe.")
+        raise SystemExit("Offline no-caption ASR fallback must use gpt-transcribe.")
 
 
 def validate_secret_resource_name(value: str) -> None:

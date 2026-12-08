@@ -6,6 +6,11 @@ This script is executed by the isolated WhisperX Python (torch 2.8 + whisperx
 writes one JSON result. It never rewrites text and never interpolates a missing
 word; any token mismatch is an error for the caller.
 
+A chunk's ``start``/``end`` is the audio window and its ``text`` everything said in
+it. The producers widen the window with the neighbouring units (context) so that
+no unit they keep has an edge pinned to the old timeline; this adapter aligns the
+whole text and returns every word, and the producer keeps only the core words.
+
 Request schema:  sermon-whisperx-alignment-request-v1
 Result schema:   sermon-whisperx-alignment-result-v1
 """
@@ -53,18 +58,31 @@ def model_identity(align_model_name: str) -> dict:
     }
 
 
+def _number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
 def words_from_result(result: dict) -> list[dict]:
+    """Aligned words in order. A word the model could not time keeps start/end None.
+
+    The caller decides: a word inside the unit being timed must have times, a word of the
+    context around it is only there to place the window and is discarded. ``score`` is
+    WhisperX's per-word alignment score when it gives one; it is a hint, not a gate.
+    """
     words = []
     for segment in result.get("segments", []):
         for word in segment.get("words", []):
             text = str(word.get("word", word.get("text", ""))).strip()
             if not text:
                 continue
-            words.append({
-                "text": text,
-                "start": float(word.get("start", 0.0)),
-                "end": float(word.get("end", 0.0)),
-            })
+            item = {"text": text, "start": _number(word.get("start")), "end": _number(word.get("end"))}
+            score = _number(word.get("score"))
+            if score is not None:
+                item["score"] = round(score, 4)
+            words.append(item)
     return words
 
 

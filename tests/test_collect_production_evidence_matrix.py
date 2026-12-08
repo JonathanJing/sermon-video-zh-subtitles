@@ -203,7 +203,7 @@ class CollectProductionEvidenceMatrixTest(unittest.TestCase):
 
         row = next(row for row in report["matrix"] if row["id"] == "offline_asr_fallback_plan")
         self.assertEqual(row["state"], "pass")
-        self.assertEqual(row["observed"]["requiredModels"]["offlineAsr"], "gpt-4o-transcribe")
+        self.assertEqual(row["observed"]["requiredModels"]["offlineAsr"], "gpt-transcribe")
         self.assertEqual(row["observed"]["requiredModels"]["offlineTranslation"], "gpt-5.4-mini")
         self.assertTrue(row["observed"]["checks"]["runnerCommand"])
         self.assertTrue(row["observed"]["checks"]["offlineValidationCommand"])
@@ -307,7 +307,7 @@ class CollectProductionEvidenceMatrixTest(unittest.TestCase):
         self.assertTrue(row["observed"]["mediaWorkerModelPolicy"]["allowsRealtimeTranslateZh"])
         self.assertTrue(row["observed"]["mediaWorkerModelPolicy"]["rejectsWrongRealtimeModel"])
         self.assertTrue(row["observed"]["mediaWorkerModelPolicy"]["rejectsWrongTargetLanguage"])
-        self.assertTrue(row["observed"]["mediaWorkerModelPolicy"]["allowsGpt4oTranscribeFallback"])
+        self.assertTrue(row["observed"]["mediaWorkerModelPolicy"]["allowsGptTranscribeFallback"])
         self.assertTrue(row["observed"]["mediaWorkerModelPolicy"]["rejectsWrongFallbackModel"])
 
     def test_failed_server_realtime_contract_report_marks_worker_failed(self):
@@ -965,7 +965,7 @@ class CollectProductionEvidenceMatrixTest(unittest.TestCase):
 
         row = next(row for row in report["matrix"] if row["id"] == "offline_asr_route")
         self.assertEqual(row["state"], "warn")
-        self.assertEqual(row["observed"]["model"], "gpt-4o-transcribe")
+        self.assertEqual(row["observed"]["model"], "gpt-transcribe")
         self.assertEqual(row["observed"]["cueCount"], 1)
         self.assertIn("--offline-asr-chain-validation-report", row["nextAction"])
 
@@ -985,7 +985,7 @@ class CollectProductionEvidenceMatrixTest(unittest.TestCase):
         row = next(row for row in report["matrix"] if row["id"] == "offline_asr_route")
         self.assertEqual(row["state"], "pass")
         self.assertEqual(row["observed"]["offlineRoute"]["decision"], "use_asr_fallback")
-        self.assertEqual(row["observed"]["asr"]["model"], "gpt-4o-transcribe")
+        self.assertEqual(row["observed"]["asr"]["model"], "gpt-transcribe")
         self.assertTrue(row["observed"]["asr"]["used"])
         self.assertEqual(row["observed"]["translation"]["model"], "gpt-5.4-mini")
         self.assertEqual(row["observed"]["notRealtimeChain"], "pass")
@@ -1004,7 +1004,7 @@ class CollectProductionEvidenceMatrixTest(unittest.TestCase):
         row = next(row for row in report["matrix"] if row["id"] == "offline_asr_route")
         self.assertEqual(row["state"], "pass")
         self.assertEqual(row["observed"]["offlineChain"]["sourceEvidence"], "real_no_caption_archive")
-        self.assertEqual(row["observed"]["offlineChain"]["asr"]["model"], "gpt-4o-transcribe")
+        self.assertEqual(row["observed"]["offlineChain"]["asr"]["model"], "gpt-transcribe")
         self.assertEqual(row["observed"]["offlineChain"]["translation"]["model"], "gpt-5.4-mini")
         self.assertTrue(row["observed"]["checks"]["not_realtime_chain"])
         self.assertTrue(row["observed"]["checks"]["route_readiness_status"])
@@ -1081,7 +1081,7 @@ class CollectProductionEvidenceMatrixTest(unittest.TestCase):
 
         row = next(row for row in report["matrix"] if row["id"] == "offline_asr_route")
         self.assertEqual(row["state"], "fail")
-        self.assertEqual(row["observed"]["model"], "gpt-4o-transcribe")
+        self.assertEqual(row["observed"]["model"], "gpt-transcribe")
 
     def test_sunday_manifest_validation_report_marks_gcs_manifest_passed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1364,14 +1364,14 @@ def server_realtime_contract(*, status: str = "ok"):
                     "allowsRealtimeTranslateZh": True,
                     "rejectsWrongRealtimeModel": True,
                     "rejectsWrongTargetLanguage": True,
-                    "allowsGpt4oTranscribeFallback": True,
+                    "allowsGptTranscribeFallback": True,
                     "rejectsWrongFallbackModel": True,
                 },
             },
         ],
         "models": {
             "realtimeDraft": "gpt-realtime-translate",
-            "inputTranscriptFallback": "gpt-4o-transcribe",
+            "inputTranscriptFallback": "gpt-transcribe",
         },
         "path": "youtube live/authorized audio -> server media worker -> gpt-realtime-translate -> backend session events -> public caption SSE",
     }
@@ -1387,7 +1387,7 @@ def live_1130_run_plan():
         "modelPolicy": {
             "realtimeDraftModel": "gpt-realtime-translate",
             "stableCorrectionModel": "gpt-5.4-mini",
-            "offlineAsrModel": "gpt-4o-transcribe",
+            "offlineAsrModel": "gpt-transcribe",
             "offlineTranslationModel": "gpt-5.4-mini",
             "forbiddenOfflineModel": "gpt-realtime-translate",
             "doNotSubstituteAlternativeForRequiredMini": True,
@@ -1434,7 +1434,7 @@ def realtime_handoff_validation():
         "models": {
             "realtimeDraftModel": "gpt-realtime-translate",
             "stableCorrectionModel": "gpt-5.4-mini",
-            "offlineAsrModel": "gpt-4o-transcribe",
+            "offlineAsrModel": "gpt-transcribe",
             "offlineTranslationModel": "gpt-5.4-mini",
             "forbiddenOfflineModel": "gpt-realtime-translate",
         },
@@ -1592,7 +1592,7 @@ def realtime_openai_smoke(*, status: str, fallback_input: bool = False):
             "inputTranscriptFallback": {
                 "enabled": fallback_input,
                 "eventsPosted": input_count if fallback_input else 0,
-                "model": "gpt-4o-transcribe",
+                "model": "gpt-transcribe",
                 "status": "ok" if fallback_input else "skipped",
             },
         },
@@ -1691,7 +1691,7 @@ def no_caption_asr_plan():
             "authorizationRequirement": "Use only a source we are authorized to process.",
         },
         "requiredModels": {
-            "offlineAsr": "gpt-4o-transcribe",
+            "offlineAsr": "gpt-transcribe",
             "offlineTranslation": "gpt-5.4-mini",
             "forbiddenOfflineModel": "gpt-realtime-translate",
         },
@@ -1699,7 +1699,7 @@ def no_caption_asr_plan():
             "python3",
             "tools/ops/run_no_caption_archive_asr_route.py",
             "--asr-model",
-            "gpt-4o-transcribe",
+            "gpt-transcribe",
             "--translation-model",
             "gpt-5.4-mini",
             "--out",
@@ -1710,13 +1710,13 @@ def no_caption_asr_plan():
                 "python3",
                 "tools/ops/run_offline_archive_preflight.py",
                 "--asr-model",
-                "gpt-4o-transcribe",
+                "gpt-transcribe",
             ],
             [
                 "python3",
                 "tools/ops/prepare_live_link_playback.py",
                 "--asr-model",
-                "gpt-4o-transcribe",
+                "gpt-transcribe",
                 "--gcs-dry-run",
             ],
             [
@@ -1734,7 +1734,7 @@ def no_caption_asr_plan():
                 "python3",
                 "scripts/validate_offline_chain.py",
                 "--expected-asr-model",
-                "gpt-4o-transcribe",
+                "gpt-transcribe",
                 "--expected-translation-model",
                 "gpt-5.4-mini",
             ],
@@ -1743,7 +1743,7 @@ def no_caption_asr_plan():
         "passCriteria": [
             "run_offline_archive_preflight.py reports decision=use_asr_fallback.",
             "Prepared offline report has caption_source.kind=openai_asr.",
-            "ASR model is gpt-4o-transcribe.",
+            "ASR model is gpt-transcribe.",
             "Chinese translation model is gpt-5.4-mini.",
             "validate_offline_chain.py status is ok and not_realtime_chain passes.",
             "validate_production_readiness.py output records offlineRoute.decision=use_asr_fallback.",
@@ -1834,7 +1834,7 @@ def ok_offline_chain_validation(decision: str, *, source_evidence: str = "unspec
             "totalSegments": 12,
         },
         "asr": {
-            "model": "gpt-4o-transcribe",
+            "model": "gpt-transcribe",
             "used": decision == "use_asr_fallback",
         },
         "apiKeyMaterialIncluded": False,
@@ -1902,7 +1902,7 @@ def ok_model_access_report(model: str):
 def offline_asr_smoke(*, status: str):
     return {
         "status": status,
-        "asr": {"provider": "openai", "model": "gpt-4o-transcribe"},
+        "asr": {"provider": "openai", "model": "gpt-transcribe"},
         "cueCount": 1 if status == "ok" else 0,
         "source": {"kind": "authorized_extracted_audio_sample", "path": "artifacts/source.wav"},
         "error": None if status == "ok" else "ASR failed",
@@ -1927,7 +1927,7 @@ def no_caption_asr_route_run(*, source_evidence: str):
             "captionRequirement": "No requested English caption track is available.",
         },
         "models": {
-            "offlineAsr": "gpt-4o-transcribe",
+            "offlineAsr": "gpt-transcribe",
             "offlineTranslation": "gpt-5.4-mini",
             "forbiddenOfflineModel": "gpt-realtime-translate",
         },

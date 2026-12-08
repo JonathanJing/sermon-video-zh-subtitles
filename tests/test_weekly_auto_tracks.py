@@ -133,7 +133,9 @@ def make(tmp_path, monkeypatch):
         path = tmp_path / "config.json"
         path.write_text(json.dumps(config))
         (tmp_path / "ckpt" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
-        driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": BASE, "ttsPython": "tts-python", "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable},
+        # the kickoff page looks for the voice in ~/tts-runtime or here, not in ttsRuntime; put it here so the test does not depend on the home folder
+        (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
+        driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": BASE, "ttsPython": "tts-python", "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable, "coherePython": sys.executable},
                                     run=TrackRun(**run_options), opener=Opener(), notifier=Notifier(), python=sys.executable,
                                     sleep=lambda seconds: None)
         driver.code_root = tmp_path

@@ -55,7 +55,7 @@ from ...source.post_live_english import (  # noqa: E402,F401
     file_sha256, glossary_lines, glossary_prompt, glossary_terms, is_gpt_transcribe_model,
     json_sha256, media_cache_metadata_path, mfa_options, normalized_transcription_keywords, precompute_source_fingerprint,
     read_json, read_transcription_cache, reencode_transcription_fallback, reference_transcription_keywords, reference_transcription_prompt,
-    run, same_ids, source_file_identity, transcribe_gpt4o_chunks, transcribe_openai_audio,
+    run, same_ids, source_file_identity, transcribe_openai_audio,
     transcribe_reference, transcribe_reference_chunks, transcribe_whisper, transcription_cache_identity, transcription_request_fields,
     write_json, write_transcription_cache, zh_term_map)
 
@@ -600,7 +600,6 @@ def main():
     parser.add_argument("--glossary", type=Path)
     parser.add_argument(
         "--reference-model",
-        "--gpt4o-model",
         dest="reference_model",
         default="gpt-transcribe",
     )

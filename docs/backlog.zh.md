@@ -1,6 +1,6 @@
 # Dev 统一 Backlog
 
-更新：2026-12-07。本页是项目 **Dev 开发工作的唯一顶层 backlog**，统一管理四层生产、Firebase Dev、Web／iOS、现场对齐、审核后台、Tracker、CI/CD 和独立 `live_session` 的优先级与依赖。新增开发事项先在这里取得稳定 ID；专项文档只展开接口、实现和验收，不再各自形成互相竞争的顶层排期。
+更新：2026-12-08。本页是项目 **Dev 开发工作的唯一顶层 backlog**，统一管理四层生产、Firebase Dev、Web／iOS、现场对齐、审核后台、Tracker、CI/CD 和独立 `live_session` 的优先级与依赖。新增开发事项先在这里取得稳定 ID；专项文档只展开接口、实现和验收，不再各自形成互相竞争的顶层排期。
 
 English index: [backlog.md](./backlog.md)
 
@@ -22,6 +22,20 @@ English index: [backlog.md](./backlog.md)
 
 状态枚举：`verified_baseline`、`in_progress`、`pending`、`waiting_evidence`、`blocked`、`complete`。`verified_baseline` 只说明列出的基线已验证，不代表该项所有未来周次完成；只有满足本页第 2 条维护规则和该项验收定义后才能标记 `complete`。
 
+<a id="backlog-l1-first-principles-order-20261208"></a>
+
+## 2026-12-08：Layer 1 按第一性原理重排（识别准、断句对、时间轴对得上）
+
+来源：对 `build_anchor_manifest → whisperx_timeline（--aligner cohere / --anchor-manifest）→ 听审 → --approve → prepare_clip` 这一步的审核。结论：等文本定了再对齐是对的，但识别准不在流程里，断句在好时间轴出现之前就冻结，听审页听不出边界对错。目标顺序：两遍转写 → 以较准的一路为底合并文本 → 带上下文的强制对齐 → 在新时间轴上拆句 → 机器门 → 一次人审（原声按新边界切，带边界可疑旗标）→ 改字后重新对齐、只把边界移动超阈值的句子送回人审 → 批准包开工。按这个顺序做，前两项先做。
+
+| ID | 优先级／状态 | 内容与完成条件 |
+|---|---|---|
+| `DEV-L1-003` | P1 / `in_progress` | 对齐窗口带上下文：`source.whisperx_timeline`（生产者 `<aligner>-timeline-v3`，包模式与 `--anchor-manifest` 模式、Cohere 与 WhisperX 两个适配器）与周六 WhisperX 回退路径的 `l1_whisperx.py` 每块连同前后各一个相邻单元／分段一起对齐、只保留本块时间，块交界小重叠取中点并标必听、大重叠失败；WhisperX 适配器返回对齐分数（Cohere 没有分数）；Cohere 适配器对带上下文的块按生产者窗口原样对齐、不再做跨块推移。依据：v1 窗口取父时间轴单元起止，11-08 那期约 27% 的句首不可能早于 `whisper-1`，A/B 精度评估又丢掉了分块边缘 0.75 秒内的词；Cohere 实测 12-02 那期 83/582 个单元的首词贴在 ±0.35 秒窗口起点，而 Cohere 适配器把首词钳在块起点。2026-12-08：代码与测试在分支 `claude/cool-feynman-e6lj4e`，未合并、没有真实素材运行（Cohere 窗口超过 35 秒时模型内部会再切分，带上下文后是否稳定未验证；失败即停，不会静默改时间）。完成条件：一期真实素材上 v2/v3 对照，分块首尾句的位移分布与听审结论写进运行报告；窗口参数（上下文 1 个单元、外垫 1.0 秒、最大间隔 3 秒、交界容差 0.12 秒）有校准证据或据此调整 |
+| `DEV-L1-004` | P1 / `in_progress` | 时间轴听审页与批准（包模式与 `--anchor-manifest` 模式相同）：全部单元按新边界精确切片（不垫音），按必听→分数低／移动大→分块交界排序，逐句判断并记录 1 倍速实际播放覆盖，导出 `timeline-listening.json`；`--approve` 只接受该文件，有问题句、必听句没听完或听过并判「对」少于 `--min-listened-units` 都拒绝，收据 `listening.heardUnitIds` 只写真正听过的句子。依据：v1 片段取新旧并集再前垫 0.4 秒、后垫 0.8 秒，只抽位移最大的 20 句，批准却写全部单元已审。2026-12-08：本地 Chromium 走通播放→判断→导出→批准；没有真人在真实素材上用过。完成条件：一期真实听审的收据与听审覆盖写进运行报告；`edge score` 阈值有分布数据 |
+| `DEV-L1-005` | P1 / `in_progress` | 文本以较准的一路为底：`gpt-transcribe` 文本为底稿、首轮识别（周六路线是本地 Cohere，回退路线是 `whisper-1`）只作逐句交叉核对（原来相反）；有了能对任意文本强制对齐的工具，识别器自己的词时间不再是底稿的理由。项目里已不再调用 `gpt-4o-transcribe`（OpenAI 已宣布它与 `gpt-4o-mini-transcribe`、`whisper-1` 弃用，2027-02-26 停服），所有转写只用 `gpt-transcribe`。依据：[Cohere 实测](cohere-transcribe2-layer1-ab.zh.md)对人工批准英文的 WER `gpt-transcribe` 0.895%、`whisper-1` 4.765%、Cohere verbatim 7.437%；11-28 “peer research”、12-03 漏掉否定词 “no”。2026-12-08：代码与测试在分支 `claude/cool-feynman-e6lj4e`（PR 1687），未合并；weekly-auto 默认 `transcription.textBase=gpt-transcribe`（`l1_anchor.py base` → 对齐器强制对齐 → `build`），`timing-pass` 可回退；2026-12-08 之前开始的运行只读兼容旧文本遍文件。没有真实音频运行，没有付费调用。完成条件：一期真实周六运行跑通；同一期两种底稿的英文表改字数与人工批准用时对照写进运行报告 |
+| `DEV-L1-006` | P1 / `in_progress` | 在新时间轴上拆句：先对齐、再按标点 + 真实停顿 + 时长拆句；缩写与人名缩写（Dr. / U.S. / Rev. / A.D.）不断句；无停顿无逗号的超长句不再盲切中点；不切出 1 个词的单元。依据：`l1_anchor.py` 实测把 “Then Dr. Smith said the U.S. church is in Rev. 21 today.” 切成 4 句，最大停顿靠边时切出 1 词单元。2026-12-08：周六路线（`l1_anchor.py`）已改：称谓／首字母／已知缩写／书卷缩写后不收句，超长句按停顿 + 标点 + 连词 + 均衡打分切、每边至少 2 词、没有中点兜底，回归测试在 `tests/test_l1_text_base.py`；未合并、没有真实英文表对照。**手工路径（`build_anchor_manifest` 先拆句后对齐）没有改**：它的单元策略被冻结身份哈希，改顺序要先冻结新的单元策略，单独排期。完成条件：一期真实英文表的并句／拆句改动数对照；手工路径另立新策略版本后同样改 |
+| `DEV-L1-007` | P1 / `in_progress` | 一次人审与改字后重对齐：英文审核页加「边界可疑」旗标（交界重叠、边界词分数低、边界处无停顿）；审核者改字后用改后的文本重新对齐（整篇约 1 分钟），只把边界移动超过阈值的句子送回人审；之后不再另开时间轴审核门。依据：现在改字后词表仍是旧词（改成 “no more suffering” 后词表仍是 4 个旧词、之后无法再拆）。2026-12-08：代码与测试在分支 `claude/cool-feynman-e6lj4e`，未合并：`english-boundaries.json`（`seam`／`low_edge_score` < 0.4／`no_pause` ≤ 0.02 秒）进审核页「边界可疑」；「要求修改」和带改字的「批准」都整篇重对齐，移动超过 `realignReviewSeconds`（默认 0.3 秒）的句子带「重对齐后边界移动」重开审核，其余照常批准；审核页 demo 中英界面在浏览器里看过。三个阈值都没定标，没有真实运行。完成条件：周六流程一期真实运行，改字句的时间来自重对齐，复审句数与用时写进运行报告；阈值有分布数据 |
+
 <a id="backlog-layer1-three-layer-20261207"></a>
 
 ## 2026-12-07：Layer 1 三层解耦（文本／断句／时间轴）
@@ -30,7 +44,7 @@ English index: [backlog.md](./backlog.md)
 
 | ID | 优先级／状态 | 内容与完成条件 |
 |---|---|---|
-| `DEV-L1-002` | P1 / `in_progress` | S 层（时间轴）可插拔：`tools/ops/cohere_align_runtime.py` + 生产者 `--aligner cohere|whisperx`（默认 cohere）+ 规则模块 `source/timeline_rules.py`（吸附默认关）+ 播客 `--anchor-manifest` 模式 + `tools/ops/cohere_asr_runtime.py`（取代首轮 whisper-1）+ `slice_sentences.py` `--pad` 0.25 秒与左右边距；`tests/test_timeline_rules.py`、`tests/test_timeline_anchor_mode.py` 共 16 项。已实跑：2026-11-08 包模式对 MFA 词中点 P50/P95 0.005/0.045 秒；本周播客锚点模式 582→580 单元、7,544 词不变，两遍全流程 `--check` pass。2026-12-08 补齐生产默认：weekly-auto 的 `transcription.timelineBackend` 默认 `cohere`，`l1.cohere` 阶段走 `l1_cohere.py`（本地 Cohere 转写 + `raw-cohere.json`），付费 whisper-1 timing 遍不再执行；WhisperX/whisper-1 保留为回退。剩余条件：播客本周真实生产一期并人工听审批准；周六自动周更跑一期确认 `l1.cohere` 与英文表审核页的时间来源正确。 |
+| `DEV-L1-002` | P1 / `in_progress` | S 层（时间轴）可插拔：`tools/ops/cohere_align_runtime.py` + 生产者 `--aligner cohere|whisperx`（默认 cohere）+ 规则模块 `source/timeline_rules.py`（吸附默认关）+ 播客 `--anchor-manifest` 模式 + `tools/ops/cohere_asr_runtime.py`（取代首轮 whisper-1）+ `slice_sentences.py` `--pad` 0.25 秒与左右边距；`tests/test_timeline_rules.py`、`tests/test_timeline_anchor_mode.py` 共 16 项。已实跑：2026-11-08 包模式对 MFA 词中点 P50/P95 0.005/0.045 秒；本周播客锚点模式 582→580 单元、7,544 词不变，两遍全流程 `--check` pass。2026-12-08 补齐生产默认：weekly-auto 的 `transcription.timelineBackend` 默认 `cohere`，`l1.cohere` 阶段走 `l1_cohere.py`（本地 Cohere 转写 + `raw-cohere.json`），付费 whisper-1 timing 遍不再执行；WhisperX/whisper-1 保留为回退。剩余条件：播客本周真实生产一期并人工听审批准（2026-12-08 起批准要交听审页导出的文件，见 `DEV-L1-004`；12-07 前生成的候选没有新听审页，需重新生成候选）；周六自动周更跑一期确认 `l1.cohere` 与英文表审核页的时间来源正确。 |
 
 <a id="backlog-weekly-auto-first-run-20261128"></a>
 

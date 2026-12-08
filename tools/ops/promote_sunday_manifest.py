@@ -23,7 +23,7 @@ from backend.cloud import read_gcs_text, write_gcs_text
 REQUIRED_PUBLIC_OUTPUTS = {"web/playback-simulation.generated.js"}
 DEFAULT_SOURCE_MODE = "youtube-live-archive"
 DEFAULT_REALTIME_DRAFT_MODEL = "gpt-realtime-translate"
-DEFAULT_OFFLINE_ASR_MODEL = "gpt-4o-transcribe"
+DEFAULT_OFFLINE_ASR_MODEL = "gpt-transcribe"
 DEFAULT_OFFLINE_TRANSLATION_MODEL = "gpt-5.4-mini"
 DEFAULT_STABLE_CORRECTION_MODEL = "gpt-5.4-mini"
 READINESS_STATES = {

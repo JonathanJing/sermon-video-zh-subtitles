@@ -41,7 +41,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--live-url", help="Public live/archive URL.")
     parser.add_argument("--title", help="Sermon title for the Sunday API.")
     parser.add_argument("--translation-model", default="gpt-5.5")
-    parser.add_argument("--asr-model", default="gpt-4o-transcribe")
+    parser.add_argument("--asr-model", default="gpt-transcribe")
     parser.add_argument("--stable-correction-model", default="gpt-5.4-mini")
     parser.add_argument("--realtime-draft-model", default="gpt-realtime-translate")
     parser.add_argument("--gcs-bucket", help="GCS bucket for published Sunday artifacts.")

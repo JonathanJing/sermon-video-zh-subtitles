@@ -8,10 +8,23 @@ timeline, and writes a new candidate anchor manifest + English Source Package.
 The text and unit IDs are never rewritten; a changed Layer 1 identity invalidates
 downstream locales, so a new run is required.
 
+Alignment windows: units are grouped into chunks, and each chunk is aligned
+together with the neighbouring unit on each side (``add_context``); only the
+chunk's own units keep their times, so a unit at a chunk edge is no longer pinned
+to the parent timeline. At the ends of the window and next to a long gap there is
+no neighbour to take, and the window only reaches ``--context-pad-seconds`` past
+the parent edge. Two chunks are separate passes: a few frames of overlap where
+they meet is split at the midpoint and the two units must be heard.
+
 Approval is a separate operator action. A candidate package is always
-``translationEligible=false`` and ``review.humanApproval=false``. After the
-operator listens to the review page, ``--approve`` writes an approved package
-next to the candidate without overwriting it.
+``translationEligible=false`` and ``review.humanApproval=false``. The listening
+page ``timeline-review.html`` has every unit, each clip cut at exactly the
+candidate start and end, ordered by what to listen to first; it records the
+reviewer's decision and how much of each clip played, and exports
+``timeline-listening.json``. ``--approve --review-file <that file>`` refuses a
+unit marked wrong, a required unit not heard, or fewer heard units than the
+candidate asked for, and writes an approved package next to the candidate that
+names exactly the units heard.
 
 Run through the package CLI::
 
@@ -41,6 +54,9 @@ PACKAGE_SCHEMA = "sermon-english-source-package-v1"
 ANCHOR_SCHEMA = "sermon-sentence-anchor-manifest-v2"
 REQUEST_SCHEMA = "sermon-whisperx-alignment-request-v1"
 RESULT_SCHEMA = "sermon-whisperx-alignment-result-v1"
+LISTENING_SCHEMA = "sermon-whisperx-timeline-listening-v1"
+LISTENING_DECISIONS = ("ok", "start_early", "start_late", "end_early", "end_late", "other")
+HEARD_FRACTION = 0.8
 TOKEN_RE = re.compile(r"[a-z0-9]+(?:['’][a-z0-9]+)?", re.I)
 
 
@@ -184,6 +200,71 @@ def build_chunks(units: list[dict], *, target_seconds: float = 18.0,
     return chunks
 
 
+def _gap(units: list[dict], index: int, neighbour: int) -> float:
+    """Seconds of the parent timeline between a unit and its neighbour (either side)."""
+    if neighbour < index:
+        return float(units[index]["start"]) - float(units[neighbour]["end"])
+    return float(units[neighbour]["start"]) - float(units[index]["end"])
+
+
+def _context_side(units: list[dict], edge: int, step: int, count: int, max_gap: float) -> list[int]:
+    picked: list[int] = []
+    current = edge
+    while len(picked) < count:
+        neighbour = current + step
+        if not 0 <= neighbour < len(units) or _gap(units, current, neighbour) > max_gap:
+            break
+        picked.append(neighbour)
+        current = neighbour
+    return sorted(picked)
+
+
+def _pad(units: list[dict], index: int, step: int, pad: float) -> float:
+    """Pad beyond the outermost unit, never past half the gap to the unit after it."""
+    neighbour = index + step
+    if 0 <= neighbour < len(units):
+        return min(pad, max(0.0, _gap(units, index, neighbour)) / 2)
+    return pad
+
+
+def add_context(chunks: list[dict], units: list[dict], *, duration: float, context_units: int = 1,
+                pad_seconds: float = 1.0, max_gap_seconds: float = 3.0) -> list[dict]:
+    """Widen each chunk's alignment window so a unit at a chunk edge is not pinned to the parent timeline.
+
+    The window takes up to ``context_units`` neighbouring units on each side (text and audio),
+    unless the parent timeline puts more than ``max_gap_seconds`` between them, then pads
+    ``pad_seconds`` beyond the outermost unit, never past half the gap to the next unit.
+    Only the core units' times are kept; the context words just give the aligner the real
+    speech on both sides, so a core unit's first or last word can move earlier or later
+    than the parent timeline said.
+    """
+    widened = []
+    for chunk in chunks:
+        first, last = chunk["units"][0]["unitIndex"], chunk["units"][-1]["unitIndex"]
+        before = _context_side(units, first, -1, context_units, max_gap_seconds)
+        after = _context_side(units, last, 1, context_units, max_gap_seconds)
+        outer_first = before[0] if before else first
+        outer_last = after[-1] if after else last
+        start = max(0.0, float(units[outer_first]["start"]) - _pad(units, outer_first, -1, pad_seconds))
+        end = min(duration, float(units[outer_last]["end"]) + _pad(units, outer_last, 1, pad_seconds))
+        _require(end > start, "chunk_window_empty", chunk["id"])
+        tokens_before = sum(len(_unit_tokens(units[index])) for index in before)
+        tokens_after = sum(len(_unit_tokens(units[index])) for index in after)
+        text = " ".join([" ".join(str(units[index]["english"]).split()) for index in before]
+                        + [chunk["text"]]
+                        + [" ".join(str(units[index]["english"]).split()) for index in after])
+        widened.append({
+            **chunk,
+            "window": {"start": round(start, 6), "end": round(end, 6)},
+            "alignText": text,
+            "alignTokenCount": tokens_before + chunk["tokenCount"] + tokens_after,
+            "context": {"beforeUnitIds": [units[index]["sourceUnitId"] for index in before],
+                        "afterUnitIds": [units[index]["sourceUnitId"] for index in after],
+                        "tokensBefore": tokens_before, "tokensAfter": tokens_after},
+        })
+    return widened
+
+
 def _clip_audio(media: Path, out: Path, start: float, duration: float) -> None:
     _require(duration > 0, "window_empty")
     if out.exists():
@@ -221,56 +302,92 @@ def _run_adapter(runtime_python: str, adapter: Path, request: Path, result: Path
 
 def _validate_alignment(units: list[dict], chunks: list[dict], result: dict,
                         duration: float, *, max_word_seconds: float,
-                        flag_word_seconds: float) -> tuple[list[dict], list[dict]]:
+                        flag_word_seconds: float,
+                        seam_tolerance_seconds: float = 0.12) -> tuple[list[dict], list[dict]]:
+    """Check every chunk and keep only its core units' word times.
+
+    Each chunk was aligned with its context; the context words are checked for the token
+    sequence only and then dropped. Consecutive chunks are separate alignment passes, so the
+    first core word of a chunk may start a few frames before the previous chunk's last core
+    word ends: an overlap up to ``seam_tolerance_seconds`` is split at its midpoint and
+    recorded (the two units are flagged for listening); a larger one fails closed.
+    """
     by_chunk = {str(chunk.get("id")): chunk for chunk in result.get("chunks", [])
                 if isinstance(chunk, dict)}
     _require(set(by_chunk) == {chunk["id"] for chunk in chunks}, "alignment_chunk_coverage")
     aligned_units: list[dict] = []
     issues: list[dict] = []
-    previous_end = 0.0
-    for chunk in chunks:
+    previous: dict | None = None
+    previous_unit: str | None = None
+    for position, chunk in enumerate(chunks):
         payload = by_chunk[chunk["id"]]
         words = payload.get("words")
         _require(isinstance(words, list) and words, "alignment_chunk_empty", chunk["id"])
-        _require(len(words) == chunk["tokenCount"], "alignment_token_count_mismatch",
-                 f"{chunk['id']}: {len(words)} != {chunk['tokenCount']}")
-        expected = normalized_tokens(chunk["text"])
+        align_text = chunk.get("alignText", chunk["text"])
+        align_count = chunk.get("alignTokenCount", chunk["tokenCount"])
+        _require(len(words) == align_count, "alignment_token_count_mismatch",
+                 f"{chunk['id']}: {len(words)} != {align_count}")
+        expected = normalized_tokens(align_text)
         got = [token for word in words for token in normalized_tokens(str(word.get("text", "")))]
         _require(got == expected, "alignment_token_sequence_mismatch", chunk["id"])
-        for word in words:
+        skip = int((chunk.get("context") or {}).get("tokensBefore", 0))
+        core = words[skip:skip + chunk["tokenCount"]]
+        kept: list[dict] = []
+        scores: list[float | None] = []
+        for index, word in enumerate(core):
             text = str(word.get("text", "")).strip()
             _require(bool(text), "alignment_word_empty", chunk["id"])
             start, end = word.get("start"), word.get("end")
             _require(_finite(start) and _finite(end), "alignment_time_nonfinite", text)
             start, end = float(start), float(end)
             _require(0 <= start < end <= duration + 0.05, "alignment_time_out_of_bounds", text)
-            _require(start >= previous_end - 0.001, "alignment_non_monotonic", text)
-            previous_end = end
+            if previous is not None and start < previous["end"] - 0.001:
+                overlap = previous["end"] - start
+                middle = round((previous["end"] + start) / 2, 6)
+                if index > 0 or position == 0:
+                    raise TimelineError("alignment_non_monotonic", text)
+                if overlap > seam_tolerance_seconds or not previous["start"] < middle < end:
+                    raise TimelineError("alignment_seam_overlap",
+                                        f"{previous_unit}/{chunk['units'][0]['sourceUnitId']}: {overlap:.3f}s")
+                previous["end"] = middle
+                start = middle
+                issues.append({"type": "seam_overlap_resolved",
+                               "sourceUnitIds": [previous_unit, chunk["units"][0]["sourceUnitId"]],
+                               "overlapSeconds": round(overlap, 4), "boundary": middle})
             if end - start > max_word_seconds:
                 raise TimelineError("alignment_word_too_long", f"{text}: {end - start:.3f}s")
             if end - start > flag_word_seconds:
                 issues.append({"type": "word_duration_outlier", "text": text,
                                "start": round(start, 4), "end": round(end, 4),
                                "durationSeconds": round(end - start, 4)})
+            item = {"text": text, "start": round(start, 6), "end": round(end, 6)}
+            kept.append(item)
+            score = word.get("score")
+            scores.append(round(float(score), 4) if _finite(score) else None)
+            previous = item
         cursor = 0
-        for unit_index in chunk["units"]:
+        for place, unit_index in enumerate(chunk["units"]):
             unit = units[unit_index["unitIndex"]]
-            unit_words = words[cursor:cursor + unit_index["tokenCount"]]
-            cursor += unit_index["tokenCount"]
+            count = unit_index["tokenCount"]
+            unit_words = kept[cursor:cursor + count]
+            unit_scores = scores[cursor:cursor + count]
+            cursor += count
             _require(bool(unit_words), "alignment_unit_empty", unit["sourceUnitId"])
             aligned_units.append({
                 "unitIndex": unit_index["unitIndex"],
                 "sourceUnitId": unit["sourceUnitId"],
                 "english": " ".join(str(unit["english"]).split()),
-                "words": [{"text": str(word["text"]).strip(),
-                           "start": round(float(word["start"]), 6),
-                           "end": round(float(word["end"]), 6)} for word in unit_words],
+                "words": unit_words,
+                "scores": unit_scores,
                 "chunkId": chunk["id"],
+                "seamBefore": place == 0 and position > 0,
+                "seamAfter": place == len(chunk["units"]) - 1 and position < len(chunks) - 1,
             })
+            previous_unit = unit["sourceUnitId"]
     _require(len(aligned_units) == len(units), "alignment_unit_coverage")
     for aligned in aligned_units:
-        previous = aligned_units[aligned["unitIndex"] - 1] if aligned["unitIndex"] else None
-        if previous and aligned["words"][0]["start"] < previous["words"][-1]["end"] - 0.001:
+        previous_aligned = aligned_units[aligned["unitIndex"] - 1] if aligned["unitIndex"] else None
+        if previous_aligned and aligned["words"][0]["start"] < previous_aligned["words"][-1]["end"] - 0.001:
             raise TimelineError("alignment_unit_overlap", aligned["sourceUnitId"])
     return aligned_units, issues
 
@@ -302,7 +419,7 @@ def _build_manifest(parent: dict, aligned_units: list[dict], *, parent_anchor: P
     manifest["releaseEligible"] = False
     policy = copy.deepcopy(manifest.get("policy") or {})
     policy["timingBasis"] = f"{aligner}_forced_alignment"
-    policy["timelineProducer"] = f"{aligner}-timeline-v2"
+    policy["timelineProducer"] = f"{aligner}-timeline-v3"
     if rules:
         policy["timelineRules"] = rules.get("rulesVersion")
         policy["timelineRulesConfig"] = rules.get("config")
@@ -354,6 +471,8 @@ def _build_segments(aligned_units: list[dict], units: list[dict]) -> list[dict]:
             "timingQuality": "whisperx_forced_alignment_estimate",
             "requires_operator_review": True,
             "wordTimes": aligned["words"],
+            "alignment": {"chunkId": aligned["chunkId"], "seamBefore": aligned["seamBefore"],
+                          "seamAfter": aligned["seamAfter"], "wordScores": aligned["scores"]},
         })
     return segments
 
@@ -381,33 +500,87 @@ def _shift_summary(units: list[dict], aligned_units: list[dict]) -> dict:
     return {"start": block(starts), "end": block(ends)}
 
 
-def _review_rows(units: list[dict], aligned_units: list[dict], *, flag_word_seconds: float) -> list[dict]:
+# Flags that make a unit required listening before approval: something in the alignment
+# itself looks wrong. The "listen first" flags only order the page.
+REQUIRED_FLAGS = ("seam_overlap_resolved", "word_duration_outlier", "unit_over_30s")
+LISTEN_FIRST_FLAGS = ("low_edge_score", "start_shift_over_250ms", "end_shift_over_250ms")
+FLAG_LABELS = {
+    "seam_overlap_resolved": "两段对齐的交界有重叠，已取中点",
+    "word_duration_outlier": "有词特别长",
+    "unit_over_30s": "整句超过 30 秒",
+    "low_edge_score": "句首或句尾词的对齐分数低",
+    "start_shift_over_250ms": "句首比旧时间轴移动超过 0.25 秒",
+    "end_shift_over_250ms": "句尾比旧时间轴移动超过 0.25 秒",
+    "chunk_seam": "在两段对齐的交界",
+}
+REVIEW_FIELDS = ["listenOrder", "listenRequired", "unitId", "english", "chunkId",
+                 "parentStart", "parentEnd", "whisperxStart", "whisperxEnd",
+                 "startShiftSeconds", "endShiftSeconds", "pauseBeforeSeconds", "pauseAfterSeconds",
+                 "firstWordScore", "lastWordScore", "flags", "clip"]
+
+
+def _review_rows(units: list[dict], aligned_units: list[dict], issues: list[dict] | None = None, *,
+                 flag_word_seconds: float, flag_edge_score: float = 0.4) -> list[dict]:
+    """One row per unit, in unit order, with why to listen to it and in which order."""
+    resolved = {unit_id for issue in issues or [] if issue.get("type") == "seam_overlap_resolved"
+                for unit_id in issue["sourceUnitIds"]}
     rows = []
-    for unit, aligned in zip(units, aligned_units):
-        start, end = aligned["words"][0]["start"], aligned["words"][-1]["end"]
+    for position, (unit, aligned) in enumerate(zip(units, aligned_units)):
+        words, scores = aligned["words"], aligned.get("scores") or []
+        start, end = words[0]["start"], words[-1]["end"]
         start_shift = abs(float(unit["start"]) - start)
         end_shift = abs(float(unit["end"]) - end)
+        before = start - aligned_units[position - 1]["words"][-1]["end"] if position else None
+        after = (aligned_units[position + 1]["words"][0]["start"] - end
+                 if position + 1 < len(aligned_units) else None)
+        first_score = scores[0] if scores else None
+        last_score = scores[-1] if scores else None
         flags = []
+        if unit["sourceUnitId"] in resolved:
+            flags.append("seam_overlap_resolved")
+        if any(word["end"] - word["start"] > flag_word_seconds for word in words):
+            flags.append("word_duration_outlier")
+        if end - start > 30:
+            flags.append("unit_over_30s")
+        if any(score is not None and score < flag_edge_score for score in (first_score, last_score)):
+            flags.append("low_edge_score")
         if start_shift > 0.25:
             flags.append("start_shift_over_250ms")
         if end_shift > 0.25:
             flags.append("end_shift_over_250ms")
-        if end - start > 30:
-            flags.append("unit_over_30s")
-        long_words = [word for word in aligned["words"] if word["end"] - word["start"] > flag_word_seconds]
-        if long_words:
-            flags.append("word_duration_outlier")
+        if aligned.get("seamBefore") or aligned.get("seamAfter"):
+            flags.append("chunk_seam")
+        required = any(flag in REQUIRED_FLAGS for flag in flags)
+        rank = (0 if required else 1 if any(flag in LISTEN_FIRST_FLAGS for flag in flags)
+                else 2 if "chunk_seam" in flags else 3)
         rows.append({
+            "listenOrder": 0,
+            "listenRequired": required,
+            "rank": rank,
             "unitId": unit["sourceUnitId"],
             "english": " ".join(str(unit["english"]).split()),
+            "chunkId": aligned.get("chunkId"),
             "parentStart": round(float(unit["start"]), 4),
             "parentEnd": round(float(unit["end"]), 4),
             "whisperxStart": round(start, 4),
             "whisperxEnd": round(end, 4),
             "startShiftSeconds": round(start_shift, 4),
             "endShiftSeconds": round(end_shift, 4),
+            "pauseBeforeSeconds": round(before, 4) if before is not None else None,
+            "pauseAfterSeconds": round(after, 4) if after is not None else None,
+            "firstWordScore": first_score,
+            "lastWordScore": last_score,
             "flags": ";".join(flags),
+            "clip": f"review-snippets/{unit['sourceUnitId']}.wav",
+            "clipSeconds": round(end - start, 4),
+            "previousTail": " ".join(word["text"] for word in aligned_units[position - 1]["words"][-3:]) if position else "",
+            "nextHead": (" ".join(word["text"] for word in aligned_units[position + 1]["words"][:3])
+                         if position + 1 < len(aligned_units) else ""),
         })
+    order = sorted(range(len(rows)), key=lambda index: (
+        rows[index]["rank"], -max(rows[index]["startShiftSeconds"], rows[index]["endShiftSeconds"]), index))
+    for number, index in enumerate(order, start=1):
+        rows[index]["listenOrder"] = number
     return rows
 
 
@@ -415,56 +588,213 @@ def _write_review_csv(path: Path, rows: list[dict]) -> None:
     import csv
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8-sig", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["unitId", "english", "parentStart", "parentEnd",
-                                                    "whisperxStart", "whisperxEnd",
-                                                    "startShiftSeconds", "endShiftSeconds", "flags"])
+        writer = csv.DictWriter(handle, fieldnames=REVIEW_FIELDS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
 
 
-def _write_review_html(path: Path, rows: list[dict], clip: Path, snippets: Path,
-                       *, top_units: int) -> None:
-    import html as _html
-    import csv
+def _cut_review_clips(rows: list[dict], clip: Path, snippets: Path, *, offset: float = 0.0) -> None:
+    """One WAV per unit, cut at exactly the candidate start and end (no padding).
+
+    ``offset`` is the row time of the clip's first sample (the window start when the
+    rows carry media times)."""
+    import wave
     snippets.mkdir(parents=True, exist_ok=True)
-    selected = sorted(rows, key=lambda row: max(row["startShiftSeconds"], row["endShiftSeconds"]),
-                      reverse=True)[:top_units]
-    blocks = []
-    for index, row in enumerate(selected, start=1):
-        start = max(0.0, min(row["parentStart"], row["whisperxStart"]) - 0.4)
-        end = max(row["parentEnd"], row["whisperxEnd"]) + 0.8
-        name = f"unit-{index:02d}.wav"
-        target = snippets / name
-        if not target.exists():
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.4f}",
-                            "-t", f"{max(end - start, 0.3):.4f}", "-i", str(clip),
-                            "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(target)], check=True)
-        blocks.append(f"""
-        <article>
-          <h3>{index}. {_html.escape(row['unitId'])}</h3>
-          <p>{_html.escape(row['english'])}</p>
-          <audio controls preload="none" src="{_html.escape(str(target.relative_to(path.parent)))}"></audio>
-          <pre>parent   {row['parentStart']:.3f} – {row['parentEnd']:.3f}
-whisperx {row['whisperxStart']:.3f} – {row['whisperxEnd']:.3f}
-shift    start {row['startShiftSeconds']:.3f}s / end {row['endShiftSeconds']:.3f}s
-flags    {_html.escape(row['flags']) or '—'}</pre>
-        </article>""")
+    wanted = {Path(row["clip"]).name for row in rows}
+    for stale in snippets.glob("*.wav"):
+        if stale.name not in wanted:
+            stale.unlink()
+    with wave.open(str(clip), "rb") as source:
+        rate, total = source.getframerate(), source.getnframes()
+        for row in rows:
+            first = max(0, int(round((row["whisperxStart"] - offset) * rate)))
+            last = min(total, int(round((row["whisperxEnd"] - offset) * rate)))
+            source.setpos(first)
+            data = source.readframes(max(0, last - first))
+            with wave.open(str(snippets / Path(row["clip"]).name), "wb") as out:
+                out.setnchannels(source.getnchannels())
+                out.setsampwidth(source.getsampwidth())
+                out.setframerate(rate)
+                out.writeframes(data)
+
+
+REVIEW_PAGE_STYLE = """
+:root { color-scheme: dark; --bg:#111318; --panel:#1b1f27; --line:#2b3240; --text:#e7ecf3; --muted:#9aa7b8;
+        --accent:#7cc4ff; --ok:#6fd39b; --bad:#ff8a7a; --warn:#ffd27a; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+main { max-width:920px; margin:0 auto; padding:28px 18px 120px; }
+h1 { font-size:24px; margin:0 0 8px; } p { color:var(--muted); margin:6px 0; }
+.bar { position:sticky; top:0; z-index:2; background:var(--bg); padding:10px 0; border-bottom:1px solid var(--line); }
+.bar .stats { display:flex; flex-wrap:wrap; gap:14px; margin:6px 0; }
+.bar button, .unit button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px;
+        padding:6px 10px; font:inherit; font-size:14px; cursor:pointer; }
+.bar button.on, .unit button.on { border-color:var(--accent); color:var(--accent); }
+.unit button.on.ok { border-color:var(--ok); color:var(--ok); } .unit button.on.bad { border-color:var(--bad); color:var(--bad); }
+.unit { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin:12px 0; }
+.unit.required { border-left:4px solid var(--warn); }
+.unit h3 { margin:0 0 4px; font-size:15px; font-weight:600; } .unit .en { color:var(--text); margin:4px 0; }
+.unit .ctx { color:var(--muted); font-size:13px; } .unit audio { width:100%; margin:6px 0; }
+.unit .meta { color:var(--muted); font-size:13px; font-family:ui-monospace,Menlo,monospace; }
+.unit .flags span { display:inline-block; font-size:12px; color:var(--warn); border:1px solid #5a4a22; border-radius:6px; padding:0 6px; margin:2px 4px 2px 0; }
+.unit .decide { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.unit input { width:100%; margin-top:6px; background:#0d1015; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; font-size:14px; }
+.heard { font-size:13px; color:var(--muted); } .heard.done { color:var(--ok); }
+"""
+
+REVIEW_PAGE_SCRIPT = r"""
+const DATA = JSON.parse(document.getElementById('data').textContent);
+const KEY = 'whisperx-timeline-listening:' + DATA.anchorManifestSha256;
+const BIN = 0.1, HEARD = DATA.heardFraction;
+const DECISIONS = [['ok', '对', 'ok'], ['start_early', '开头带了上一句', 'bad'], ['start_late', '开头被切', 'bad'],
+                   ['end_early', '结尾被切', 'bad'], ['end_late', '结尾带了下一句', 'bad'], ['other', '其他（写备注）', 'bad']];
+let state = {};
+try { state = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (error) { state = {}; }
+let filter = 'all';
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (error) {} };
+const entry = (id) => state[id] || (state[id] = {decision: null, note: '', bins: '', played: 0});
+const bins = (row) => Math.max(1, Math.ceil(row.clipSeconds / BIN));
+function heard(row) {
+  const e = state[row.unitId]; if (!e || !e.bins) return 0;
+  let count = 0; for (let i = 0; i < bins(row); i++) if (e.bins[i] === '1') count++;
+  return count / bins(row);
+}
+function mark(row, from, to) {
+  const e = entry(row.unitId), n = bins(row), cells = e.bins.padEnd(n, '0').split('');
+  for (let i = Math.max(0, Math.floor(from / BIN)); i <= Math.min(n - 1, Math.floor(to / BIN)); i++) cells[i] = '1';
+  e.bins = cells.join('');
+}
+const listened = (row) => (state[row.unitId] || {}).decision === 'ok' && heard(row) >= HEARD;
+const problem = (row) => { const d = (state[row.unitId] || {}).decision; return d && d !== 'ok'; };
+function summary() {
+  const required = DATA.rows.filter((r) => r.listenRequired);
+  const done = DATA.rows.filter(listened).length, requiredDone = required.filter(listened).length;
+  const problems = DATA.rows.filter(problem).length;
+  const need = Math.min(DATA.minListenedUnits, DATA.rows.length);
+  const ready = problems === 0 && requiredDone === required.length && done >= need;
+  document.getElementById('stats').innerHTML =
+    `<span>已听并判「对」：<b>${done}</b> / ${DATA.rows.length} 句</span>` +
+    `<span>必听：<b>${requiredDone}</b> / ${required.length}</span>` +
+    `<span>有问题：<b>${problems}</b></span>` +
+    `<span>${ready ? '✓ 可以导出去批准' : `批准需要：必听全部听完、至少 ${need} 句听完判「对」、没有问题句`}</span>`;
+}
+function card(row) {
+  const e = state[row.unitId] || {};
+  const el = document.createElement('article');
+  el.className = 'unit' + (row.listenRequired ? ' required' : '');
+  el.id = 'unit-' + row.unitId;
+  const flags = row.flags ? row.flags.split(';').map((f) => `<span>${DATA.flagLabels[f] || f}</span>`).join('') : '';
+  el.innerHTML = `<h3>${row.listenOrder}. ${row.unitId}${row.listenRequired ? ' · 必听' : ''}</h3>
+    <div class="flags">${flags}</div>
+    <p class="ctx">${row.previousTail ? '上一句结尾：…' + esc(row.previousTail) : '（窗口开头）'}</p>
+    <p class="en">${esc(row.english)}</p>
+    <p class="ctx">${row.nextHead ? '下一句开头：' + esc(row.nextHead) + '…' : '（窗口结尾）'}</p>
+    <audio controls preload="none" src="${row.clip}"></audio>
+    <div class="meta">新 ${row.whisperxStart.toFixed(3)} – ${row.whisperxEnd.toFixed(3)} s · 旧 ${row.parentStart.toFixed(3)} – ${row.parentEnd.toFixed(3)} s · 句首移 ${row.startShiftSeconds.toFixed(3)} s · 句尾移 ${row.endShiftSeconds.toFixed(3)} s</div>
+    <div class="heard"></div>
+    <div class="decide"></div>
+    <input placeholder="备注：听到了什么（选「其他」时写清楚）" value="${esc(e.note || '')}">`;
+  const audio = el.querySelector('audio');
+  let last = 0;
+  audio.addEventListener('play', () => { last = audio.currentTime; });
+  audio.addEventListener('seeked', () => { last = audio.currentTime; });
+  audio.addEventListener('timeupdate', () => {
+    const now = audio.currentTime, step = now - last;
+    if (!audio.paused && !audio.seeking && audio.playbackRate === 1 && step > 0 && step < 1.5) { mark(row, last, now); entry(row.unitId).played += step; refresh(); }
+    last = now;
+  });
+  audio.addEventListener('ended', () => { if (audio.playbackRate === 1) mark(row, last, row.clipSeconds); refresh(); });
+  const decide = el.querySelector('.decide');
+  for (const [value, label, kind] of DECISIONS) {
+    const button = document.createElement('button');
+    button.textContent = label; button.dataset.value = value; button.className = kind;
+    button.addEventListener('click', () => { entry(row.unitId).decision = value; refresh(); });
+    decide.appendChild(button);
+  }
+  el.querySelector('input').addEventListener('input', (event) => { entry(row.unitId).note = event.target.value; save(); });
+  function refresh() {
+    const current = (state[row.unitId] || {}).decision, part = heard(row);
+    for (const button of decide.children) button.classList.toggle('on', button.dataset.value === current);
+    const label = el.querySelector('.heard');
+    label.textContent = `已听 ${Math.round(part * 100)}%` + (part >= HEARD ? '' : `（需要 ${Math.round(HEARD * 100)}% 才算听过）`);
+    label.classList.toggle('done', part >= HEARD);
+    save(); summary();
+  }
+  refresh();
+  return el;
+}
+function esc(text) { return String(text).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]); }
+function render() {
+  const list = document.getElementById('list'); list.innerHTML = '';
+  const rows = [...DATA.rows].sort((a, b) => a.listenOrder - b.listenOrder).filter((row) =>
+    filter === 'all' || (filter === 'required' && row.listenRequired) || (filter === 'todo' && !listened(row) && !problem(row)) ||
+    (filter === 'problems' && problem(row)));
+  for (const row of rows) list.appendChild(card(row));
+  for (const button of document.querySelectorAll('[data-filter]')) button.classList.toggle('on', button.dataset.filter === filter);
+  summary();
+}
+document.querySelectorAll('[data-filter]').forEach((button) => button.addEventListener('click', () => { filter = button.dataset.filter; render(); }));
+document.getElementById('export').addEventListener('click', () => {
+  const units = {};
+  for (const row of DATA.rows) {
+    const e = state[row.unitId];
+    if (!e || (!e.decision && !(e.bins || '').includes('1'))) continue;
+    units[row.unitId] = {decision: e.decision, note: e.note || '', heardFraction: Number(heard(row).toFixed(3)),
+                         playedSeconds: Number((e.played || 0).toFixed(2)), clipSeconds: row.clipSeconds};
+  }
+  const out = {schemaVersion: DATA.listeningSchema, anchorManifestSha256: DATA.anchorManifestSha256,
+               wordsSha256: DATA.wordsSha256, exportedAt: new Date().toISOString(), units};
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], {type: 'application/json'}));
+  link.download = 'timeline-listening.json'; link.click();
+});
+render();
+"""
+
+
+def _write_review_html(path: Path, rows: list[dict], *, anchor_manifest_sha: str, words_sha: str,
+                       min_listened_units: int) -> None:
+    """The listening page: every unit, in listening order, each clip cut at the candidate edges.
+
+    The page records per unit the reviewer's decision and how much of the clip actually
+    played, keeps it in the browser, and exports ``timeline-listening.json``; ``--approve``
+    takes that file. A clip that starts with the end of the previous sentence or cuts the
+    first word means the start is wrong; the same at the end.
+    """
+    data = {
+        "listeningSchema": LISTENING_SCHEMA,
+        "anchorManifestSha256": anchor_manifest_sha,
+        "wordsSha256": words_sha,
+        "minListenedUnits": min_listened_units,
+        "heardFraction": HEARD_FRACTION,
+        "flagLabels": FLAG_LABELS,
+        "rows": [{key: row[key] for key in ("listenOrder", "listenRequired", "unitId", "english", "flags", "clip",
+                                            "clipSeconds", "whisperxStart", "whisperxEnd", "parentStart", "parentEnd",
+                                            "startShiftSeconds", "endShiftSeconds", "previousTail", "nextHead")}
+                 for row in rows],
+    }
+    payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    required = sum(1 for row in rows if row["listenRequired"])
     page = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<title>WhisperX timeline review</title>
-<style>
-:root {{ color-scheme: dark; --bg:#111318; --panel:#1b1f27; --text:#e7ecf3; --muted:#9aa7b8; --accent:#7cc4ff; }}
-body {{ margin:0; background:var(--bg); color:var(--text); font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }}
-main {{ max-width:900px; margin:0 auto; padding:32px 20px 80px; }}
-h1 {{ font-size:25px; }} p {{ color:var(--muted); }}
-article {{ background:var(--panel); border:1px solid #2b3240; border-radius:12px; padding:14px 16px; margin:14px 0; }}
-article h3 {{ margin:0 0 6px; font-size:16px; }} audio {{ width:100%; margin:6px 0; }}
-pre {{ background:#0d1015; padding:10px; border-radius:8px; color:#d6e2f0; overflow:auto; }}
-</style><main>
-<h1>WhisperX timeline review</h1>
-<p>这是 Layer 1 时间轴候选的人工听审页。先听片段，再看时间；确认每个词/句边界后，
-用 <code>--approve</code> 写批准包。机器审核不是人工批准。</p>
-{''.join(blocks)}
-</main></html>"""
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhisperX 时间轴听审</title>
+<style>{REVIEW_PAGE_STYLE}</style>
+<main>
+<h1>时间轴听审</h1>
+<p>每段音频<b>正好</b>从新时间轴的句首切到句尾，没有前后垫音。听开头：有没有带上一句的尾音、第一个词有没有被切掉一点；听结尾：最后一个词有没有被切掉、有没有带下一句的开头。卡片按要听的先后排：必听（{required} 句）在最前，然后是句首或句尾分数低、比旧时间轴移动大的句子，再后是两段对齐交界的句子。</p>
+<p>判断会存在这个浏览器里；听完点「导出」，把下载的 <code>timeline-listening.json</code> 交给 <code>--approve --review-file</code>。页面记录每段以 1 倍速实际播放了多少（快放不算听过），批准收据只写真正听过的句子；判了任何一句有问题就不能批准。机器审核不是人工批准。</p>
+<div class="bar">
+  <div class="stats" id="stats"></div>
+  <button data-filter="all">全部</button> <button data-filter="required">必听</button>
+  <button data-filter="todo">没听完</button> <button data-filter="problems">有问题</button>
+  <button id="export">导出 timeline-listening.json</button>
+</div>
+<div id="list"></div>
+</main>
+<script id="data" type="application/json">{payload}</script>
+<script>{REVIEW_PAGE_SCRIPT}</script>
+</html>
+"""
     path.write_text(page, encoding="utf-8")
 
 
@@ -482,8 +812,7 @@ def _build_package(parent: dict, *, manifest_path: Path, manifest: dict,
     package["source"] = copy.deepcopy(parent["source"])
     package["transcript"] = {
         **(copy.deepcopy(parent.get("transcript") or {})),
-        "model": "whisperx",
-        "textModel": (parent.get("transcript") or {}).get("textModel", "gpt-4o-transcribe"),
+        "model": "whisperx",                 # the timeline-package marker sfa.py looks for, whichever aligner ran
         "artifact": words_artifact,
         "note": "WhisperX wav2vec2 forced alignment of the frozen approved text; text unchanged.",
     }
@@ -560,6 +889,7 @@ def _build_receipt(*, parent_package_path: Path, parent_package: dict,
             f"{aligner_label} times are forced-alignment estimates, not human word-level Gold.",
             "Boundary rules are deterministic post-processing of that estimate; they are not human timing Gold either.",
             "A machine review is never human approval.",
+            "The approval receipt names the units the reviewer actually heard; the others are not individually heard.",
             "Changing the Layer 1 timeline invalidates every locale; rebuild downstream for a new run.",
         ],
         "aligner": aligner,
@@ -591,6 +921,7 @@ def _build_receipt(*, parent_package_path: Path, parent_package: dict,
         },
         "structure": {
             **structure_counts,
+            "seamOverlapsResolved": sum(1 for issue in issues if issue.get("type") == "seam_overlap_resolved"),
             "maxWordSeconds": round(max((word["end"] - word["start"] for unit in aligned_units
                                          for word in unit["words"]), default=0.0), 6),
         },
@@ -612,6 +943,103 @@ def _build_receipt(*, parent_package_path: Path, parent_package: dict,
             "reviewFileSha256": sha256_file(review_csv),
         },
     }
+
+
+def _align(args: argparse.Namespace, units: list[dict], *, duration: float, clip: Path, out: Path,
+           aligner: str, runtime_python: str, adapter: Path) -> dict:
+    """Align window-relative units with context windows, then apply the deterministic rules.
+
+    Shared by the English Source Package path and the anchor-manifest path. Returns the
+    aligned units (window-relative), the alignment issues, the rules report, the raw
+    adapter result and the runtime identity bound into the receipt and the manifest.
+    """
+    chunks = build_chunks(units, target_seconds=args.chunk_target_seconds,
+                          max_seconds=args.chunk_max_seconds, gap_seconds=args.chunk_gap_seconds)
+    window_policy = {"contextUnits": args.context_units, "contextPadSeconds": args.context_pad_seconds,
+                     "contextMaxGapSeconds": args.context_max_gap_seconds,
+                     "seamToleranceSeconds": args.seam_tolerance_seconds}
+    chunks = add_context(chunks, units, duration=duration, context_units=args.context_units,
+                         pad_seconds=args.context_pad_seconds, max_gap_seconds=args.context_max_gap_seconds)
+    request = {
+        "schemaVersion": REQUEST_SCHEMA,
+        "audio": str(clip),
+        "language": args.language,
+        "device": args.device,
+        "chunks": [{"id": chunk["id"], "start": chunk["window"]["start"], "end": chunk["window"]["end"],
+                    "text": chunk["alignText"], "tokenCount": chunk["alignTokenCount"],
+                    "core": {"start": chunk["start"], "end": chunk["end"],
+                             "sourceUnitIds": [unit["sourceUnitId"] for unit in chunk["units"]]},
+                    "context": chunk["context"]} for chunk in chunks],
+        "alignmentWindow": window_policy,
+    }
+    request_path = out / "runtime-request.json"
+    write_json(request_path, request)
+    result_path = out / "runtime-result.json"
+    result = _run_adapter(runtime_python, adapter, request_path, result_path,
+                          device=args.device, language=args.language)
+    aligned_units, issues = _validate_alignment(units, chunks, result, duration,
+                                                max_word_seconds=args.max_word_seconds,
+                                                flag_word_seconds=args.flag_word_seconds,
+                                                seam_tolerance_seconds=args.seam_tolerance_seconds)
+    rules_config = {
+        "snap": bool(args.snap),
+        "snapMaxShiftSeconds": args.snap_max_shift,
+        "snapMaxDistanceSeconds": args.snap_max_distance,
+        "snapMinSilenceSeconds": args.snap_min_silence,
+        "silenceThresholdDb": args.silence_threshold_db,
+        "silenceMinSeconds": args.silence_min_seconds,
+        "minWordSeconds": args.min_word_seconds,
+    }
+    silences: list[dict] = []
+    if rules_config["snap"]:
+        silences = timeline_rules.detect_silence(
+            clip, threshold_db=args.silence_threshold_db, min_seconds=args.silence_min_seconds)
+    aligned_units, rules = timeline_rules.apply(
+        aligned_units, silences=silences, window_start=0.0, duration=duration, config=rules_config)
+    for code in ("zeroOrNegativeDuration", "overlappingAdjacentPairs", "nonMonotonicStarts"):
+        _require(rules["structure"][code] == 0, "rules_structure_violation", f"{code}={rules['structure'][code]}")
+    runtime = {
+        **(result.get("model") or {}),
+        "runtimePython": runtime_python,
+        "adapter": str(adapter),
+        "adapterSha256": sha256_file(adapter),
+        "requestSha256": sha256_file(request_path),
+        "resultSha256": sha256_file(result_path),
+        "device": args.device,
+        "language": args.language,
+        "producerVersion": f"{aligner}-timeline-v3",
+        "aligner": aligner,
+        "alignmentWindow": window_policy,
+    }
+    return {"alignedUnits": aligned_units, "issues": issues, "rules": rules, "result": result,
+            "runtime": runtime}
+
+
+def _write_listening_page(out: Path, units: list[dict], aligned_units: list[dict], issues: list[dict], *,
+                          clip: Path, clip_offset: float, manifest_path: Path, words_sha: str,
+                          args: argparse.Namespace) -> tuple[list[dict], Path, Path, dict]:
+    """Write the review CSV, the exact-boundary clips and the listening page.
+
+    ``clip_offset`` is the media time of the clip's first sample: unit times in the rows
+    are what the manifest says, the clips are cut from the window clip.
+    """
+    rows = _review_rows(units, aligned_units, issues, flag_word_seconds=args.flag_word_seconds,
+                        flag_edge_score=args.flag_edge_score)
+    review_csv = out / "timeline-review.csv"
+    _write_review_csv(review_csv, rows)
+    review_html = out / "timeline-review.html"
+    if args.review_snippets:
+        _cut_review_clips(rows, clip, out / "review-snippets", offset=clip_offset)
+    _write_review_html(review_html, rows, anchor_manifest_sha=sha256_file(manifest_path),
+                       words_sha=words_sha, min_listened_units=args.min_listened_units)
+    policy = {
+        "requiredUnitIds": [row["unitId"] for row in rows if row["listenRequired"]],
+        "minListenedUnits": min(args.min_listened_units, len(rows)),
+        "heardFraction": HEARD_FRACTION,
+        "flagEdgeScore": args.flag_edge_score,
+        "clips": "exact candidate unit start/end, no padding" if args.review_snippets else "not cut",
+    }
+    return rows, review_csv, review_html, policy
 
 
 def _validate_parent(package_path: Path, package: dict, media_path: Path | None) -> tuple[dict, Path, Path, dict, float, float]:
@@ -657,62 +1085,19 @@ def run_candidate(args: argparse.Namespace) -> int:
         "COHERE_PYTHON" if aligner == "cohere" else "WHISPERX_PYTHON", "")
     adapter = (args.adapter or Path("tools") / "ops" / f"{aligner}_align_runtime.py").resolve()
     parent_anchor_sha = sha256_file(parent_anchor_path)
-    chunks = build_chunks(units, target_seconds=args.chunk_target_seconds,
-                          max_seconds=args.chunk_max_seconds, gap_seconds=args.chunk_gap_seconds)
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     clip = out / "source-clip.wav"
     _clip_audio(media_path, clip, window_start, duration)
-    request = {
-        "schemaVersion": REQUEST_SCHEMA,
-        "audio": str(clip),
-        "language": args.language,
-        "device": args.device,
-        "chunks": [{"id": chunk["id"], "start": chunk["start"], "end": chunk["end"],
-                    "text": chunk["text"], "tokenCount": chunk["tokenCount"]} for chunk in chunks],
-    }
-    request_path = out / "runtime-request.json"
-    write_json(request_path, request)
-    result_path = out / "runtime-result.json"
-    result = _run_adapter(runtime_python, adapter, request_path, result_path,
-                          device=args.device, language=args.language)
-    aligned_units, issues = _validate_alignment(units, chunks, result, duration,
-                                                max_word_seconds=args.max_word_seconds,
-                                                flag_word_seconds=args.flag_word_seconds)
-    rules_config = {
-        "snap": bool(args.snap),
-        "snapMaxShiftSeconds": args.snap_max_shift,
-        "snapMaxDistanceSeconds": args.snap_max_distance,
-        "snapMinSilenceSeconds": args.snap_min_silence,
-        "silenceThresholdDb": args.silence_threshold_db,
-        "silenceMinSeconds": args.silence_min_seconds,
-        "minWordSeconds": args.min_word_seconds,
-    }
-    silences: list[dict] = []
-    if rules_config["snap"]:
-        silences = timeline_rules.detect_silence(
-            clip, threshold_db=args.silence_threshold_db, min_seconds=args.silence_min_seconds)
-    aligned_units, rules = timeline_rules.apply(
-        aligned_units, silences=silences, window_start=0.0, duration=duration, config=rules_config)
-    for code in ("zeroOrNegativeDuration", "overlappingAdjacentPairs", "nonMonotonicStarts"):
-        _require(rules["structure"][code] == 0, "rules_structure_violation", f"{code}={rules['structure'][code]}")
+    aligned = _align(args, units, duration=duration, clip=clip, out=out, aligner=aligner,
+                     runtime_python=runtime_python, adapter=adapter)
+    aligned_units, issues, rules = aligned["alignedUnits"], aligned["issues"], aligned["rules"]
+    result, runtime = aligned["result"], aligned["runtime"]
     text_sha = sha256_json([" ".join(str(unit["english"]).split()) for unit in units])
     words = _build_flat_words(aligned_units)
     words_path = out / f"{aligner}-words.json"
     write_json(words_path, words)
     words_sha = sha256_file(words_path)
-    runtime = {
-        **(result.get("model") or {}),
-        "runtimePython": runtime_python,
-        "adapter": str(adapter),
-        "adapterSha256": sha256_file(adapter),
-        "requestSha256": sha256_file(request_path),
-        "resultSha256": sha256_file(result_path),
-        "device": args.device,
-        "language": args.language,
-        "producerVersion": f"{aligner}-timeline-v2",
-        "aligner": aligner,
-    }
     new_manifest = _build_manifest(
         manifest, aligned_units, parent_anchor=parent_anchor_path,
         parent_anchor_sha=parent_anchor_sha, words_sha=words_sha, text_sha=text_sha,
@@ -726,15 +1111,9 @@ def run_candidate(args: argparse.Namespace) -> int:
     segments_path = out / f"{aligner}-aligned-segments.json"
     write_json(segments_path, _build_segments(aligned_units, units))
     shifts = _shift_summary(units, aligned_units)
-    review_rows = _review_rows(units, aligned_units, flag_word_seconds=args.flag_word_seconds)
-    review_csv = out / "timeline-review.csv"
-    _write_review_csv(review_csv, review_rows)
-    review_html = out / "timeline-review.html"
-    if args.review_snippets:
-        _write_review_html(review_html, review_rows, clip, out / "review-snippets",
-                           top_units=args.review_top_units)
-    else:
-        review_html.write_text("<html><body><p>Review snippets disabled.</p></body></html>", encoding="utf-8")
+    review_rows, review_csv, review_html, listening_policy = _write_listening_page(
+        out, units, aligned_units, issues, clip=clip, clip_offset=0.0, manifest_path=manifest_path,
+        words_sha=words_sha, args=args)
     package = _build_package(
         parent_package, manifest_path=manifest_path, manifest=new_manifest,
         words_path=words_path, review_csv=review_csv,
@@ -755,11 +1134,14 @@ def run_candidate(args: argparse.Namespace) -> int:
         runtime=runtime, result=result, units=units, aligned_units=aligned_units,
         shifts=shifts, issues=issues, approved=False, reviewer=None, reviewed_at=None,
         aligner=aligner, rules=rules)
+    receipt["review"] = listening_policy
     write_json(out / f"{aligner}-timeline-receipt.json", receipt)
     print(json.dumps({
         "out": str(out), "status": receipt["status"], "units": len(units), "words": len(words),
         "startShiftP50Seconds": shifts["start"]["p50"], "startShiftP95Seconds": shifts["start"]["p95"],
         "unitsOver250ms": shifts["start"]["over250ms"], "issues": len(issues),
+        "seamOverlapsResolved": sum(1 for issue in issues if issue["type"] == "seam_overlap_resolved"),
+        "requiredListening": len(listening_policy["requiredUnitIds"]),
         "review": str(review_html),
     }, ensure_ascii=False))
     return 0
@@ -841,7 +1223,7 @@ def _build_anchor_manifest(parent: dict, aligned_units: list[dict], *, parent_pa
     manifest["releaseEligible"] = False
     policy = copy.deepcopy(manifest.get("policy") or {})
     policy["timingBasis"] = f"{aligner}_forced_alignment"
-    policy["timelineProducer"] = f"{aligner}-timeline-v2"
+    policy["timelineProducer"] = f"{aligner}-timeline-v3"
     policy["timelineRules"] = rules.get("rulesVersion")
     policy["timelineRulesConfig"] = rules.get("config")
     manifest["policy"] = policy
@@ -886,6 +1268,7 @@ def _build_anchor_receipt(*, parent_path: Path, parent_manifest: dict, manifest_
             f"{aligner} times are forced-alignment estimates, not human word-level Gold.",
             "Boundary rules are deterministic post-processing of that estimate.",
             "A machine review is never human approval.",
+            "The approval receipt names the units the reviewer actually heard; the others are not individually heard.",
             "Changing this timeline invalidates every locale built from the manifest.",
         ],
         "parent": {
@@ -914,6 +1297,7 @@ def _build_anchor_receipt(*, parent_path: Path, parent_manifest: dict, manifest_
         },
         "structure": {
             **structure_counts,
+            "seamOverlapsResolved": sum(1 for issue in issues if issue.get("type") == "seam_overlap_resolved"),
             "maxWordSeconds": round(max((word["end"] - word["start"] for unit in aligned_units
                                          for word in unit["words"]), default=0.0), 6),
         },
@@ -948,64 +1332,20 @@ def run_anchor_candidate(args: argparse.Namespace) -> int:
         "COHERE_PYTHON" if aligner == "cohere" else "WHISPERX_PYTHON", "")
     adapter = (args.adapter or Path("tools") / "ops" / f"{aligner}_align_runtime.py").resolve()
     relative = _shift_units(units, -window_start)
-    chunks = build_chunks(relative, target_seconds=args.chunk_target_seconds,
-                          max_seconds=args.chunk_max_seconds, gap_seconds=args.chunk_gap_seconds)
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     clip = out / "source-clip.wav"
     _clip_audio(media_path, clip, window_start, duration)
-    request = {
-        "schemaVersion": REQUEST_SCHEMA,
-        "audio": str(clip),
-        "language": args.language,
-        "device": args.device,
-        "chunks": [{"id": chunk["id"], "start": chunk["start"], "end": chunk["end"],
-                    "text": chunk["text"], "tokenCount": chunk["tokenCount"]} for chunk in chunks],
-    }
-    request_path = out / "runtime-request.json"
-    write_json(request_path, request)
-    result_path = out / "runtime-result.json"
-    result = _run_adapter(runtime_python, adapter, request_path, result_path,
-                          device=args.device, language=args.language)
-    aligned_relative, issues = _validate_alignment(
-        relative, chunks, result, duration, max_word_seconds=args.max_word_seconds,
-        flag_word_seconds=args.flag_word_seconds)
-    rules_config = {
-        "snap": bool(args.snap),
-        "snapMaxShiftSeconds": args.snap_max_shift,
-        "snapMaxDistanceSeconds": args.snap_max_distance,
-        "snapMinSilenceSeconds": args.snap_min_silence,
-        "silenceThresholdDb": args.silence_threshold_db,
-        "silenceMinSeconds": args.silence_min_seconds,
-        "minWordSeconds": args.min_word_seconds,
-    }
-    silences: list[dict] = []
-    if rules_config["snap"]:
-        silences = timeline_rules.detect_silence(
-            clip, threshold_db=args.silence_threshold_db, min_seconds=args.silence_min_seconds)
-    aligned_relative, rules = timeline_rules.apply(
-        aligned_relative, silences=silences, window_start=0.0, duration=duration, config=rules_config)
-    for code in ("zeroOrNegativeDuration", "overlappingAdjacentPairs", "nonMonotonicStarts"):
-        _require(rules["structure"][code] == 0, "rules_structure_violation",
-                 f"{code}={rules['structure'][code]}")
+    aligned = _align(args, relative, duration=duration, clip=clip, out=out, aligner=aligner,
+                     runtime_python=runtime_python, adapter=adapter)
+    aligned_relative, issues, rules = aligned["alignedUnits"], aligned["issues"], aligned["rules"]
+    result, runtime = aligned["result"], aligned["runtime"]
     aligned_units = _shift_units(aligned_relative, window_start)
     text_sha = sha256_json([" ".join(str(unit["english"]).split()) for unit in units])
     words = _build_flat_words(aligned_units)
     words_path = out / f"{aligner}-words.json"
     write_json(words_path, words)
     words_sha = sha256_file(words_path)
-    runtime = {
-        **(result.get("model") or {}),
-        "runtimePython": runtime_python,
-        "adapter": str(adapter),
-        "adapterSha256": sha256_file(adapter),
-        "requestSha256": sha256_file(request_path),
-        "resultSha256": sha256_file(result_path),
-        "device": args.device,
-        "language": args.language,
-        "producerVersion": f"{aligner}-timeline-v2",
-        "aligner": aligner,
-    }
     new_manifest = _build_anchor_manifest(
         manifest, aligned_units, parent_path=manifest_path,
         parent_sha=sha256_file(manifest_path), words_sha=words_sha, text_sha=text_sha,
@@ -1016,16 +1356,9 @@ def run_anchor_candidate(args: argparse.Namespace) -> int:
     segments_path = out / f"{aligner}-aligned-segments.json"
     write_json(segments_path, _build_segments(aligned_units, units))
     shifts = _shift_summary(units, aligned_units)
-    review_rows = _review_rows(units, aligned_units, flag_word_seconds=args.flag_word_seconds)
-    review_csv = out / "timeline-review.csv"
-    _write_review_csv(review_csv, review_rows)
-    review_html = out / "timeline-review.html"
-    if args.review_snippets:
-        _write_review_html(review_html, review_rows, clip, out / "review-snippets",
-                           top_units=args.review_top_units)
-    else:
-        review_html.write_text("<html><body><p>Review snippets disabled.</p></body></html>",
-                               encoding="utf-8")
+    review_rows, review_csv, review_html, listening_policy = _write_listening_page(
+        out, units, aligned_units, issues, clip=clip, clip_offset=window_start, manifest_path=manifest_out,
+        words_sha=words_sha, args=args)
     receipt = _build_anchor_receipt(
         parent_path=manifest_path, parent_manifest=manifest, manifest_path=manifest_out,
         manifest=new_manifest, words_path=words_path, segments_path=segments_path,
@@ -1033,6 +1366,7 @@ def run_anchor_candidate(args: argparse.Namespace) -> int:
         result=result, units=units, aligned_units=aligned_units, shifts=shifts,
         issues=issues, aligner=aligner, rules=rules,
         window={"start": window_start, "end": window_end})
+    receipt["review"] = listening_policy
     write_json(out / f"{aligner}-timeline-receipt.json", receipt)
     print(json.dumps({
         "out": str(out), "mode": "anchor_manifest", "status": receipt["status"],
@@ -1040,6 +1374,8 @@ def run_anchor_candidate(args: argparse.Namespace) -> int:
         "startShiftP50Seconds": shifts["start"]["p50"],
         "startShiftP95Seconds": shifts["start"]["p95"],
         "unitsOver250ms": shifts["start"]["over250ms"], "issues": len(issues),
+        "seamOverlapsResolved": sum(1 for issue in issues if issue["type"] == "seam_overlap_resolved"),
+        "requiredListening": len(listening_policy["requiredUnitIds"]),
         "review": str(review_html),
     }, ensure_ascii=False))
     return 0
@@ -1073,12 +1409,21 @@ def _check_anchor(out: Path, paths: dict[str, Path], receipt: dict) -> int:
                 errors.append("word_timeline_invalid")
                 break
             previous = end
+    html_ref = (receipt.get("outputs") or {}).get("reviewHtml") or {}
+    html_path = out / "timeline-review.html"
+    expect(html_path.is_file() and html_ref.get("sha256") == sha256_file(html_path), "reviewHtml_sha")
     approved_path = out / "anchor-manifest.approved.json"
     if approved_path.exists():
         approved = read_json(approved_path, "approved manifest")
         expect(approved.get("status") == "timing_approved", "approved_status")
         expect((approved.get("input") or {}).get("wordsSha256") == sha256_file(paths["words"]),
                "approved_words_binding")
+        approval = read_json(out / "timeline-approval-receipt.json", "approval receipt")
+        listened = (approval.get("listening") or {}).get("file") or {}
+        if listened:
+            listened_path = resolve_path(listened.get("path", ""))
+            expect(listened_path.is_file() and sha256_file(listened_path) == listened.get("sha256")
+                   == approval.get("reviewFileSha256"), "listening_file_sha")
     print(json.dumps({"out": str(out), "status": "pass" if not errors else "fail",
                       "errors": sorted(set(errors))}, ensure_ascii=False))
     return 0 if not errors else 1
@@ -1091,10 +1436,16 @@ def _approve_anchor(out: Path, paths: dict[str, Path], receipt: dict,
              "candidate_manifest_changed")
     _require(receipt["outputs"]["words"]["sha256"] == sha256_file(paths["words"]),
              "candidate_words_changed")
-    review_csv = (args.review_file or paths["reviewCsv"]).resolve()
-    _require(review_csv.is_file(), "review_file_missing", str(review_csv))
     manifest = read_json(paths["manifest"], "candidate manifest")
+    review_file = (args.review_file or out / "timeline-listening.json").resolve()
+    _require(review_file.is_file(), "listening_file_missing",
+             f"{review_file}: listen on timeline-review.html, press export, pass the file with --review-file")
+    listening = _listening_summary(review_file, paths["manifest"], manifest, receipt)
     aligner = str(receipt.get("aligner") or "cohere")
+    basis = (f"Word alignment approved after listening to {listening['heardUnitCount']} of "
+             f"{listening['unitCount']} units at exactly the candidate boundaries "
+             f"({listening['mode']}; every required unit heard). Units not listed in "
+             "listening.heardUnitIds were not individually heard.")
     approval = {
         "schemaVersion": "sermon-anchor-timeline-approval-v1",
         "status": "approved",
@@ -1104,11 +1455,13 @@ def _approve_anchor(out: Path, paths: dict[str, Path], receipt: dict,
         "aligner": aligner,
         "anchorManifestSha256": sha256_file(paths["manifest"]),
         "alignedWordsSha256": sha256_file(paths["words"]),
-        "reviewFile": str(review_csv),
-        "reviewFileSha256": sha256_file(review_csv),
+        "wordAlignmentBasis": basis,
+        "reviewFile": str(review_file),
+        "reviewFileSha256": sha256_file(review_file),
+        "listening": listening,
         "candidateReceipt": _evidence(paths["receipt"]),
         "note": "Operator approved the timing-only anchor revision; English text and unit IDs "
-                "inherit the parent manifest. Listen to timeline-review.html before this runs.",
+                "inherit the parent manifest. " + basis,
     }
     approval_path = out / "timeline-approval-receipt.json"
     write_json(approval_path, approval)
@@ -1118,6 +1471,8 @@ def _approve_anchor(out: Path, paths: dict[str, Path], receipt: dict,
         "humanApproval": True,
         "reviewer": args.approve,
         "reviewedAt": args.approved_at,
+        "basis": basis,
+        "heardUnitIds": listening["heardUnitIds"],
         "evidence": _evidence(approval_path, approval),
     }
     human = copy.deepcopy(approved.get("humanReview") or {})
@@ -1126,7 +1481,8 @@ def _approve_anchor(out: Path, paths: dict[str, Path], receipt: dict,
     approved_path = out / "anchor-manifest.approved.json"
     write_json(approved_path, approved)
     print(json.dumps({"out": str(out), "status": approved["status"],
-                      "manifest": str(approved_path), "units": len(approved["sourceUnits"])},
+                      "manifest": str(approved_path), "units": len(approved["sourceUnits"]),
+                      "heardUnits": listening["heardUnitCount"], "mode": listening["mode"]},
                      ensure_ascii=False))
     return 0
 
@@ -1152,6 +1508,54 @@ def _candidate_paths(out: Path) -> dict[str, Path]:
     }
 
 
+def _listening_summary(path: Path, manifest_path: Path, manifest: dict, receipt: dict) -> dict:
+    """What the reviewer heard, from the file the listening page exported; refuse what is not enough."""
+    listening = read_json(path, "timeline listening file")
+    _require(isinstance(listening, dict) and listening.get("schemaVersion") == LISTENING_SCHEMA,
+             "listening_file_schema", "export timeline-listening.json from timeline-review.html")
+    _require(listening.get("anchorManifestSha256") == sha256_file(manifest_path),
+             "listening_file_for_another_candidate", str(path))
+    entries = listening.get("units")
+    _require(isinstance(entries, dict), "listening_file_units")
+    unit_ids = [unit["sourceUnitId"] for unit in manifest["sourceUnits"]]
+    unknown = sorted(set(entries) - set(unit_ids))
+    _require(not unknown, "listening_unknown_units", ", ".join(unknown[:10]))
+    for unit_id, entry in entries.items():
+        _require(isinstance(entry, dict) and entry.get("decision") in (None, *LISTENING_DECISIONS),
+                 "listening_bad_decision", unit_id)
+        fraction = entry.get("heardFraction", 0)
+        _require(_finite(fraction) and 0 <= fraction <= 1, "listening_bad_heard_fraction", unit_id)
+    problems = {unit_id: entry["decision"] for unit_id, entry in entries.items()
+                if entry.get("decision") not in (None, "ok")}
+    _require(not problems, "listening_found_problems",
+             json.dumps(problems, ensure_ascii=False) + "; do not approve this timeline")
+    heard = [unit_id for unit_id in unit_ids
+             if (entries.get(unit_id) or {}).get("decision") == "ok"
+             and float((entries.get(unit_id) or {}).get("heardFraction", 0)) >= HEARD_FRACTION]
+    policy = receipt.get("review") or {}
+    required = list(policy.get("requiredUnitIds") or [])
+    missing = [unit_id for unit_id in required if unit_id not in set(heard)]
+    _require(not missing, "listening_required_units_not_heard", ", ".join(missing[:20]))
+    minimum = min(int(policy.get("minListenedUnits", 20)), len(unit_ids))
+    _require(len(heard) >= minimum, "listening_too_few_units", f"{len(heard)} heard, {minimum} needed")
+    seconds = {unit["sourceUnitId"]: float(unit["end"]) - float(unit["start"]) for unit in manifest["sourceUnits"]}
+    return {
+        "schemaVersion": LISTENING_SCHEMA,
+        "file": _evidence(path),
+        "measuredBy": "timeline-review.html playback tracking",
+        "heardFractionThreshold": HEARD_FRACTION,
+        "mode": "all_units" if len(heard) == len(unit_ids) else "sampled",
+        "unitCount": len(unit_ids),
+        "heardUnitCount": len(heard),
+        "heardUnitIds": heard,
+        "requiredUnitIds": required,
+        "minListenedUnits": minimum,
+        "unitSeconds": round(sum(seconds.values()), 3),
+        "heardSeconds": round(sum(seconds[unit_id] * float(entries[unit_id]["heardFraction"]) for unit_id in heard), 3),
+        "exportedAt": listening.get("exportedAt"),
+    }
+
+
 def approve(args: argparse.Namespace) -> int:
     out = (args.from_dir or args.out).resolve()
     paths = _candidate_paths(out)
@@ -1168,12 +1572,18 @@ def approve(args: argparse.Namespace) -> int:
     _require(receipt["outputs"]["words"]["sha256"] == sha256_file(paths["words"]), "candidate_words_changed")
     aligner = str(receipt.get("aligner") or "whisperx")
     aligner_label = "WhisperX wav2vec2" if aligner == "whisperx" else "Cohere Transcribe 2"
-    review_csv = (args.review_file or paths["reviewCsv"]).resolve()
-    _require(review_csv.is_file(), "review_file_missing", str(review_csv))
+    review_file = (args.review_file or out / "timeline-listening.json").resolve()
+    _require(review_file.is_file(), "listening_file_missing",
+             f"{review_file}: listen on timeline-review.html, press export, pass the file with --review-file")
+    listening = _listening_summary(review_file, paths["manifest"], manifest, receipt)
     parent_path = resolve_path(receipt["parent"]["package"]["path"])
     parent_package = read_json(parent_path, "parent package")
     _require(sha256_file(parent_path) == receipt["parent"]["package"]["sha256"], "parent_package_changed")
     _require(len(manifest["sourceUnits"]) == len(parent_package.get("units", [])), "unit_count_changed")
+    basis = (f"Word alignment approved after listening to {listening['heardUnitCount']} of "
+             f"{listening['unitCount']} units at exactly the candidate boundaries "
+             f"({listening['mode']}; every required unit heard). Units not listed in "
+             "listening.heardUnitIds were not individually heard.")
     approval_receipt = {
         "schemaVersion": "sermon-english-source-review-v1",
         "status": "approved",
@@ -1182,31 +1592,34 @@ def approve(args: argparse.Namespace) -> int:
         "reviewedAt": args.approved_at,
         "checks": {key: "approved" for key in
                    ("sourceIdentity", "transcriptCompleteness", "wordAlignment", "sentenceAndPauseBoundaries")},
+        "checksInheritedFromParent": ["sourceIdentity", "transcriptCompleteness", "sentenceAndPauseBoundaries"],
+        "wordAlignmentBasis": basis,
         "reviewedSourceUnitIds": [unit["sourceUnitId"] for unit in manifest["sourceUnits"]],
         "anchorManifestJsonSha256": sha256_json(manifest),
         "alignedSegmentsSha256": sha256_file(paths["words"]),
-        "reviewFile": str(review_csv),
-        "reviewFileSha256": sha256_file(review_csv),
+        "reviewFile": str(review_file),
+        "reviewFileSha256": sha256_file(review_file),
+        "listening": listening,
         "candidateReceipt": _evidence(paths["receipt"]),
-        "note": f"Operator approved the timing-only revision. Text and source window inherit the "
-                f"parent approval; {aligner_label} word alignment plus boundary rules were reviewed "
-                "from the signed CSV.",
+        "note": "Operator approved the timing-only revision. Text and source window inherit the "
+                "parent approval (reviewedSourceUnitIds is that inherited text coverage). "
+                f"{aligner_label} word alignment plus boundary rules: " + basis,
     }
     approval_path = out / "timeline-approval-receipt.json"
     write_json(approval_path, approval_receipt)
     approved = _build_package(
         parent_package, manifest_path=paths["manifest"], manifest=manifest,
-        words_path=paths["words"], review_csv=review_csv,
+        words_path=paths["words"], review_csv=review_file,
         parent_package_path=parent_path, parent_package=parent_package,
         approved=True, reviewer=args.approve, reviewed_at=args.approved_at,
-        note=f"Timing-only revision approved by the operator; English text and source window "
-             f"inherit the parent approval. {aligner_label} word alignment plus boundary rules "
-             "reviewed from timeline-review.csv.",
+        note="Timing-only revision approved by the operator; English text and source window "
+             f"inherit the parent approval. {aligner_label} word alignment plus boundary rules: " + basis,
         approval_evidence=_evidence(approval_path, approval_receipt))
     approved_path = out / "english-source.approved.json"
     write_json(approved_path, approved)
     print(json.dumps({"out": str(out), "status": approved["status"],
-                      "package": str(approved_path), "units": len(approved["units"])}, ensure_ascii=False))
+                      "package": str(approved_path), "units": len(approved["units"]),
+                      "heardUnits": listening["heardUnitCount"], "mode": listening["mode"]}, ensure_ascii=False))
     return 0
 
 
@@ -1247,6 +1660,9 @@ def check(out: Path) -> int:
                 errors.append("word_timeline_invalid")
                 break
             previous = end
+    html_ref = (receipt.get("outputs") or {}).get("reviewHtml") or {}
+    html_path = out / "timeline-review.html"
+    expect(html_path.is_file() and html_ref.get("sha256") == sha256_file(html_path), "reviewHtml_sha")
     approved_path = out / "english-source.approved.json"
     if approved_path.exists():
         approved = read_json(approved_path, "approved package")
@@ -1254,6 +1670,12 @@ def check(out: Path) -> int:
         expect((approved.get("review") or {}).get("humanApproval") is True, "approved_not_human")
         expect((approved.get("anchors") or {}).get("artifact", {}).get("sha256") == sha256_file(paths["manifest"]),
                "approved_manifest_binding")
+        approval = read_json(out / "timeline-approval-receipt.json", "approval receipt")
+        listened = (approval.get("listening") or {}).get("file") or {}
+        if listened:
+            listened_path = resolve_path(listened.get("path", ""))
+            expect(listened_path.is_file() and sha256_file(listened_path) == listened.get("sha256")
+                   == approval.get("reviewFileSha256"), "listening_file_sha")
     print(json.dumps({"out": str(out), "status": "pass" if not errors else "fail",
                       "errors": sorted(set(errors))}, ensure_ascii=False))
     return 0 if not errors else 1
@@ -1289,15 +1711,28 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--chunk-target-seconds", type=float, default=18.0)
     parser.add_argument("--chunk-max-seconds", type=float, default=24.0)
     parser.add_argument("--chunk-gap-seconds", type=float, default=1.0)
+    parser.add_argument("--context-units", type=int, default=1,
+                        help="neighbouring units aligned with each chunk on each side and then discarded")
+    parser.add_argument("--context-pad-seconds", type=float, default=1.0,
+                        help="audio beyond the outermost unit, never past half the gap to the next unit")
+    parser.add_argument("--context-max-gap-seconds", type=float, default=3.0,
+                        help="a neighbour further than this (parent timeline) is not used as context; pad instead")
+    parser.add_argument("--seam-tolerance-seconds", type=float, default=0.12,
+                        help="largest overlap between two chunks' edge words that is split at its midpoint")
     parser.add_argument("--max-word-seconds", type=float, default=5.0)
     parser.add_argument("--flag-word-seconds", type=float, default=2.5)
-    parser.add_argument("--review-top-units", type=int, default=20)
-    parser.add_argument("--review-snippets", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--flag-edge-score", type=float, default=0.4,
+                        help="first/last word alignment score below this orders the unit early (uncalibrated hint)")
+    parser.add_argument("--min-listened-units", type=int, default=20,
+                        help="units the reviewer must hear and accept before --approve, besides the required ones")
+    parser.add_argument("--review-snippets", action=argparse.BooleanOptionalAction, default=True,
+                        help="cut one exact-boundary clip per unit for the listening page")
     parser.add_argument("--approve", metavar="REVIEWER",
                         help="write the approved package from an existing candidate")
     parser.add_argument("--approved-at")
     parser.add_argument("--review-file", type=Path,
-                        help="signed timeline review CSV (defaults to the candidate CSV)")
+                        help="timeline-listening.json exported from timeline-review.html "
+                             "(defaults to <out>/timeline-listening.json)")
     parser.add_argument("--from", dest="from_dir", type=Path,
                         help="candidate directory for --approve")
     parser.add_argument("--check", action="store_true", help="validate an existing candidate")

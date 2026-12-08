@@ -78,7 +78,7 @@ class WriteProductionGoLiveSequenceTest(unittest.TestCase):
         self.assertEqual(stages["real_no_caption_asr_validation"]["state"], "needs_real_no_caption_archive")
         asr_commands = json.dumps(stages["real_no_caption_asr_validation"]["commands"])
         self.assertIn("run_no_caption_archive_asr_route.py", asr_commands)
-        self.assertIn("gpt-4o-transcribe", asr_commands)
+        self.assertIn("gpt-transcribe", asr_commands)
         self.assertIn("gpt-5.4-mini", asr_commands)
         expanded_asr_commands = json.dumps(stages["real_no_caption_asr_validation"]["expandedCommands"])
         self.assertIn("prepare_live_link_playback.py", expanded_asr_commands)
@@ -107,7 +107,7 @@ class WriteProductionGoLiveSequenceTest(unittest.TestCase):
         )
         self.assertIn("Offline post-live subtitle evidence includes not_realtime_chain=pass.", report["passCriteria"])
         self.assertIn(
-            "A real authorized YouTube archive with no requested English caption track proves the gpt-4o-transcribe ASR fallback from an extracted audio artifact.",
+            "A real authorized YouTube archive with no requested English caption track proves the gpt-transcribe ASR fallback from an extracted audio artifact.",
             report["passCriteria"],
         )
         self.assertIn("cloudRunConfig", report["blockingSummary"]["failedPreflightSteps"])
@@ -137,7 +137,7 @@ class WriteProductionGoLiveSequenceTest(unittest.TestCase):
                 unblock={"status": "complete", "approvalStepCount": 0},
                 operator={"status": "no_approval_steps", "approvalStepCount": 0},
                 model={"status": "complete", "modelPolicy": {"doNotSubstitute": True}},
-                asr={"status": "complete", "requiredModels": {"offlineAsr": "gpt-4o-transcribe"}},
+                asr={"status": "complete", "requiredModels": {"offlineAsr": "gpt-transcribe"}},
             )
             report = mod.build_sequence(args_for(paths))
 
@@ -168,7 +168,7 @@ class WriteProductionGoLiveSequenceTest(unittest.TestCase):
                             "observed": {
                                 "status": "ok",
                                 "models": {
-                                    "offlineAsr": "gpt-4o-transcribe",
+                                    "offlineAsr": "gpt-transcribe",
                                     "offlineTranslation": "gpt-5.4-mini",
                                 },
                             },
@@ -327,7 +327,7 @@ def write_reports(root: Path, **overrides):
         "asr": {
             "status": "needs_real_no_caption_archive",
             "requiredModels": {
-                "offlineAsr": "gpt-4o-transcribe",
+                "offlineAsr": "gpt-transcribe",
                 "offlineTranslation": "gpt-5.4-mini",
                 "forbiddenOfflineModel": "gpt-realtime-translate",
             },
@@ -341,7 +341,7 @@ def write_reports(root: Path, **overrides):
                 "--sunday",
                 "2026-06-28",
                 "--asr-model",
-                "gpt-4o-transcribe",
+                "gpt-transcribe",
                 "--translation-model",
                 "gpt-5.4-mini",
             ],
@@ -350,7 +350,7 @@ def write_reports(root: Path, **overrides):
                     "python3",
                     "tools/ops/prepare_live_link_playback.py",
                     "--asr-model",
-                    "gpt-4o-transcribe",
+                    "gpt-transcribe",
                     "--web-out",
                     "artifacts/evidence/2026-06-28-no-caption-asr-route/web/playback-simulation.generated.js",
                 ],
@@ -372,7 +372,7 @@ def write_reports(root: Path, **overrides):
                 "Prepared offline report has caption_source.kind=openai_asr.",
                 "validate_offline_chain.py confirms no requested English caption track exists before ASR fallback.",
                 "validate_offline_chain.py confirms the openai_asr output source_file is an extracted audio artifact.",
-                "ASR model is gpt-4o-transcribe.",
+                "ASR model is gpt-transcribe.",
                 "Chinese translation model is gpt-5.4-mini.",
                 "validate_offline_chain.py status is ok and not_realtime_chain passes.",
             ],
@@ -383,7 +383,7 @@ def write_reports(root: Path, **overrides):
             "modelPolicy": {
                 "realtimeDraftModel": "gpt-realtime-translate",
                 "stableCorrectionModel": "gpt-5.4-mini",
-                "offlineAsrModel": "gpt-4o-transcribe",
+                "offlineAsrModel": "gpt-transcribe",
                 "offlineTranslationModel": "gpt-5.4-mini",
                 "forbiddenOfflineModel": "gpt-realtime-translate",
             },
