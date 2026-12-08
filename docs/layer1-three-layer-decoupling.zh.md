@@ -98,9 +98,9 @@ S 层产出的目录（不改名、不迁移旧包）：
 | 播客入口 | 同一生产者的 `--anchor-manifest` 模式 | 没有 English Source Package 时直接修订锚点清单；`--approve` 写 `anchor-manifest.approved.json` |
 | 首轮词时间 | `tools/ops/cohere_asr_runtime.py` + `experiments/sentence-first-agent/l1_cohere.py` | 默认替代 OpenAI `whisper-1`：本地、无 API 费；播客直接给 `build_anchor_manifest.py`，周六 weekly-auto 由 `l1_cohere.py` 写成 `raw-cohere.json`（`transcription.timelineBackend=cohere`）。粗时间只用于切句，最终时间仍由第二遍强制对齐决定 |
 | 切片 | `experiments/sentence-first-agent/slice_sentences.py`、`prepare_clip.py` | `--pad` 默认 0.25 秒、夹在 0.08–0.50；`slices.json` 记左右边距 |
-| 测试 | `tests/test_timeline_rules.py` | 13 项：静音解析、吸附边界、归一化、切片边距 |
+| 测试 | `tests/test_timeline_rules.py` | 14 项：静音解析、吸附边界、归一化、切片边距 |
 
-命令（2026-11-08 真实跑过，`--check` = `pass`）：
+命令（在 2026-11-08 那期素材上真实跑过，`--check` = `pass`）：
 
 ```bash
 PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
