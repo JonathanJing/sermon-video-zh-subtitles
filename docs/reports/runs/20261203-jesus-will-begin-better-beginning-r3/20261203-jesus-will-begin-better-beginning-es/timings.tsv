@@ -1,0 +1,4 @@
+stage	computeSeconds	waitingSeconds	reworkSeconds
+l1.preflight.setup	0.0	0.0	0.0
+l3.finish	9.0	0.0	0.0
+total	9.0	0.0	0.0
