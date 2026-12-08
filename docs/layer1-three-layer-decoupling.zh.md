@@ -91,7 +91,7 @@ S 层产出的目录（不改名、不迁移旧包）：
 | 规则 | `packages/production/src/tongxing_production/source/timeline_rules.py` | 纯函数：静音解析、吸附（可选）、归一化、结构统计；`layer1-timeline-rules-v1` |
 | 生产者 | `source/whisperx_timeline.py` | `--aligner cohere|whisperx`、规则参数；收据写 `aligner` 与 `rules` 块 |
 | 播客入口 | 同一生产者的 `--anchor-manifest` 模式 | 没有 English Source Package 时直接修订锚点清单；`--approve` 写 `anchor-manifest.approved.json` |
-| 首轮词时间 | `tools/ops/cohere_asr_runtime.py` | 默认替代 OpenAI `whisper-1`：本地、无 API 费，输出 `build_anchor_manifest.py` 需要的 `{"word","start","end"}` 形状；粗时间只用于切句，最终时间仍由第二遍强制对齐决定 |
+| 首轮词时间 | `tools/ops/cohere_asr_runtime.py` + `experiments/sentence-first-agent/l1_cohere.py` | 默认替代 OpenAI `whisper-1`：本地、无 API 费；播客直接给 `build_anchor_manifest.py`，周六 weekly-auto 由 `l1_cohere.py` 写成 `raw-cohere.json`（`transcription.timelineBackend=cohere`）。粗时间只用于切句，最终时间仍由第二遍强制对齐决定 |
 | 切片 | `experiments/sentence-first-agent/slice_sentences.py`、`prepare_clip.py` | `--pad` 默认 0.25 秒、夹在 0.08–0.50；`slices.json` 记左右边距 |
 | 测试 | `tests/test_timeline_rules.py` | 13 项：静音解析、吸附边界、归一化、切片边距 |
 

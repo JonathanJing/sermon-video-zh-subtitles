@@ -92,6 +92,20 @@ class Run:
                 return done(self.transcribe_exit, err="APIConnectionError: timed out")
             write_transcript(Path(command[command.index("--out") + 1]))
             return done()
+        if any("l1_cohere.py" in part for part in command):
+            self.calls.append("cohere")
+            layer1 = Path(command[command.index("--out") + 1]).parent
+            raw = json.loads((layer1 / "raw-whisper.json").read_text())
+            words = [{"word": w["word"], "start": w["start"], "end": w["end"]} for w in raw["words"]]
+            segments = [{"start": s["start"], "end": s["end"], "text": s["text"]} for s in raw.get("segments", [])]
+            Path(command[command.index("--out") + 1]).write_text(json.dumps({
+                "schemaVersion": "sermon-cohere-timing-v1", "text": raw.get("text", ""),
+                "words": words, "segments": segments,
+                "model": {"modelId": "CohereLabs/cohere-transcribe-2.0"}}), encoding="utf-8")
+            Path(command[command.index("--words-out") + 1]).write_text(
+                json.dumps([{"text": w["word"], "start": w["start"], "end": w["end"]} for w in words]),
+                encoding="utf-8")
+            return done()
         if any("l1_whisperx.py" in part for part in command):
             self.calls.append("whisperx")
             raw = json.loads(Path(command[command.index("--raw-whisper") + 1]).read_text())
@@ -116,7 +130,8 @@ def driver(tmp_path):
     path.write_text(json.dumps(config))
     (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True)
     return weekly_auto.Driver(tmp_path, config_path=path,
-                              local={"reviewBaseUrl": BASE, "whisperxPython": sys.executable},
+                              local={"reviewBaseUrl": BASE, "whisperxPython": sys.executable,
+                                     "coherePython": sys.executable},
                               run=Run(), opener=Opener(),
                               notifier=Notifier(), python=sys.executable, sleep=lambda seconds: None,
                               today=lambda: dt.date(2026, 11, 25))
@@ -203,7 +218,8 @@ def test_transcription_is_reserved_settled_and_goes_through_the_launcher(driver,
     ledger = json.loads((tmp_path / "artifacts/weekly-auto/budget/openai-2026-W48.json").read_text())
     entry = ledger["entries"][0]
     assert (entry["state"], entry["stage"], ledger["capUsd"]) == ("settled", "l1.transcribe", 50)
-    assert entry["reservedUsd"] == round(26.0 / 60 * 0.006 * 4, 4) and 0 < entry["actualUsd"] < entry["reservedUsd"]
+    # cohere backend: no paid whisper-1 pass, so the reservation is text-only
+    assert entry["reservedUsd"] == round(26.0 / 60 * 0.006 * 3, 4) and 0 < entry["actualUsd"] < entry["reservedUsd"]
     launcher = driver.run_command.launcher
     assert launcher[launcher.index("--environment") + 1] == "prod" and launcher[launcher.index("--env-file") + 1] == str(tmp_path / ".env.openai")
     assert "--prompt-file" in launcher and not any(part.startswith("sk-") for part in launcher)
@@ -227,11 +243,11 @@ def test_page_decisions_produce_the_kickoff_record_and_an_approved_english_packa
     layer1 = tmp_path / "artifacts/sentence-first-agent" / f"{name}-source" / "layer1"
     package = json.loads((layer1 / "english-source.json").read_text())
     assert (package["status"], package["translationEligible"], package["review"]["humanApproval"]) == ("ready_for_translation", True, True)
-    assert package["transcript"]["model"] == "whisperx"
+    assert package["transcript"]["model"] == "cohere"
     assert [u["english"] for u in package["units"]] == [*SENTENCES[:2], "The writer says the city had twelve gates.", *SENTENCES[3:6]]
     assert package["review"]["reviewer"] == "Me (tailscale, review page)"
     candidate = json.loads((layer1 / "candidate" / "anchor-manifest.json").read_text())
-    assert candidate["policy"]["timingBasis"].startswith("WhisperX")
+    assert candidate["policy"]["timingBasis"].startswith("Cohere")
     assert package["review"]["decision"]["candidateAnchorManifestJsonSha256"] == weekly_auto.json_sha(candidate)
     assert package["anchors"]["artifact"]["jsonSha256"] != weekly_auto.json_sha(candidate), "the receipt binds the revised table"
     last = driver.store.last_decision(name, "l1.english-review")
