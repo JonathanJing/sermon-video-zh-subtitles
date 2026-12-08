@@ -117,6 +117,51 @@ a.out.write_text(json.dumps(out))
     return script
 
 
+def table_runtime(root: Path, table: dict, name: str = "table") -> Path:
+    """A fake adapter that answers each chunk word from a table.
+
+    ``table`` maps a token to [start, end] (or null for an untimed word); an entry
+    "<chunk id>:<token>" overrides it inside that chunk only.
+    """
+    script = root / f"fake-{name}.py"
+    script.write_text(f'''import argparse, json
+from pathlib import Path
+p = argparse.ArgumentParser()
+p.add_argument("--request", type=Path); p.add_argument("--out", type=Path)
+p.add_argument("--device"); p.add_argument("--language"); p.add_argument("--align-model")
+a = p.parse_args(); request = json.loads(a.request.read_text())
+table = json.loads({json.dumps(json.dumps(table))})
+chunks = []
+for chunk in request["chunks"]:
+    words = []
+    for token in chunk["text"].split():
+        times = table.get(chunk["id"] + ":" + token, table.get(token))
+        word = {{"text": token, "start": None, "end": None}}
+        if times:
+            word.update(start=times[0], end=times[1], score=0.9)
+        words.append(word)
+    chunks.append({{"id": chunk["id"], "start": chunk["start"], "end": chunk["end"], "words": words}})
+a.out.write_text(json.dumps({{"schemaVersion": "sermon-whisperx-alignment-result-v1",
+    "model": {{"whisperxVersion": "fake"}}, "elapsedSeconds": 0.01,
+    "attemptCounts": {{"chunk_exact": len(chunks)}}, "chunks": chunks}}))
+''', encoding="utf-8")
+    return script
+
+
+def write_listening(out: Path, decisions: dict[str, str], *, heard: float = 1.0, manifest_sha: str | None = None) -> Path:
+    """The file timeline-review.html exports: per unit a decision and how much of the clip played."""
+    path = out / "timeline-listening.json"
+    path.write_text(json.dumps({
+        "schemaVersion": "sermon-whisperx-timeline-listening-v1",
+        "anchorManifestSha256": manifest_sha or sha(out / "anchor-manifest.json"),
+        "exportedAt": "2026-12-08T10:00:00Z",
+        "units": {unit_id: {"decision": decision, "note": "", "heardFraction": heard,
+                            "playedSeconds": 1.0, "clipSeconds": 1.0}
+                  for unit_id, decision in decisions.items()},
+    }), encoding="utf-8")
+    return path
+
+
 class TimelineTests(unittest.TestCase):
     def setUp(self):
         if shutil.which("ffmpeg") is None:
@@ -153,6 +198,7 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(self.run_tool(), 0)
         out = self.root / "out"
         self.assertEqual(timeline.main(["--out", str(out), "--check"]), 0)
+        write_listening(out, {"u0001": "ok", "u0002": "ok"})
         self.assertEqual(timeline.main([
             "--out", str(out), "--approve", "Tester", "--approved-at", "2026-11-28T06:00:00+00:00",
         ]), 0)
@@ -206,6 +252,7 @@ class TimelineTests(unittest.TestCase):
             margin_after = 8.0
         with self.assertRaises(sfa.SetupError):
             sfa.apply_timeline_package(Args())
+        write_listening(self.root / "out", {"u0001": "ok", "u0002": "ok"})
         self.assertEqual(timeline.main([
             "--out", str(self.root / "out"), "--approve", "Tester",
             "--approved-at", "2026-11-28T06:00:00+00:00",
@@ -303,6 +350,142 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(len(chunks), 2)
         self.assertEqual(chunks[0]["text"], "A.")
         self.assertEqual(chunks[1]["text"], "B.")
+
+
+    def run_table(self, table: dict, name: str, *args: str) -> Path:
+        out = self.root / f"out-{name}"
+        self.assertEqual(timeline.main([
+            "--english-source", str(self.package), "--out", str(out),
+            "--runtime-python", sys.executable, "--adapter", str(table_runtime(self.root, table, name)),
+            "--chunk-target-seconds", "0.5", *args,
+        ]), 0)
+        return out
+
+    def test_context_window_lets_a_unit_start_before_the_parent_timeline(self):
+        # One chunk per unit; each chunk is aligned with its neighbour as context.
+        out = self.run_table({"Hello.": [0.1, 0.9], "World.": [1.0, 2.0]}, "context")
+        request = json.loads((out / "runtime-request.json").read_text())
+        first, second = request["chunks"]
+        self.assertEqual(first["text"], "Hello. World.")
+        self.assertEqual(first["context"]["afterUnitIds"], ["u0002"])
+        self.assertEqual(second["context"]["beforeUnitIds"], ["u0001"])
+        self.assertLess(second["start"], 1.2)          # the parent start of u0002 no longer pins the window
+        self.assertEqual(request["alignmentWindow"]["contextUnits"], 1)
+        manifest = json.loads((out / "anchor-manifest.json").read_text())
+        self.assertEqual(manifest["sourceUnits"][1]["start"], 1.0)
+        self.assertEqual([word["text"] for unit in manifest["sourceUnits"] for word in unit["words"]],
+                         ["Hello.", "World."])
+
+    def test_context_beyond_a_long_gap_is_padding_only(self):
+        units = [
+            {"sourceUnitId": "u1", "english": "A.", "start": 0.0, "end": 1.0},
+            {"sourceUnitId": "u2", "english": "B.", "start": 6.0, "end": 7.0},
+            {"sourceUnitId": "u3", "english": "C.", "start": 7.2, "end": 8.0},
+        ]
+        chunks = timeline.add_context(timeline.build_chunks(units, target_seconds=0.5), units, duration=9.0)
+        self.assertEqual(chunks[1]["context"]["beforeUnitIds"], [])        # 5 s gap: no context text
+        self.assertEqual(chunks[1]["window"]["start"], 5.0)                # 1 s pad into the gap
+        self.assertEqual(chunks[1]["context"]["afterUnitIds"], ["u3"])
+        self.assertEqual(chunks[1]["alignText"], "B. C.")
+        self.assertEqual(chunks[2]["window"]["end"], 9.0)                  # clipped to the window
+
+    def test_untimed_context_word_is_ignored_but_untimed_core_word_fails(self):
+        out = self.run_table({"Hello.": [0.1, 0.9], "World.": [1.0, 2.0], "c0000:World.": None}, "untimed-context")
+        self.assertEqual(json.loads((out / "anchor-manifest.json").read_text())["sourceUnits"][1]["start"], 1.0)
+        with self.assertRaises(timeline.TimelineError) as caught:
+            self.run_table({"Hello.": [0.1, 0.9], "World.": None}, "untimed-core")
+        self.assertEqual(caught.exception.code, "alignment_time_nonfinite")
+
+    def test_small_seam_overlap_is_split_and_must_be_heard(self):
+        out = self.run_table({"Hello.": [0.1, 1.2], "c0001:World.": [1.15, 2.0], "World.": [1.3, 2.0]}, "seam")
+        manifest = json.loads((out / "anchor-manifest.json").read_text())
+        self.assertEqual(manifest["sourceUnits"][0]["end"], 1.175)
+        self.assertEqual(manifest["sourceUnits"][1]["start"], 1.175)
+        receipt = json.loads((out / "whisperx-timeline-receipt.json").read_text())
+        self.assertEqual(receipt["structure"]["seamOverlapsResolved"], 1)
+        self.assertEqual(receipt["review"]["requiredUnitIds"], ["u0001", "u0002"])
+        with self.assertRaises(timeline.TimelineError) as caught:
+            self.run_table({"Hello.": [0.1, 1.2], "c0001:World.": [0.9, 2.0], "World.": [1.3, 2.0]}, "seam-large")
+        self.assertEqual(caught.exception.code, "alignment_seam_overlap")
+
+    def test_listening_page_has_every_unit_cut_at_the_exact_boundaries(self):
+        out = self.run_table({"Hello.": [0.25, 0.95], "World.": [1.3, 2.05]}, "page")
+        import csv
+        import wave
+        rows = list(csv.DictReader((out / "timeline-review.csv").read_text(encoding="utf-8-sig").splitlines()))
+        self.assertEqual([row["unitId"] for row in rows], ["u0001", "u0002"])
+        self.assertEqual(sorted(row["listenOrder"] for row in rows), ["1", "2"])
+        for row in rows:
+            with wave.open(str(out / row["clip"]), "rb") as clip:
+                seconds = clip.getnframes() / clip.getframerate()
+            self.assertAlmostEqual(seconds, float(row["whisperxEnd"]) - float(row["whisperxStart"]), places=3)
+        page = (out / "timeline-review.html").read_text(encoding="utf-8")
+        data = json.loads(page.split('<script id="data" type="application/json">')[1].split("</script>")[0])
+        self.assertEqual(data["anchorManifestSha256"], sha(out / "anchor-manifest.json"))
+        self.assertEqual([row["unitId"] for row in data["rows"]], ["u0001", "u0002"])
+        self.assertEqual(data["rows"][1]["previousTail"], "Hello.")
+        self.assertEqual(timeline.main(["--out", str(out), "--check"]), 0)
+
+    def approve_with(self, out: Path, *args: str) -> int:
+        return timeline.main(["--out", str(out), "--approve", "Tester",
+                              "--approved-at", "2026-12-08T10:00:00+00:00", *args])
+
+    def test_approval_needs_the_exported_listening_file(self):
+        self.assertEqual(self.run_tool(), 0)
+        out = self.root / "out"
+        with self.assertRaises(timeline.TimelineError) as caught:
+            self.approve_with(out)
+        self.assertEqual(caught.exception.code, "listening_file_missing")
+        (out / "timeline-listening.json").write_text("unitId,english\n", encoding="utf-8")
+        with self.assertRaises(timeline.TimelineError) as caught:
+            self.approve_with(out)
+        self.assertEqual(caught.exception.code, "json_unreadable")
+        write_listening(out, {"u0001": "ok", "u0002": "ok"}, manifest_sha="0" * 64)
+        with self.assertRaises(timeline.TimelineError) as caught:
+            self.approve_with(out)
+        self.assertEqual(caught.exception.code, "listening_file_for_another_candidate")
+        self.assertFalse((out / "english-source.approved.json").exists())
+
+    def test_approval_refuses_a_problem_or_too_little_listening(self):
+        self.assertEqual(self.run_tool(), 0)
+        out = self.root / "out"
+        for decisions, heard, code in (
+                ({"u0001": "ok", "u0002": "start_late"}, 1.0, "listening_found_problems"),
+                ({"u0001": "ok"}, 1.0, "listening_too_few_units"),
+                ({"u0001": "ok", "u0002": "ok"}, 0.5, "listening_too_few_units")):
+            write_listening(out, decisions, heard=heard)
+            with self.assertRaises(timeline.TimelineError) as caught:
+                self.approve_with(out)
+            self.assertEqual(caught.exception.code, code)
+        self.assertFalse((out / "english-source.approved.json").exists())
+
+    def test_approval_requires_every_required_unit_and_records_what_was_heard(self):
+        out = self.run_table({"Hello.": [0.1, 1.2], "c0001:World.": [1.15, 2.0], "World.": [1.3, 2.0]},
+                             "seam-approve", "--min-listened-units", "1")
+        write_listening(out, {"u0001": "ok"})
+        with self.assertRaises(timeline.TimelineError) as caught:
+            self.approve_with(out)
+        self.assertEqual(caught.exception.code, "listening_required_units_not_heard")
+        write_listening(out, {"u0001": "ok", "u0002": "ok"})
+        self.assertEqual(self.approve_with(out), 0)
+        approval = json.loads((out / "timeline-approval-receipt.json").read_text())
+        self.assertEqual(approval["listening"]["heardUnitIds"], ["u0001", "u0002"])
+        self.assertEqual(approval["listening"]["mode"], "all_units")
+        self.assertEqual(approval["reviewFileSha256"], sha(out / "timeline-listening.json"))
+        approved = json.loads((out / "english-source.approved.json").read_text())
+        self.assertEqual(approved["review"]["reviewFileSha256"], sha(out / "timeline-listening.json"))
+        self.assertEqual(timeline.main(["--out", str(out), "--check"]), 0)
+        (out / "timeline-listening.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(timeline.main(["--out", str(out), "--check"]), 1)
+
+    def test_sampled_listening_is_recorded_as_sampled(self):
+        out = self.run_table({"Hello.": [0.1, 0.9], "World.": [1.0, 2.0]}, "sampled", "--min-listened-units", "1")
+        write_listening(out, {"u0002": "ok"})
+        self.assertEqual(self.approve_with(out), 0)
+        listening = json.loads((out / "timeline-approval-receipt.json").read_text())["listening"]
+        self.assertEqual(listening["mode"], "sampled")
+        self.assertEqual(listening["heardUnitIds"], ["u0002"])
+        self.assertIn("1 of 2", json.loads((out / "english-source.approved.json").read_text())["review"]["note"])
 
 
 if __name__ == "__main__":

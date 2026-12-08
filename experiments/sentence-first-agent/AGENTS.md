@@ -85,9 +85,10 @@ PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisper
   --out <layer1-whisperx> --check
 open <layer1-whisperx>/timeline-review.html
 
-# 3. 用户亲口确认听审通过后才批准；机器检查不是人工批准
+# 3. 用户在听审页听完、点「导出」后才批准；机器检查不是人工批准
 PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
-  --out <layer1-whisperx> --approve "<reviewer>" --approved-at "<带时区 ISO-8601>"
+  --out <layer1-whisperx> --approve "<reviewer>" --approved-at "<带时区 ISO-8601>" \
+  --review-file <浏览器下载的 timeline-listening.json>
 
 # 4. 默认自动选同目录批准包；先看 plan，再正式开工
 python3 experiments/sentence-first-agent/sfa.py start --run <run> --locale zh-Hans \
@@ -103,7 +104,9 @@ python3 experiments/sentence-first-agent/sfa.py start --run <run> --locale zh-Ha
 - 默认路径：`sfa.py start --english-package <parent>` 自动选同一期目录的 `layer1-whisperx/english-source.approved.json`（也兼容 `<parent>/layer1-whisperx/`）；plan 里 `timelineSource=default_sibling`。
 - 没有批准包时 fail closed；自动选中前核对批准包 `evidence` 是否绑定当前父包 SHA-256。`--allow-parent-timeline` 才回父 `whisper-1` 时间轴，不要用它绕过批准。
 - 候选包固定 `translationEligible=false`、`review.humanApproval=false`；`sfa.py start --timeline-package` 会拒绝并报 `not translation-eligible`。
-- 批准包四项 `checks=approved`：`sourceIdentity`／`transcriptCompleteness`／`sentenceAndPauseBoundaries` 继承父包批准，`wordAlignment` 是听审后的新人工结论；收据的 `reviewFileSha256` 绑定 `timeline-review.csv`，事后改写 CSV 会使收据失效。
+- 对齐窗口（2026-12-08 起，`whisperx-timeline-v2`）：每块连同前后各一个相邻单元一起对齐、只保留本块的时间，单元边界不再被父时间轴钉住；两块交界的小重叠取中点并列为必听，大重叠失败。
+- 听审页列出全部单元，每句原声正好按新边界切（不垫音），按必听→分数低/移动大→分块交界的顺序排；页面记录逐句判断和实际播放覆盖，导出 `timeline-listening.json`。
+- 批准包四项 `checks=approved`：`sourceIdentity`／`transcriptCompleteness`／`sentenceAndPauseBoundaries` 继承父包批准，`wordAlignment` 是听审后的新人工结论；`--approve` 只接受导出的 `timeline-listening.json`，有问题句、必听句没听完或听过的句子少于 `--min-listened-units`（默认 20）都拒绝；收据的 `listening.heardUnitIds` 只写真正听过的句子，`reviewFileSha256` 绑定这个文件，事后改写会使收据失效。
 - `--timeline-package` 自动填 `--anchor`、`--media`、`--window-start`、`--english-package`，并把 `--margin-before/--margin-after` 夹到批准窗口内；不要再手填与包冲突的 anchor/window。
 - 开工 preflight 必须带批准包：`preflight.py --stage setup --english-package <approved>` 要 pass；发布阶段 `sfa_publish.py` 仍要求 `status=ready_for_translation`、`translationEligible=true`、`review.humanApproval=true` 和四项 checks approved。
 - 时间轴变化就是新的 Layer 1 身份：所有 locale 的下游失效，按新 run 重做 L2/L3；旧 run、旧包不迁移，也不要用新时间改旧字幕。

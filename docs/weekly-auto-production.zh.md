@@ -80,7 +80,7 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 - **可续跑。** 每一步的产物已经在就跳过；中途停了，下一次运行接着做。
 - **失败不自动重试。** 一步失败后，定时运行不会再碰它；人看过之后用 `run --production <名> --retry` 重试这一步。
 - **读经标记在英文表之前（2026-11-29）。** 拆句后 `l1.scripture` 找出直接读经并对到节，英文表页用「读经」标出；确认是读经且一节跨了几句时，先按节重切再请你批准一次。本期经文段默认取标题表这一周的「经文」，开工确认页上可以改；改了就按新的经文段重做读经标记，英文表再出一版。批准后 `l2.scripture` 把确认的整节换成各语言登记的译本（中文和合本；韩语 NKRV-1998、西语 RVR60-1960，生产机 `artifacts/scripture-downloads/` 里要有哈希相符的文件，否则该语言按原话翻译）。设计见 [Layer 1 经文识别与按节对齐](design/l1-scripture-alignment.zh.md)。
-- **WhisperX 默认在英文表之前。** `transcription.timelineBackend` 默认 `whisperx`：付费转写后先用 WhisperX 对 timing-pass 的分段文本做强制对齐，再用 `raw-whisperx.json` 建句表；你在英文表页看到并批准的就是这份时间轴（不需要再单独批准一次）。对齐失败或 `local.json` 没有 `whisperxPython` 时这一步失败并通知，不会静默退回 `whisper-1`。回滚：把 `timelineBackend` 设为 `whisper-1`，或对该 run 用 `--allow-parent-timeline`。
+- **WhisperX 默认在英文表之前。** `transcription.timelineBackend` 默认 `whisperx`：付费转写后先用 WhisperX 对 timing-pass 的分段文本做强制对齐（2026-12-08 起每块连同前后各一段一起对齐、只保留本块的词时间，块边界不再被 `whisper-1` 的分段边界钉住；两块交界的小重叠取中点并记在 `raw-whisperx.json` 的 `whisperx.seamsResolved`，大重叠让这一步失败），再用 `raw-whisperx.json` 建句表；你在英文表页看到并批准的就是这份时间轴（不需要再单独批准一次）。对齐失败或 `local.json` 没有 `whisperxPython` 时这一步失败并通知，不会静默退回 `whisper-1`。回滚：把 `timelineBackend` 设为 `whisper-1`，或对该 run 用 `--allow-parent-timeline`。
 - **付费先预留。** 转写前在周预算账本（`artifacts/weekly-auto/budget/openai-<年>-W<周>.json`，按花钱当天所在的 ISO 周，不按证道所属的周）按最坏情况预留；超过上限就不发请求。预留用的单价是估算，不是账单。
 - **结果不明就停。** 付费步骤没有明确结果时记为未知，之后所有付费步骤都不再发出，直到用 `reconcile --production <名> --outcome charged|not_charged` 对账。
 - **决定要再核对一次。** 审核服务只接受当前版本、带着当前哈希的决定；驱动应用之前再把哈希和文件比一遍，对不上就作废，不产生批准；作废之后驱动按现在的文件把这一步重开成新版本并再通知一次，不会停在那里。开工确认绑定的是来源文件和页面上给出的选项（默认值、标题表里这一周的那一行、讲员列表），不是整个配置文件：2026-11-25 一次部署改了配置里别的设置，把一个已经提交的开工确认判成了作废，之后也没有重开。
