@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "sentence-first-outcome-v1",
+  "at": "2026-12-07T18:36:27+00:00",
+  "status": "track_ready_for_review",
+  "delivery": "four_layer_release",
+  "locale": "zh-Hans",
+  "trackSeconds": 2902.73,
+  "ttsWallSeconds": 2324.8,
+  "realtime": 1.25,
+  "asrMean": null,
+  "startedAt": "2026-12-07T18:36:18+00:00",
+  "endedAt": "2026-12-07T18:36:27+00:00",
+  "published": false,
+  "reviewMp3": "artifacts/sentence-first-agent/20261203-jesus-will-begin-better-beginning-zh/review.mp3",
+  "reviewPlayer": {
+    "html": "artifacts/sentence-first-agent/20261203-jesus-will-begin-better-beginning-zh/review-player.html",
+    "rows": 582
+  },
+  "note": "track merged and scored; audio alignment and review materials done in the same pass"
+}

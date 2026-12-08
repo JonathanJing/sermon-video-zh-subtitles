@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "sermon-production-report-evidence-v1",
+  "report": "20261203-jesus-will-begin-better-beginning-r3",
+  "runDirs": [
+    "20261203-jesus-will-begin-better-beginning-es",
+    "20261203-jesus-will-begin-better-beginning-ko",
+    "20261203-jesus-will-begin-better-beginning-review",
+    "20261203-jesus-will-begin-better-beginning-source",
+    "20261203-jesus-will-begin-better-beginning-tools",
+    "20261203-jesus-will-begin-better-beginning-zh",
+    "layer1"
+  ],
+  "uploaded": false,
+  "bundles": []
+}
