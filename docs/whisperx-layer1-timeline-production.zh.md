@@ -8,12 +8,12 @@
 
 ## 自动生产（weekly-auto）
 
-周六 18:00 的 Drive 自动流程现在已经包含 WhisperX：`tools/ops/weekly_auto.py` 在 `l1.transcribe` 之后增加 `l1.whisperx`，用 `experiments/sentence-first-agent/l1_whisperx.py` 对 timing-pass 的分段文本做强制对齐，写 `raw-whisperx.json` 和 `words.json`；`l1_anchor` 从 `raw-whisperx.json` 建句表。**英文表审核页看到的时间就是 WhisperX 时间，批准英文表即批准这份时间轴**，不需要再单独批一次。
+周六 18:00 的 Drive 自动流程默认用本地 Cohere：`tools/ops/weekly_auto.py` 在 `l1.transcribe`（只跑 gpt-4o-transcribe 文本遍）之后跑 `l1.whisperx` 阶段（阶段 ID 未改），用 `experiments/sentence-first-agent/l1_cohere.py` 对 `source.wav` 做本地转写并写 `raw-cohere.json` 与 `words.json`；`l1_anchor` 从 `raw-cohere.json` 建句表。**英文表审核页看到的时间就是 Cohere 时间，批准英文表即批准这份时间轴**，不需要再单独批一次。**付费的 whisper-1 timing 遍已不再执行**（`transcription.timingModel` 仅保留给回退路径和成本估算）。
 
-- 配置：`config/weekly-sermon-auto.json` 的 `transcription.timelineBackend` 默认 `whisperx`；设为 `whisper-1` 可回滚。
-- runtime：生产 worktree 的 `local.json` 必须写 `whisperxPython`（独立 Python 3.11 + WhisperX 3.8.6）；缺失时 `l1.whisperx` 失败并通知，不静默退回 whisper-1。
-- 产出：`raw-whisperx.json`、`words.json`、英文表候选、`layer1/english-source.json`（`transcript.model=whisperx`）；weekly-auto 把它作为 `--english-package` 传给 `sfa.py`，`setup.json` 的 `timelineSource` 应为 `explicit_english_package`，不是 `parent_explicit`。
-- 离线真实样本：2026-11-08 的 `raw-whisper.json` 经 `l1_whisperx.py` 得到 6,124 词，`l1_anchor build` 得到 462 句、0 个 >12 秒单元；这是脚本级验证，不是完整周六演练。
+- 配置：`config/weekly-sermon-auto.json` 的 `transcription.timelineBackend` 默认 `cohere`；设为 `whisperx`（对齐 whisper-1 分段）或 `whisper-1`（原样使用 timing 遍）可回滚。
+- runtime：生产 worktree 的 `local.json` 必须写 `coherePython`（独立 Python 3.11 + transformers + torch，权重约 4.3 GB）和可选 `cohereDevice`（默认 `mps`）；缺失时该阶段失败并通知，不静默退回 whisper-1。回退到 WhisperX 时改为写 `whisperxPython`。
+- 产出：`raw-cohere.json`、`words.json`、英文表候选、`layer1/english-source.json`（`transcript.model=cohere`）；weekly-auto 把它作为 `--english-package` 传给 `sfa.py`，`setup.json` 的 `timelineSource` 应为 `explicit_english_package`，不是 `parent_explicit`。
+- 本地耗时实测（2026-12-07，M1 Max，播客 2,318 秒音频）：一轮 Cohere 转写 53.9 秒（43× 实时）、7,960 词；词中点相对 WhisperX 参照 P50/P95 0.034/0.162 秒。
 - 完整部署、runtime 安装和演练步骤见[周六自动开工](weekly-auto-production.zh.md)。
 
 ## 默认规则（2026-11-27 起）
@@ -99,16 +99,35 @@ python3 experiments/sentence-first-agent/sfa.py start \
 
 ## 命令
 
+### 对齐器选择（2026-12-07 起）
+
+生产者支持两个对齐后端，契约相同，只有身份和产物文件名不同。`--aligner` 默认是 `cohere`；`whisperx` 是回退/复现旧路径：
+
+| 项 | `--aligner cohere`（默认） | `--aligner whisperx`（回退） |
+|---|---|---|
+| 适配器 | `tools/ops/cohere_align_runtime.py` | `tools/ops/whisperx_align_runtime.py` |
+| runtime | `COHERE_PYTHON` 或 `--runtime-python` | `WHISPERX_PYTHON` 或 `--runtime-python` |
+| 词/分段文件 | `cohere-words.json` / `cohere-aligned-segments.json` | `whisperx-words.json` / `whisperx-aligned-segments.json` |
+| 收据 | `cohere-timeline-receipt.json` | `whisperx-timeline-receipt.json` |
+
+- 依据：[三方定标](cohere-transcribe2-layer1-ab.zh.md) 在 2026-11-08 上对 MFA 的词中点 P50/P95：Cohere 0.010/0.055 秒、WhisperX 0.033/0.103、生产 `whisper-1` 0.055/0.235。
+- 两者都跑同一套确定性规则（`layer1-timeline-rules-v1`）：词级归一化必跑；`--snap` 默认关闭（会改首/末词时间，实测降低 MFA 一致性）。
+- 旧 `whisperx-*` 候选与批准包继续可用：`--check` / `--approve` 按存在性解析文件名。
+- **自动生产用同一默认**：周六 weekly-auto 的 `transcription.timelineBackend` 默认也是 `cohere`（走 `l1_cohere.py`，不调用本生产者的 `--aligner`）；回退见上面“自动生产”一节。
+
 ### 1. 生成候选
 
 ```bash
+# 默认：Cohere 强制对齐
 PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
   --english-source <layer1>/english-source.json \
-  --out <layer1-whisperx> \
-  --runtime-python "$WHISPERX_PYTHON"
+  --out <layer1>-cohere \
+  --runtime-python "$COHERE_PYTHON" --device mps
 ```
 
-`WHISPERX_PYTHON` 指向独立 runtime（Python 3.11 + `whisperx==3.8.6` + torch 2.8；本机为 `artifacts/whisperx-timeline-ab/runtime/bin/python`）。不要把它装进生产轻量 `.venv`。模型缓存约 3.3 GB（faster-whisper-large-v3 2.9 GB + wav2vec2 360 MB）。
+`COHERE_PYTHON` 指向独立 runtime（Python 3.11 + `transformers` main 分支 + torch；本机为 `artifacts/cohere-transcribe2-ab/runtime/bin/python`），权重约 4.3 GB。回退到 WhisperX 时显式传 `--aligner whisperx --runtime-python "$WHISPERX_PYTHON"`（WhisperX 3.8.6 + torch 2.8，模型缓存约 3.3 GB）。两者都不要装进生产轻量 `.venv`。
+
+没有 English Source Package 的链路（双人播客 Layer 1）改用 `--anchor-manifest <清单> --media <媒体>`：校验清单媒体哈希与单元文本，产出候选清单与收据（`mode=anchor_manifest`），`--approve` 写 `anchor-manifest.approved.json` + `timeline-approval-receipt.json`。见[双人播客规范](podcast-dual-speaker-production.zh.md)第 7 节。
 
 ### 2. 检查与听审
 

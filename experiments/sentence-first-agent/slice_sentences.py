@@ -31,8 +31,18 @@ def wav_seconds(path: Path) -> float:
         return handle.getnframes() / handle.getframerate()
 
 
+MIN_PAD_SECONDS = 0.08
+MAX_PAD_SECONDS = 0.50
+
+
+def clamp_pad(pad: float) -> float:
+    """Keep the slice margin inside the range the Layer 1 timing evidence supports."""
+    return min(max(float(pad), MIN_PAD_SECONDS), MAX_PAD_SECONDS)
+
+
 def slice_bounds(rows: list[dict], index: int, total: float, pad: float) -> tuple[float, float]:
     """The old ffmpeg loop's boundaries: pad outward but never cross a neighbour or the clip."""
+    pad = clamp_pad(pad)
     row = rows[index]
     prev_end = rows[index - 1]["end"] if index else 0.0
     next_start = rows[index + 1]["start"] if index + 1 < len(rows) else total
@@ -43,6 +53,8 @@ def slice_bounds(rows: list[dict], index: int, total: float, pad: float) -> tupl
 
 def _slice_row(row: dict, start: float, end: float, seconds: float, target: Path) -> dict:
     return {"id": row["id"], "sliceStart": round(start, 3), "sliceEnd": round(end, 3),
+            "leftMarginSeconds": round(row["start"] - start, 3),
+            "rightMarginSeconds": round(end - row["end"], 3),
             "speechSeconds": round(row["end"] - row["start"], 3),
             "sliceSeconds": round(seconds, 3),
             "budgetSeconds": round(row["end"] - row["start"] + row.get("pauseAfter", 0.0), 3),
@@ -94,7 +106,8 @@ def main(argv=None) -> int:
     parser.add_argument("--audio", type=Path, required=True)
     parser.add_argument("--sentences", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--pad", type=float, default=0.08)
+    parser.add_argument("--pad", type=float, default=0.25,
+                        help="slice margin around each sentence; clamped to 0.08-0.50 s (default 0.25)")
     parser.add_argument("--method", choices=("wave", "ffmpeg"), default="wave",
                         help="wave slices in-process once (default); ffmpeg spawns one encoder per sentence")
     args = parser.parse_args(argv)

@@ -168,7 +168,7 @@ do {
  do {
      try oneLineHeadline(headlineText,headlineRect,maxSize:headlineMax,minSize:46)
  } catch is Failure {
-     // 用户 2026-12-05 决定：韩语标题一行放不下时允许两行；西语同理，中文仍保持单行（只是把标题原样缩放的适用范围扩到非中文）。
+     // 用户 2026-12-05 决定：韩语标题一行放不下时允许两行；其他语言保持单行。
      if brief.locale != "zh-Hans" { try balancedTwoLineTitle(headlineText,headlineRect,maxSize:headlineMax,minSize:46) }
      else { throw Failure(description: "Title cannot fit on one line without clipping: \(headlineText.prefix(60))") }
  }

@@ -34,6 +34,7 @@
 | `run_status.py` | 本机 | 观察整条 run：`register`/`mark`/`wrap`/`handoff`/`resume`/`rebuild`/`status`/`production`/`check`/`notify`；写 `status/` 与 `.status-index.json`，只读派生、不改变门禁 |
 | `audit_deepseek.py`、`coherence_check.py`、`spoken_forms.py` | 本机 | 独立审计与 issue-bound 门（`--locale` 三语）、连贯性检查、数字读法与 TTS 专用读法（`spoken_forms.py --run --locale`） |
 | `lag_loop.py` | 本机 | 落后回环（同步 run 必跑）：读 `schedule.json` → 按 dub−source 精简推后句 → 重建 speech → 清 tts → `--local` 在本机重配该语 → `finish_run`，最多 `--iterations` 轮；`--require-clean` 把闸门变成退出码，`--check-only` 只判不配；`--remote/--session` 回到 Spark 队列 |
+| `l1_cohere.py` | 本机 | 周六自动流程的默认首轮词时间：调独立 runtime 跑 `tools/ops/cohere_asr_runtime.py`，写 `raw-cohere.json`（`text`/`words`/`segments`）和 `words.json`，供 `l1_anchor.py build` 使用；替代付费 whisper-1 timing 遍；`transcription.timelineBackend=whisperx/whisper-1` 时走旧路径 |
 | `l1_scripture.py` | 本机 | 读经识别与按节对齐：`anchor-manifest.json`（+ `--passage`，可跨章、可用标题表的写法如 `启 19:11–21:8`）→ `scripture.json`（机器证据，英文与时间轴不变）；设计见 [Layer 1 经文识别与按节对齐](../../docs/design/l1-scripture-alignment.zh.md)；周六流程在 `l1.scripture` 调用它，经文段默认取标题表、开工确认页可改 |
 | `l2_scripture.py` | 本机 | 英文审核确认过的整节引用按固定版本逐字替换（zh-Hans 用 CUV；ko/es 用 `scripts/scripture_editions.py` 登记的 NKRV-1998 / RVR60-1960，2026-11-29 起按 `config/scripture-edition-use.json` 的授权启用（版本文件要在 `artifacts/scripture-downloads/`））；`--review-out` 写进 `review.json` 的修订，在 `build_speech.py` 之前跑 |
 | `build_speech.py` | 本机 | 套用复核修订和口播读法，写 speech.jsonl |
@@ -72,12 +73,13 @@
 
 2026-11-08 的候选已由用户在 **2026-11-27 21:59 PST** 批准：批准包 `artifacts/sentence-first-agent/20261108-sermon-source/layer1-whisperx/english-source.approved.json`（SHA-256 `b51086be…`），收据 `timeline-approval-receipt.json`（`c00ec9e1…`）。这期批准只覆盖这一期；其他期次必须逐期生成、听审、批准，不能复用。
 
-不换文本、只换词级时间轴时，按[WhisperX Layer 1 时间轴生产手册](../../docs/whisperx-layer1-timeline-production.zh.md)执行：
+不换文本、只换词级时间轴时，按[WhisperX Layer 1 时间轴生产手册](../../docs/whisperx-layer1-timeline-production.zh.md)执行。**2026-12-07 起生产者的 `--aligner` 默认是 `cohere`**，复现本节这条 WhisperX 链路必须显式加 `--aligner whisperx`；新一期默认用 Cohere，见[三层解耦](../../docs/layer1-three-layer-decoupling.zh.md)与[播客规范](../../docs/podcast-dual-speaker-production.zh.md)第 7 节。
 
 ```bash
 # 1. 生成候选（独立 runtime；不要装进生产 .venv）
 WHISPERX_PYTHON=<isolated-python-3.11-with-whisperx-3.8.6> \
 PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
+  --aligner whisperx \
   --english-source <layer1>/english-source.json --out <layer1-whisperx>
 
 # 2. 结构检查 + 听审页

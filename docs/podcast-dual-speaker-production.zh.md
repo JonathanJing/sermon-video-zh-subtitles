@@ -44,6 +44,8 @@
 
 ### 1. 窗口与英文转写
 
+- **2026-12-07 起默认首轮词时间用本地 Cohere ASR**（`tools/ops/cohere_asr_runtime.py`，Apache 2.0、无 API 费；M1 Max 上整期实测 43× 实时、约 54 秒），不再需要 OpenAI `whisper-1`。英文文本仍走 gpt-transcribe + 人工校正；`whisper-1` 只用于复现 2026-12-07 之前的 run。实测同一期只换首轮时间源：切出 580 单元（原 582）、7,544 词不变、90.4% 的句首差异在 0.5 秒内——句界本来就每周重新人工审，门禁不变。
+
 - 窗口由人工批准；片头片尾的纯音乐和赞助口播是否进窗口，由操作员明确决定并写进收据。
 - 英文转写与词时间走正式入口：`tools/ops/run.py source.unified_stage` 加上既有 MFA，按计算策略 Spark 优先。不用说话人区分模型输出的文字代替正式 ASR。正式 ASR 若返回说话人轮次，只是按每个 180 秒分块各自编号的匿名标签，不能跨分块判断是不是同一人；整期的说话人归属由下面的独立说话人区分提供。
 
@@ -75,6 +77,39 @@
 - English Source Package 和锚点照常生成，schema 不改。
 - 说话人归属写在单独的**说话人路由**文件里，绑定源包、锚点、说话人区分产物和映射收据的哈希。它是 Layer 1 的产物：路由改变时，源包身份不变，但依赖路由的 Layer 3 要作废。
 - 英文人工审核在同一轮里加审说话人归属；审核收据绑定路由文件的哈希。
+
+### 7. 时间轴修订：用 Cohere 强制对齐重排词时间
+
+播客 Layer 1 的默认顺序（两遍 Cohere，全本地）：
+
+```bash
+# 1. 首轮：粗词时间（替代 whisper-1），产出 build_anchor_manifest.py 需要的 raw
+<cohere-runtime>/bin/python tools/ops/cohere_asr_runtime.py --media <source>/episode.mp4 \
+  --out <layer1>/cohere-raw.json
+# 2. 用 gpt-transcribe 文本 + 上一步词时间建锚点（脚本照常）
+python3 <layer1>/build_anchor_manifest.py --raw <layer1>/cohere-raw.json \
+  --text <layer1>/raw-gpt-transcribe.txt --segments <layer1>/diarization/segments-wrapped.json \
+  --mapping <layer1>/mapping.json --media <source>/episode.mp4 --out <layer1> \
+  --source-url <url> --date <date>
+# 3. 英文听审后，用批准文本做第二遍强制对齐（见下）
+```
+
+文本、单元、说话人、窗口都不变，只换词级时间轴时走[三层解耦](layer1-three-layer-decoupling.zh.md)的 S 层。播客 Layer 1 通常只有锚点清单、没有 English Source Package，所以用 `--anchor-manifest` 模式：
+
+```bash
+PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
+  --anchor-manifest <layer1>/anchor-manifest.json \
+  --media <source>/episode.mp4 \
+  --out <layer1>/layer1-cohere \
+  --runtime-python <cohere-runtime>/bin/python --device mps
+```
+
+- 该校验父清单的 `input.mediaSha256`、schema、单元文本与 `sourceUnitId`；任何不一致即失败退出。
+- 产物：候选 `anchor-manifest.json`、`cohere-words.json`、`cohere-timeline-receipt.json`、`timeline-review.csv/.html`。先跑 `--check`，通过后再听审。
+- 听审后 `--approve "<reviewer>" --approved-at "<带时区 ISO-8601>"` 写 `anchor-manifest.approved.json` 与 `timeline-approval-receipt.json`；收据绑定听审 CSV 哈希。
+- 开工时把 `prepare_clip.py --anchor`（或 `sfa.py start --anchor`）指向**批准副本**，不要指向候选清单。
+- 规则：词级归一化必跑；`--snap` 默认关闭（会改首/末词时间）。
+- 失效与回滚：时间轴变化等于新的 Layer 1 身份，已翻译或配音的 locale 必须重做；回滚即继续用父 `anchor-manifest.json`。
 
 ## Layer 2：翻译
 

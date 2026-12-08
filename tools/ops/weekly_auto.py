@@ -580,7 +580,12 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def stage_l1_transcribe(self, record: dict) -> str:
         layer1 = self.source_run(record) / "layer1"
-        outputs = [layer1 / name for name in ("raw-whisper.json", "words.json", "gpt-4o-chunks.json", "raw-gpt-4o-transcribe.txt")]
+        backend = self.timeline_backend()
+        # Cohere skips the paid whisper-1 timing pass: the local Cohere stage writes
+        # raw-cohere.json + words.json instead.
+        outputs = [layer1 / name for name in ("gpt-4o-chunks.json", "raw-gpt-4o-transcribe.txt")]
+        if backend != "cohere":
+            outputs += [layer1 / "raw-whisper.json", layer1 / "words.json"]
         if all(path.is_file() for path in outputs):
             return "done"
         budget, limits = self.budget(record), self.config["transcription"]
@@ -591,7 +596,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         usage_path = layer1 / "transcribe-usage.json"
         before = read_json(usage_path, {"models": {}})["models"]
         cost = lambda usage: sum(rates.get(model, 0.0) * row["audioSeconds"] / 60 for model, row in usage.items())
-        estimate = minutes * (rates[limits["timingModel"]] + rates[limits["textModel"]] * limits["textMaxAttempts"])
+        timing_rate = 0.0 if backend == "cohere" else rates[limits["timingModel"]]
+        estimate = minutes * (timing_rate + rates[limits["textModel"]] * limits["textMaxAttempts"])
         entry = budget.reserve(record["production"], "l1.transcribe", estimate)
         length = clock_text(record["source"]["durationSeconds"])
         self.worker(record, T("英文转写", "English transcription"), T(f"{length} 的音频，两遍", f"{length.en} of audio, two passes"))
@@ -601,6 +607,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                    self.python, str(EXP / "l1_transcribe.py"), "--audio", str(self.source_run(record) / "source" / "sermon-upload.mp3"),
                    "--out", str(layer1), "--prompt-file", str(layer1 / "prompt.txt"), "--timing-model", limits["timingModel"],
                    "--text-model", limits["textModel"], "--chunk-seconds", str(limits["chunkSeconds"]), "--max-attempts", str(limits["textMaxAttempts"])]
+        if backend == "cohere":
+            command += ["--pass", "text"]
         try:
             self.step(record, "英文转写", command, cwd=self.work_root)
         except StageError as exc:
@@ -612,26 +620,51 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return "done"
 
     def timeline_backend(self) -> str:
-        return str(self.config["transcription"].get("timelineBackend") or "whisperx")
+        backend = str(self.config["transcription"].get("timelineBackend") or "cohere")
+        if backend not in ("cohere", "whisperx", "whisper-1"):
+            raise StageError("config", f"未知的 transcription.timelineBackend: {backend}", stageName="对齐")
+        return backend
 
     def stage_l1_whisperx(self, record: dict) -> str:
-        """Align the timing-pass segments with WhisperX before the English review."""
-        if self.timeline_backend() != "whisperx":
+        """Build the word timeline locally before the English review.
+
+        cohere (default): one local Cohere ASR pass replaces the paid whisper-1 timing
+        pass and writes raw-cohere.json + words.json.
+        whisperx: the legacy path, aligning the whisper-1 timing segments.
+        """
+        backend = self.timeline_backend()
+        if backend not in ("cohere", "whisperx"):
             return "done"
         layer1 = self.source_run(record) / "layer1"
-        output = layer1 / "raw-whisperx.json"
+        output = layer1 / ("raw-cohere.json" if backend == "cohere" else "raw-whisperx.json")
         if output.is_file():
             return "done"
         if record.get("stages", {}).get("l1.anchor", {}).get("state") == "done":
             # A production created before this stage existed already has an approved
             # L1 table. Never replace that table while resuming an old run.
             return "done"
+        audio = self.source_run(record) / "source" / "source.wav"
+        if backend == "cohere":
+            runtime = self.local.get("coherePython") or os.environ.get("COHERE_PYTHON")
+            if not runtime or not Path(runtime).is_file():
+                raise StageError("config", "Cohere runtime 未配置：在 local.json 写 coherePython，或设 COHERE_PYTHON",
+                                 stageName="Cohere 词时间")
+            device = str(self.local.get("cohereDevice") or "mps")
+            self.worker(record, T("Cohere 词时间", "Cohere word timing"),
+                        T("本地转写并给出词级时间，替代付费 whisper-1", "local transcription and word times, replacing the paid whisper-1 pass"))
+            command = [self.python, str(EXP / "l1_cohere.py"),
+                       "--audio", str(audio), "--out", str(output),
+                       "--words-out", str(layer1 / "words.json"),
+                       "--runtime-python", str(runtime), "--device", device]
+            self.step(record, "Cohere 词时间", command, cwd=self.work_root)
+            if not output.is_file() or not (layer1 / "words.json").is_file():
+                raise StageError("process", "Cohere 结束了但缺少输出文件", stageName="Cohere 词时间")
+            return "done"
         runtime = self.local.get("whisperxPython") or os.environ.get("WHISPERX_PYTHON")
         if not runtime or not Path(runtime).is_file():
             raise StageError("config", "WhisperX runtime 未配置：在 local.json 写 whisperxPython，或设 WHISPERX_PYTHON",
                              stageName="WhisperX 对齐")
         adapter = ROOT / "tools" / "ops" / "whisperx_align_runtime.py"
-        audio = self.source_run(record) / "source" / "source.wav"
         self.worker(record, T("WhisperX 对齐", "WhisperX alignment"), T("用批准文本前的词级时间替换 whisper-1", "replacing the whisper-1 word timings before the text is approved"))
         command = [self.python, str(EXP / "l1_whisperx.py"),
                    "--raw-whisper", str(layer1 / "raw-whisper.json"), "--audio", str(audio),
@@ -651,13 +684,17 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def build_candidate(self, record: dict) -> dict:
         run, source = self.source_run(record), record["source"]
         layer1, candidate = run / "layer1", run / "layer1" / "candidate"
-        raw = layer1 / ("raw-whisperx.json" if self.timeline_backend() == "whisperx" else "raw-whisper.json")
+        backend = self.timeline_backend()
+        raw = layer1 / {"cohere": "raw-cohere.json", "whisperx": "raw-whisperx.json"}.get(backend, "raw-whisper.json")
         command = [self.python, str(EXP / "l1_anchor.py"), "build", "--raw", str(raw),
                    "--media-sha256", source["sha256"], "--media-duration", repr(source["durationSeconds"]), "--out", str(candidate),
                    "--source-url", self.config["source"]["folderUrl"], "--date", record["sunday"],
                    "--speaker-source", "single speaker; identity confirmed by the reviewer on the kickoff page; no diarization pass",
                    "--text-chunks", str(layer1 / "gpt-4o-chunks.json")]
-        if self.timeline_backend() == "whisperx":
+        if backend == "cohere":
+            command += ["--timing-basis", "Cohere Transcribe 2 word timestamps (local, no whisper-1 pass)",
+                        "--timing-source", "raw-cohere.json"]
+        elif backend == "whisperx":
             command += ["--timing-basis", "WhisperX wav2vec2 forced alignment of the whisper-1 timing-pass segments",
                         "--timing-source", "raw-whisperx.json"]
         if (layer1 / "english-fixes.json").is_file():
@@ -669,7 +706,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if not (run / "layer1" / "candidate" / "anchor-manifest.json").is_file():
             self.worker(record, T("拆句", "Splitting into sentences"), T("按词时间切成句子", "cutting sentences at the word timings"))
             self.build_candidate(record)
-        if self.timeline_backend() == "whisperx":
+        if self.timeline_backend() in ("whisperx", "cohere"):
             self.sync_words(run / "layer1" / "candidate" / "anchor-manifest.json", run / "layer1" / "words.json")
         return "done"
 
@@ -1527,12 +1564,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         try:
             self.step(record, "应用修改", [self.python, str(EXP / "l1_anchor.py"), "revise", "--candidate", str(candidate / "anchor-manifest.json"),
                                        "--edits", str(edits_path), "--out", str(layer1)])
-            if self.timeline_backend() == "whisperx":
+            if self.timeline_backend() in ("whisperx", "cohere"):
                 self.sync_words(layer1 / "anchor-manifest.json", layer1 / "words.json")
-            timing_model = "whisperx" if self.timeline_backend() == "whisperx" else self.config["transcription"]["timingModel"]
-            timing_note = ("WhisperX wav2vec2 强制对齐提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。"
-                           if timing_model == "whisperx" else
-                           "whisper-1 提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。")
+            timing_model = {"whisperx": "whisperx", "cohere": "cohere"}.get(
+                self.timeline_backend(), self.config["transcription"]["timingModel"])
+            timing_note = {
+                "whisperx": "WhisperX wav2vec2 强制对齐提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。",
+                "cohere": "Cohere Transcribe 2（本地）提供词级时间与分段，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。",
+            }.get(timing_model, "whisper-1 提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。")
             command = [self.python, str(EXP / "l1_english_source.py"), "--anchor", str(layer1 / "anchor-manifest.json"),
                        "--words", str(layer1 / "words.json"), "--raw-text", str(layer1 / "raw-gpt-4o-transcribe.txt"),
                        "--upload", str(run / "source" / "sermon-upload.mp3"), "--media", str(run / "source" / "episode.mp4"),

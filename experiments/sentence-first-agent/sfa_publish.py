@@ -216,6 +216,24 @@ def static_heading_html(content: dict) -> str:
     return "".join(parts)
 
 
+def build_content_cues(window_start: float, sentences, translations) -> list[dict]:
+    """Content cues on the source clock, made safe for the iOS reader.
+
+    The ASR sentence table can carry sub-50 ms overlaps from word rounding; the reader rejects
+    any overlap (start >= previous end). Display cues therefore start no earlier than the
+    previous cue's end, and a zero-length cue gets a 1 ms tail. Captions (dub clock) come from
+    the schedule and are built separately.
+    """
+    cues, previous_end = [], 0.0
+    for s in sentences:
+        start = max(round(window_start + s["start"], 3), previous_end)
+        end = max(round(window_start + s["end"], 3), round(start + 0.001, 3))
+        cues.append({"start": start, "end": end, "sourceUnitIds": [s["sourceUnitId"]],
+                     "text": translations[s["id"]]["target"], "textGroupId": "translation-" + s["sourceUnitId"]})
+        previous_end = end
+    return cues
+
+
 def ios_cue_check(cues, duration, requires_units):
     """The iOS reader's validateCues (PublishedTranscript.swift), so a bad file never ships again."""
     contract.require(0 < len(cues) <= 10_000, "cue count")
@@ -958,6 +976,7 @@ def cmd_assets(cfg: PageConfig, out: Path, *, allow_missing_journal_gates: bool 
                               "textGroupId": "translation-" + s["sourceUnitId"]} for s in sent]}
         write_json(out / f"public/captions/{cfg.page_id}/{locale}.json", captions)
         meta = cfg.meta[locale]
+        content_cues = build_content_cues(cfg.window_start, sent, tr)
         content = {"schemaVersion": "sermon-full-video-text-content-v2", "pageId": cfg.page_id, "locale": locale,
                    "targetLocale": locale, "sourceLocale": "en", "status": "human_reviewed",
                    "contentStatus": "human_reviewed", "audioStatus": "human_reviewed", "reviewMode": "formal",
@@ -969,10 +988,7 @@ def cmd_assets(cfg: PageConfig, out: Path, *, allow_missing_journal_gates: bool 
                    "englishSourcePackageJsonSha256": esp_sha, "sourceMediaSha256": media,
                    "targetLanguageCandidateJsonSha256": candidate_sha,
                    "targetLanguageAudioPackageJsonSha256": audio_sha,
-                   "cues": [{"start": round(cfg.window_start + s["start"], 3),
-                             "end": round(cfg.window_start + s["end"], 3),
-                             "sourceUnitIds": [s["sourceUnitId"]], "text": tr[s["id"]]["target"],
-                             "textGroupId": "translation-" + s["sourceUnitId"]} for s in sent]}
+                   "cues": content_cues}
         ios_cue_check(content["cues"], content["durationSeconds"], True)
         ios_cue_check(captions["cues"], audio_seconds, False)
         write_json(out / f"public/content/{cfg.page_id}/{locale}.json", content)

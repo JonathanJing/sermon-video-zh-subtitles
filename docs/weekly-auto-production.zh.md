@@ -43,8 +43,9 @@
 | 审核服务 | LaunchAgent `org.sermonvideo.weekly-auto.review`，常驻运行 `tools/ops/review_gate_server.py`，只监听本机回环地址 | 日志同目录 `review.log` |
 | 云同步 | LaunchAgent `org.sermonvideo.weekly-auto.cloud-sync`，每 15 秒把本期审核任务和页面点名的媒体推到审核站；原始视频以 `source/episode.mp4` 一份上传 | 日志同目录 `cloud-sync.log` |
 | tailnet 入口 | `tailscale serve --bg --https=8444 http://127.0.0.1:8444`，仅 tailnet 内可见的 HTTPS | `tailscale serve status` |
-| 本机设置 | 产物所在的检出、端口、Python、tailnet 地址、WhisperX runtime 路径；不进 Git | `~/Library/Application Support/org.sermonvideo.weekly-auto/local.json` |
-| WhisperX runtime | 独立 Python 3.11 + `whisperx==3.8.6` + torch 2.8；模型缓存约 3.3 GB | `local.json` 的 `whisperxPython`（或用 `WHISPERX_PYTHON`） |
+| 本机设置 | 产物所在的检出、端口、Python、tailnet 地址、对齐 runtime 路径与设备；不进 Git | `~/Library/Application Support/org.sermonvideo.weekly-auto/local.json` |
+| Cohere runtime（默认） | 独立 Python 3.11 + `transformers` main 分支 + torch；权重约 4.3 GB | `local.json` 的 `coherePython`（或用 `COHERE_PYTHON`）、`cohereDevice`（默认 `mps`） |
+| WhisperX runtime（回退） | 独立 Python 3.11 + `whisperx==3.8.6` + torch 2.8；模型缓存约 3.3 GB | `local.json` 的 `whisperxPython`（或用 `WHISPERX_PYTHON`） |
 
 代码从主检出下的 `artifacts/worktrees/weekly-auto`（一个固定在已部署提交上的 worktree）运行，产物也写在这个 worktree 自己的 `artifacts/` 下：路线的脚本按自己所在的检出找运行目录、渲染锁和证据路径，所以代码和产物必须在同一个检出里。生产记录在 `artifacts/weekly-auto/<生产名>/`，Layer 1 来源目录在 `artifacts/sentence-first-agent/<生产名>-source/`，三种语言的运行目录是 `<生产名>-zh`、`-ko`、`-es`。真实生产名是 `<周六日期>-sermon`。这个 worktree 有自己的 `.venv`（`tools/development/worktree_venv.py` 建的），OpenAI 凭据文件仍在主检出，路径记在 `local.json` 的 `envFile`。
 
@@ -58,9 +59,18 @@
 .venv/bin/python tools/ops/weekly_auto.py agents status
 ```
 
-`agents install` 会读出本机的 tailnet 名称并写进 `local.json` 和审核服务的启动参数；`agents uninstall` 卸载两个 LaunchAgent，不动产物。更新代码：在部署 worktree 里 `git fetch origin dev && git checkout --detach origin/dev`，把 WhisperX runtime 的绝对路径写进 `local.json` 的 `whisperxPython`，再运行一次 `agents install`（它会重启驱动；正在做的阶段从已有产物续跑，已配好的句子不会重配）。
+`agents install` 会读出本机的 tailnet 名称并写进 `local.json` 和审核服务的启动参数；`agents uninstall` 卸载两个 LaunchAgent，不动产物。更新代码：在部署 worktree 里 `git fetch origin dev && git checkout --detach origin/dev`，把 Cohere runtime 的绝对路径写进 `local.json` 的 `coherePython`（默认后端），再运行一次 `agents install`（它会重启驱动；正在做的阶段从已有产物续跑，已配好的句子不会重配）。回退到 WhisperX 时把 `transcription.timelineBackend` 改成 `whisperx` 并写 `whisperxPython`。
 
-WhisperX runtime 不能装进部署 worktree 的 `.venv`；用独立 Python 3.11：
+Cohere runtime 不能装进部署 worktree 的 `.venv`；用独立 Python 3.11（默认后端）：
+
+```bash
+uv venv artifacts/cohere-runtime --python 3.11
+uv pip install --python artifacts/cohere-runtime/bin/python \
+  'transformers[torch,audio] @ git+https://github.com/huggingface/transformers'
+# local.json: {"coherePython": "<检出>/artifacts/cohere-runtime/bin/python", "cohereDevice": "mps"}
+```
+
+WhisperX 回退 runtime 同样不能装进 `.venv`；用独立 Python 3.11：
 
 ```bash
 uv venv artifacts/whisperx-timeline-ab/runtime --python 3.11

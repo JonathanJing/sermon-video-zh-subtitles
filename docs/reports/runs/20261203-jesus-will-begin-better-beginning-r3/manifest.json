@@ -1,0 +1,230 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261203-jesus-will-begin-better-beginning-r3",
+  "runs": [
+    {
+      "label": "20261203-jesus-will-begin-better-beginning-es",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent/20261203-jesus-will-begin-better-beginning-es",
+      "skipped": {
+        "(none)": 1,
+        ".json": 8,
+        ".jsonl": 16,
+        ".html": 1,
+        ".mp3": 1,
+        ".wav": 1165,
+        ".ndjson": 1
+      }
+    },
+    {
+      "label": "20261203-jesus-will-begin-better-beginning-ko",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent/20261203-jesus-will-begin-better-beginning-ko",
+      "skipped": {
+        "(none)": 1,
+        ".json": 8,
+        ".jsonl": 16,
+        ".html": 1,
+        ".mp3": 1,
+        ".wav": 1165,
+        ".ndjson": 1
+      }
+    },
+    {
+      "label": "20261203-jesus-will-begin-better-beginning-review",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent/20261203-jesus-will-begin-better-beginning-review",
+      "skipped": {
+        ".json": 1
+      }
+    },
+    {
+      "label": "20261203-jesus-will-begin-better-beginning-source",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent/20261203-jesus-will-begin-better-beginning-source",
+      "skipped": {
+        ".json": 7
+      }
+    },
+    {
+      "label": "layer1",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent/20261203-jesus-will-begin-better-beginning-source/layer1",
+      "skipped": {
+        ".json": 7
+      }
+    },
+    {
+      "label": "20261203-jesus-will-begin-better-beginning-tools",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent/20261203-jesus-will-begin-better-beginning-tools",
+      "skipped": {
+        ".py": 4,
+        ".out": 1,
+        ".sh": 1
+      }
+    },
+    {
+      "label": "20261203-jesus-will-begin-better-beginning-zh",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent/20261203-jesus-will-begin-better-beginning-zh",
+      "skipped": {
+        "(none)": 1,
+        ".json": 12,
+        ".jsonl": 16,
+        ".wav": 1166,
+        ".pdf": 1,
+        ".html": 1,
+        ".mp3": 1,
+        ".md": 1,
+        ".ndjson": 1
+      }
+    }
+  ],
+  "files": [
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-es",
+      "path": "finish-run.log",
+      "kind": "log",
+      "bytes": 9083,
+      "truncated": false,
+      "sha256": "4e4f1ca5a2cb2716d42016c0b566ab1c555e8d8c9024263f25a5df91a12d6557",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-es",
+      "path": "journal.ndjson",
+      "kind": "whole",
+      "bytes": 1022,
+      "truncated": false,
+      "sha256": "050a0822ccbfcda3876b095cc740bc87ff0c060f5be96062d9354b9496448e5a",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-es",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 717,
+      "truncated": false,
+      "sha256": "6fd798757d295397c532d2bbae2a904dd6db3955b564aba24a5a42dad4eef0f6",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-es",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 121,
+      "truncated": false,
+      "sha256": "94bc76b43e659fdd9c3aa071efb033fe0a8a3bbeda6a5e8a754c050b942fdd14",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-es",
+      "path": "tts-run.log",
+      "kind": "log",
+      "bytes": 236741,
+      "truncated": true,
+      "sha256": "03432fd7eb5f0e116d8b692f2061ae1d1a799c6156512d6202899cf00f1ebdb8",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-ko",
+      "path": "finish-run.log",
+      "kind": "log",
+      "bytes": 9058,
+      "truncated": false,
+      "sha256": "b85ca8a5121aaca39d855a42bdf0a846dcb78704b001a1a693baeb4ab8187512",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-ko",
+      "path": "journal.ndjson",
+      "kind": "whole",
+      "bytes": 1020,
+      "truncated": false,
+      "sha256": "be2fb50dd40709ca5f672de3a40280b995fd0f154201ec18592827d9500c229f",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-ko",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 717,
+      "truncated": false,
+      "sha256": "c162f2c0f3ab2d45747efa94687172096ff411636fbc291f3a9c388d9ecb1e99",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-ko",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 121,
+      "truncated": false,
+      "sha256": "94bc76b43e659fdd9c3aa071efb033fe0a8a3bbeda6a5e8a754c050b942fdd14",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-ko",
+      "path": "tts-run.log",
+      "kind": "log",
+      "bytes": 236754,
+      "truncated": true,
+      "sha256": "9b1fda8b0030fa79ae1b984d9737d4bec5e71bdfa695e150f950080434027cba",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-tools",
+      "path": "tts-all.log",
+      "kind": "log",
+      "bytes": 840,
+      "truncated": false,
+      "sha256": "d70dcbe5a8c67f8a043a450a7be5b2880ccf16a809b5c5ff75011545cd2f580d",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-zh",
+      "path": "finish-run.log",
+      "kind": "log",
+      "bytes": 9014,
+      "truncated": false,
+      "sha256": "82766c9b011cf7ecdcc31a9373746b5d487cc091474c0e26778e3373ccbb63c9",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-zh",
+      "path": "journal.ndjson",
+      "kind": "whole",
+      "bytes": 9768,
+      "truncated": false,
+      "sha256": "05a9e8e405c227d842822fb130080f3c1b31fa7cf15da5730e8bfbd5e8ea2557",
+      "redactions": {
+        "home_dir": 1
+      }
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-zh",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 722,
+      "truncated": false,
+      "sha256": "952336c128c52d1f8d36797d88b17463ea14619590e043a28800323e518bb6dd",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-zh",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 143,
+      "truncated": false,
+      "sha256": "ff8c49ef3f9baec566e8b4c83835f9e077d40a3ee51703bdfea98b33814b1183",
+      "redactions": {}
+    },
+    {
+      "run": "20261203-jesus-will-begin-better-beginning-zh",
+      "path": "tts-run.log",
+      "kind": "log",
+      "bytes": 236911,
+      "truncated": true,
+      "sha256": "801c63e2f46b72261ee0e8bb1933447badc5fd4643df511c38ef75432c78793f",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

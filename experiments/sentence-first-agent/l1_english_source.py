@@ -68,6 +68,8 @@ def build(args) -> dict:
     timing_note = args.timing_note or (
         "WhisperX wav2vec2 强制对齐提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。"
         if "whisperx" in args.timing_model.lower()
+        else "Cohere Transcribe 2（本地）提供词级时间与分段，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。"
+        if "cohere" in args.timing_model.lower()
         else "whisper-1 提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。")
     who = f"{reviewer.get('name') or reviewer['login']} ({reviewer['source']}, review page)"
     if args.rehearsal:
