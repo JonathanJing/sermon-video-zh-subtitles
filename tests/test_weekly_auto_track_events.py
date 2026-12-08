@@ -23,7 +23,7 @@ import review_gates  # noqa: E402
 ZH = "l3.review.zh-Hans"
 ANN, BEN, CAM = viewer("ann"), viewer("ben"), viewer("cam")
 OWNER = viewer("owner", "local")
-END = 20.3                                                     # the fake merge's track, six sentences
+END = 19.9                                                     # the fake merge's track, six sentences
 
 
 def page(driver, who, gate_id=ZH):
@@ -72,8 +72,8 @@ def test_two_reviewers_each_hear_half_and_the_record_says_it_was_the_two_togethe
     state = ben.state()
     heard = state["listening"]
     assert (heard["mode"], heard["basis"], heard["scope"], heard["wholeTrackAlone"]) == ("whole_track", "measured", "combined", [])
-    assert [(entry["actor"], entry["secondsAt1x"]) for entry in heard["reviewers"]] == [("ann@example.com", 11), ("ben@example.com", 11)]
-    assert heard["heardSecondsAt1x"] == 21 and heard["trackSeconds"] == 21 and state["approvable"]
+    assert [(entry["actor"], entry["secondsAt1x"]) for entry in heard["reviewers"]] == [("ann@example.com", 11), ("ben@example.com", 10)]
+    assert heard["heardSecondsAt1x"] == 20 and heard["trackSeconds"] == 20 and state["approvable"]
     ann.done()
     ben.done()
     # the person who approves did not listen at all: approving checks the sum, it does not claim to be the listening
@@ -90,7 +90,7 @@ def test_two_reviewers_each_hear_half_and_the_record_says_it_was_the_two_togethe
     assert (scope["units"], scope["issueUnits"], scope["approvedByDefaultUnits"], scope["heardUnits"]) == (6, 0, 6, 6)
     assert kept["listening"]["wholeTrackAlone"] == [] and "cam@example.com" not in json.dumps(kept["listening"]), "Cam approved and heard nothing"
     evidence_path = driver.store.gate_dir(NAME, ZH) / scope["evidence"]["file"]
-    assert scope["evidence"]["file"] == f"review-evidence-{decision['decisionId']}.json" and scope["evidence"]["eventCount"] == 6
+    assert scope["evidence"]["file"] == f"review-evidence-{decision['decisionId']}.json" and scope["evidence"]["eventCount"] == 5
     evidence = json.loads(evidence_path.read_text())
     assert evidence["kind"] == "track" and evidence["locale"] == "zh-Hans" and evidence["decisionId"] == decision["decisionId"]
     assert "no single reviewer heard the whole track" in evidence["note"] and "2 reviewers" in evidence["note"]
@@ -124,7 +124,7 @@ def test_a_half_heard_at_another_speed_is_not_a_whole_track(make, tmp_path):
     ben.listen(10, END, rate=1.5)
     heard = ben.state()["listening"]
     assert heard["mode"] == "flagged_only" and heard["scope"] is None, "the flagged sentences were heard, the track was not heard in full at 1x"
-    assert heard["heardSecondsAt1x"] == 11 and heard["heardSecondsAnySpeed"] == 21 and heard["playbackRates"] == [1, 1.5]
+    assert heard["heardSecondsAt1x"] == 11 and heard["heardSecondsAnySpeed"] == 20 and heard["playbackRates"] == [1, 1.5]
     ann.done()
     ben.decide(key="t" * 20)
     driver.advance(NAME)
@@ -247,7 +247,7 @@ def test_playing_the_new_part_of_the_next_version_makes_a_whole_track_again(make
     ben.listen(14, END)                                        # Ben plays the re-dubbed end of the new track; the rest was heard by Ann on version 1
     heard = ben.state()["listening"]
     assert (heard["mode"], heard["scope"], heard["wholeTrackAlone"]) == ("whole_track", "combined", [])
-    assert [(entry["actor"], entry["secondsAt1x"]) for entry in heard["reviewers"]] == [("ann@example.com", 15), ("ben@example.com", 7)]
+    assert [(entry["actor"], entry["secondsAt1x"]) for entry in heard["reviewers"]] == [("ann@example.com", 14), ("ben@example.com", 6)]
 
 
 def test_a_reworded_sentence_starts_clean_and_its_whole_batch_is_heard_again(make, tmp_path):

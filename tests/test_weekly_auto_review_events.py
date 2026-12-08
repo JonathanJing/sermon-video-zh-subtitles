@@ -307,7 +307,8 @@ class StopsAfterRevise(ReadingRun):
 
     def __call__(self, command, **kwargs):
         result = super().__call__(command, **kwargs)
-        if self.armed and len(command) > 2 and command[2] == "revise":
+        # the edits are first tried in a folder of their own (the alignment check); the cut comes when the candidate itself is written
+        if self.armed and len(command) > 2 and command[2] == "revise" and Path(command[command.index("--out") + 1]).name == "candidate":
             self.armed = False
             raise KeyboardInterrupt("power cut")
         return result
@@ -329,12 +330,67 @@ def test_an_interrupted_rebuild_goes_on_from_the_revised_table(driver, tmp_path)
     record = driver.advance(NAME)
     assert driver.store.outcome(NAME, GATE, decision["decisionId"])["outcome"] == "applied"
     assert json.loads((layer1(tmp_path) / "candidates" / "r1" / "anchor-manifest.json").read_text()) == kept
-    assert driver.run_command.calls.count("l1_anchor.py:revise") == 1, "applied once"
+    revised = json.loads((layer1(tmp_path) / "candidate" / "english-edits-applied.json").read_text())
+    assert revised["candidateAnchorManifestJsonSha256"] == decision["decision"]["bindings"]["anchorManifestJsonSha256"], \
+        "done again from the kept copy, not on top of the half-made table"
     history = (layer1(tmp_path) / "reviewer-edits-history.ndjson").read_text().splitlines()
     assert len(history) == 1 and json.loads(history[0])["decisionId"] == decision["decisionId"]
     ann.load()
     assert ann.gate["revision"] == 2 and ann.row("u0001")["english"] == "Good morning, dear church."
     assert record["stages"]["wait.review"]["state"] == "waiting"
+
+
+def test_after_the_table_is_aligned_again_only_the_sentence_that_moved_is_asked_again(driver, tmp_path):
+    """Aligning the edited table again times every sentence anew, most of them by a few milliseconds.
+    What the reviewers said stays on the sentences that did not really move; the one whose edge moved
+    half a second comes back, and the table cannot be approved until someone has looked at it."""
+    run = Run()
+    opened(driver, run)
+    ann, ben = page(driver, ANN), page(driver, BEN)
+    ann.accept("u0001")
+    ben.accept("u0002")
+    ann.accept("u0004")
+    wording = ann.propose("u0003", "The writer says the city had twelve gates.")
+    ben.accept("u0003", target=wording)
+    ann.done()
+    ben.done()
+    keys = {row["id"]: row["textKey"] for row in ann.gate["data"]["rows"]}
+    run.shift = {"twelve": 0.5}                                 # the aligner puts the edited sentence half a second later
+    decision = ben.decide(key="b" * 20)
+    record = driver.advance(NAME)
+    assert driver.store.outcome(NAME, GATE, decision["decisionId"])["outcome"] == "applied"
+    assert record["stages"]["wait.review"]["state"] == "waiting" and not (layer1(tmp_path) / "english-source.json").exists()
+
+    ann.load()
+    assert ann.gate["revision"] == 2 and ann.gate["state"] == "open"
+    rows = {row["id"]: row for row in ann.gate["data"]["rows"]}
+    assert [row_id for row_id, row in rows.items() if "moved" in row["flags"]] == ["u0003"]
+    assert {row_id for row_id, row in rows.items() if row["textKey"] == keys[row_id]} == set(rows) - {"u0003"}, \
+        "a sentence timed a few milliseconds differently is the sentence the reviewers saw"
+    assert rows["u0003"]["lineage"] == {"kind": "split", "from": ["u0003"]} and "lineage" not in rows["u0001"]
+    index = json.loads((driver.store.gate_dir(NAME, GATE) / "revisions" / "r2.json").read_text())
+    first = index["rows"][0]
+    assert first["timedEndMs"] != first["endMs"], "the key keeps the edge the reviewers saw; where the aligner put it is beside it"
+    state = ann.state()
+    by_id = {row["id"]: row for row in state["rows"]}
+    assert [(by_id[row_id]["text"]["status"], by_id[row_id]["text"]["endorsers"]) for row_id in ("u0001", "u0002", "u0004")] == [
+        ("agreed", ["ann@example.com"]), ("agreed", ["ben@example.com"]), ("agreed", ["ann@example.com"])]
+    assert by_id["u0003"]["text"]["status"] == "derived" and not state["approvable"]
+    assert state["blockers"] == [{"code": "derived_unconfirmed", "rows": ["u0003"], "spans": []}]
+    assert state["edits"] == {"replace": {}, "mergeWithPrevious": [], "drop": []}, "the wording is in the table; it is not applied again"
+    assert refused(lambda: ann.decide(key="c" * 20, confirm_unfinished=True)).code == "state_changed"
+
+    ben.load()
+    ben.accept("u0003")                                         # Ben listened to the sentence's new edges
+    final = ben.decide(key="d" * 20, confirm_unfinished=True)
+    record = driver.advance(NAME)
+    assert record["state"] == "layer1_ready"
+    package = json.loads((layer1(tmp_path) / "english-source.json").read_text())
+    assert package["units"][2]["english"] == "The writer says the city had twelve gates."
+    assert package["units"][0]["end"] * 1000 == first["timedEndMs"], "the package has the aligner's times, not the keys' edges"
+    receipt = json.loads((layer1(tmp_path) / "english-approval-receipt.json").read_text())
+    assert receipt["humanApproval"] is True and receipt["reviewScope"]["mode"] == "review_events" and receipt["reviewScope"]["reviewers"] == 2
+    assert (driver.store.gate_dir(NAME, GATE) / f"review-evidence-{final['decisionId']}.json").is_file()
 
 
 def test_one_person_on_two_sign_ins_is_one_reviewer_and_an_unknown_sign_in_is_kept_uncounted(driver, tmp_path):

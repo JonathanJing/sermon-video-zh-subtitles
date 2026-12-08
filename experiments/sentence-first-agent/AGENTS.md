@@ -22,7 +22,7 @@
 
 | 脚本 | 在哪跑 | 做什么 |
 |---|---|---|
-| `l1_transcribe.py`、`l1_anchor.py`、`l1_review_rows.py`、`l1_english_source.py` | 本机 | 单讲员证道的 Layer 1：两遍 OpenAI 转写（付费，可续跑）、按词时间拆句并标出两遍不一致的句子、准备英文审核页的数据、在英文表有人工结论后生成英文来源包与收据。由 `tools/ops/weekly_auto.py` 调用，也可以单独运行；2026-11-25 之前这些脚本只存在于各期的运行目录里 |
+| `l1_transcribe.py`、`l1_anchor.py`、`l1_review_rows.py`、`l1_english_source.py` | 本机 | 单讲员证道的 Layer 1：`gpt-transcribe` 文本遍（付费，可续跑；周六路线在本地 Cohere 词界切块）、以这份文本为底强制对齐后按词时间拆句（2026-12-08 起；`l1_anchor.py base`／`build`，旧的识别文本为底路线仍可选）、标出与另一遍识别不一致的句子和边界可疑的句子、改字后重新对齐、准备英文审核页的数据、在英文表有人工结论后生成英文来源包与收据。由 `tools/ops/weekly_auto.py` 调用，也可以单独运行；2026-11-25 之前这些脚本只存在于各期的运行目录里 |
 | `opus_tasks.py`、`established-terms.json` | 本机 | Claude Code CLI（Opus）的五种有界任务：本篇用词约定、逐句翻译派发、独立审计（`--apply` 把意见写进 `review.json`）、同步改写（先口语化、再精简）、听审退回句子的改写（`repair`：照听审人写的改，或只重配）。脚本自己检查产出，不合格的重发一次。用词约定必须沿用 `established-terms.json` 里已发布页面用过的写法。2026-11-25 之前翻译和审计的派发脚本只存在于各期的运行目录里，本篇术语写死在提示词中 |
 | `prepare_clip.py` | 本机 | 从锚点清单裁音频：clip.wav、clip.json、words.json、sentences.jsonl、原声切片、run.md 表头 |
 | `split_sentences.py`、`slice_sentences.py` | 本机 | 没有锚点清单时拆句、切原声；`slice_sentences.py` 默认在内存一次切完（`--method wave`，890 句约 0.2 s），不是 PCM16 mono 时才用 `--method ffmpeg` |
@@ -34,6 +34,7 @@
 | `run_status.py` | 本机 | 观察整条 run：`register`/`mark`/`wrap`/`handoff`/`resume`/`rebuild`/`status`/`production`/`check`/`notify`；写 `status/` 与 `.status-index.json`，只读派生、不改变门禁 |
 | `audit_deepseek.py`、`coherence_check.py`、`spoken_forms.py` | 本机 | 独立审计与 issue-bound 门（`--locale` 三语）、连贯性检查、数字读法与 TTS 专用读法（`spoken_forms.py --run --locale`） |
 | `lag_loop.py` | 本机 | 落后回环（同步 run 必跑）：读 `schedule.json` → 按 dub−source 精简推后句 → 重建 speech → 清 tts → `--local` 在本机重配该语 → `finish_run`，最多 `--iterations` 轮；`--require-clean` 把闸门变成退出码，`--check-only` 只判不配；`--remote/--session` 回到 Spark 队列 |
+| `l1_cohere.py` | 本机 | 周六自动流程的默认首轮词时间：调独立 runtime 跑 `tools/ops/cohere_asr_runtime.py`，写 `raw-cohere.json`（`text`/`words`/`segments`）和 `words.json`，供 `l1_anchor.py build` 使用；替代付费 whisper-1 timing 遍；`transcription.timelineBackend=whisperx/whisper-1` 时走旧路径 |
 | `l1_scripture.py` | 本机 | 读经识别与按节对齐：`anchor-manifest.json`（+ `--passage`，可跨章、可用标题表的写法如 `启 19:11–21:8`）→ `scripture.json`（机器证据，英文与时间轴不变）；设计见 [Layer 1 经文识别与按节对齐](../../docs/design/l1-scripture-alignment.zh.md)；周六流程在 `l1.scripture` 调用它，经文段默认取标题表、开工确认页可改 |
 | `l2_scripture.py` | 本机 | 英文审核确认过的整节引用按固定版本逐字替换（zh-Hans 用 CUV；ko/es 用 `scripts/scripture_editions.py` 登记的 NKRV-1998 / RVR60-1960，2026-11-29 起按 `config/scripture-edition-use.json` 的授权启用（版本文件要在 `artifacts/scripture-downloads/`））；`--review-out` 写进 `review.json` 的修订，在 `build_speech.py` 之前跑 |
 | `build_speech.py` | 本机 | 套用复核修订和口播读法，写 speech.jsonl |
@@ -72,12 +73,13 @@
 
 2026-11-08 的候选已由用户在 **2026-11-27 21:59 PST** 批准：批准包 `artifacts/sentence-first-agent/20261108-sermon-source/layer1-whisperx/english-source.approved.json`（SHA-256 `b51086be…`），收据 `timeline-approval-receipt.json`（`c00ec9e1…`）。这期批准只覆盖这一期；其他期次必须逐期生成、听审、批准，不能复用。
 
-不换文本、只换词级时间轴时，按[WhisperX Layer 1 时间轴生产手册](../../docs/whisperx-layer1-timeline-production.zh.md)执行：
+不换文本、只换词级时间轴时，按[WhisperX Layer 1 时间轴生产手册](../../docs/whisperx-layer1-timeline-production.zh.md)执行。**2026-12-07 起生产者的 `--aligner` 默认是 `cohere`**，复现本节这条 WhisperX 链路必须显式加 `--aligner whisperx`；新一期默认用 Cohere，见[三层解耦](../../docs/layer1-three-layer-decoupling.zh.md)与[播客规范](../../docs/podcast-dual-speaker-production.zh.md)第 7 节。
 
 ```bash
 # 1. 生成候选（独立 runtime；不要装进生产 .venv）
 WHISPERX_PYTHON=<isolated-python-3.11-with-whisperx-3.8.6> \
 PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
+  --aligner whisperx \
   --english-source <layer1>/english-source.json --out <layer1-whisperx>
 
 # 2. 结构检查 + 听审页
@@ -85,9 +87,10 @@ PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisper
   --out <layer1-whisperx> --check
 open <layer1-whisperx>/timeline-review.html
 
-# 3. 用户亲口确认听审通过后才批准；机器检查不是人工批准
+# 3. 用户在听审页听完、点「导出」后才批准；机器检查不是人工批准
 PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
-  --out <layer1-whisperx> --approve "<reviewer>" --approved-at "<带时区 ISO-8601>"
+  --out <layer1-whisperx> --approve "<reviewer>" --approved-at "<带时区 ISO-8601>" \
+  --review-file <浏览器下载的 timeline-listening.json>
 
 # 4. 默认自动选同目录批准包；先看 plan，再正式开工
 python3 experiments/sentence-first-agent/sfa.py start --run <run> --locale zh-Hans \
@@ -103,7 +106,9 @@ python3 experiments/sentence-first-agent/sfa.py start --run <run> --locale zh-Ha
 - 默认路径：`sfa.py start --english-package <parent>` 自动选同一期目录的 `layer1-whisperx/english-source.approved.json`（也兼容 `<parent>/layer1-whisperx/`）；plan 里 `timelineSource=default_sibling`。
 - 没有批准包时 fail closed；自动选中前核对批准包 `evidence` 是否绑定当前父包 SHA-256。`--allow-parent-timeline` 才回父 `whisper-1` 时间轴，不要用它绕过批准。
 - 候选包固定 `translationEligible=false`、`review.humanApproval=false`；`sfa.py start --timeline-package` 会拒绝并报 `not translation-eligible`。
-- 批准包四项 `checks=approved`：`sourceIdentity`／`transcriptCompleteness`／`sentenceAndPauseBoundaries` 继承父包批准，`wordAlignment` 是听审后的新人工结论；收据的 `reviewFileSha256` 绑定 `timeline-review.csv`，事后改写 CSV 会使收据失效。
+- 对齐窗口（2026-12-08 起，`<aligner>-timeline-v3`，Cohere 与 WhisperX、包模式与 `--anchor-manifest` 模式相同）：每块连同前后各一个相邻单元一起对齐、只保留本块的时间，单元边界不再被父时间轴钉住；两块交界的小重叠取中点并列为必听，大重叠失败。12-07 用 v2 生成、未批准的候选要用 v3 重新生成才有新听审页。
+- 听审页列出全部单元，每句原声正好按新边界切（不垫音），按必听→分数低/移动大→分块交界的顺序排；页面记录逐句判断和实际播放覆盖，导出 `timeline-listening.json`。
+- 批准包四项 `checks=approved`：`sourceIdentity`／`transcriptCompleteness`／`sentenceAndPauseBoundaries` 继承父包批准，`wordAlignment` 是听审后的新人工结论；`--approve` 只接受导出的 `timeline-listening.json`，有问题句、必听句没听完或听过的句子少于 `--min-listened-units`（默认 20）都拒绝；收据的 `listening.heardUnitIds` 只写真正听过的句子，`reviewFileSha256` 绑定这个文件，事后改写会使收据失效。
 - `--timeline-package` 自动填 `--anchor`、`--media`、`--window-start`、`--english-package`，并把 `--margin-before/--margin-after` 夹到批准窗口内；不要再手填与包冲突的 anchor/window。
 - 开工 preflight 必须带批准包：`preflight.py --stage setup --english-package <approved>` 要 pass；发布阶段 `sfa_publish.py` 仍要求 `status=ready_for_translation`、`translationEligible=true`、`review.humanApproval=true` 和四项 checks approved。
 - 时间轴变化就是新的 Layer 1 身份：所有 locale 的下游失效，按新 run 重做 L2/L3；旧 run、旧包不迁移，也不要用新时间改旧字幕。
@@ -148,7 +153,7 @@ artifacts/sentence-first-agent/<run>/
 3. 确认 run 目录位置：`slices/slices.json` 存仓库相对路径（`artifacts/sentence-first-agent/<run>/slices/...`），所以 run 放在主 checkout 的 `artifacts/sentence-first-agent/`，所有本机步骤从仓库根运行；不要放 worktree。
 4. 要发布时确认 Firebase 与 ADC：`XDG_CONFIG_HOME=<可写 configstore 副本> firebase login:list` 和 ADC token 各一次；沙箱下 `~/.config/configstore` 不可写会让 firebase 报 “credentials no longer valid”。
 5. 确认配音机（mbp14）运行时与 checkpoint 存在（§1）。**本机内存是硬约束**：单副本 batch 8 要 free+inactive+speculative ≥ 15 GiB 才加载模型（2026-11-21 实测冷首窗峰值 15.6 GiB、13.7 GiB 起跑也能完成），`tts_sentences.py` 默认按设备取 15 GiB，不够就带着数字退出；开工前退出 Chrome 等重活，36 GiB 机身只允许一路。Spark 回退时另按会话预算（24 GiB 保留 + 每副本 9 GiB，8 副本 96 GiB），判断预算要在 `begin` 之后做（2026-10-30 实测带 llama-server 时 `inspect` 只看到 76 GiB 可用）。
-6. 确认发布与翻译的 CLI：`firebase --version`（发布用 `firebase deploy`；没有就 `npm i -g firebase-tools@15.29.0`）并 `firebase login:list`；`claude --version` 与 `claude auth status`（翻译用 Claude Code CLI；没有就 `npm i -g @anthropic-ai/claude-code@2.1.325`，再 `claude auth login`）。OpenAI 转录用 `--environment prod` 的启动器；`--check` 只验本地配置，模型可见性另用 models 列表确认 `whisper-1`/`gpt-4o-transcribe`。
+6. 确认发布与翻译的 CLI：`firebase --version`（发布用 `firebase deploy`；没有就 `npm i -g firebase-tools@15.29.0`）并 `firebase login:list`；`claude --version` 与 `claude auth status`（翻译用 Claude Code CLI；没有就 `npm i -g @anthropic-ai/claude-code@2.1.325`，再 `claude auth login`）。OpenAI 转录用 `--environment prod` 的启动器；`--check` 只验本地配置，模型可见性另用 models 列表确认 `gpt-transcribe`（还跑 timing 遍时加 `whisper-1`）。
 7. 确认 Synology 镜像没有漏点目录：`firebase/dev/public/.well-known/apple-app-site-association` 与 `firebase/production-overlay/public/.well-known/apple-app-site-association` 必须在；缺了就从锁定 checkout 复制（Synology 不落点目录），否则 baseline 的规范 AASA 覆盖会静默缺失。
 8. **仅 Spark 回退时**：Spark 上未登记的容器或服务会挡住独占会话：`h3image` 容器与 `h3-image-studio.service` 要在 `begin` 前停；`begin`/`resume-begin` 停 `spark-api`/`llama-server` 后单元可能是 `failed`（OOM-kill），用 `systemctl --user reset-failed <unit>` → `reconcile` → `resume-begin` 继续，不要新开 session。
 9. 锚点单元 0 从 0.0 开始时，`prepare_clip.py` 默认 `--margin-before 1.0` 会报 “clip would start before the media”；显式传 `--margin-before 0 --margin-after 8`。

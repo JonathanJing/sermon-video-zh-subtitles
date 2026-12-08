@@ -85,7 +85,8 @@ class PublishRun(TrackRun):
             qa = out.with_suffix(".qa.json")
             qa.write_text(json.dumps({"status": "pass", "pageCount": 3, "contentSha256": "ee" * 32,
                                       "englishReferenceSha256": "ff" * 32}))
-            return done(out=line({"status": "ok", "qaStatus": "pass", "out": str(out), "qa": str(qa)}))
+            # the real producer prints one indented JSON document, not one line per object (2026-12-06 regression)
+            return done(out=json.dumps({"status": "ok", "qaStatus": "pass", "out": str(out), "qa": str(qa)}, indent=2) + "\n")
         if script == "run.py" and str(command[2]).startswith("delivery.posters."):
             module = str(command[2]).split(".")[-1]
             self.order.append(f"poster:{module}")
@@ -166,6 +167,9 @@ def make(tmp_path, monkeypatch):
     monkeypatch.setenv("SFA_CLAUDE_BIN", str(ROOT / "tests" / "fake_claude.py"))
     monkeypatch.setenv("FAKE_CLAUDE_LOG", str(tmp_path / "calls.ndjson"))
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "ok")
+    # Cohere is the default timeline backend since #1685; the fake run answers its command, and the
+    # environment variable keeps the test from depending on what the machine has set
+    monkeypatch.setenv("COHERE_PYTHON", sys.executable)
 
     def build(through="publish", poster=False, **run_options):
         config = json.loads((ROOT / "config" / "weekly-sermon-auto.json").read_text(encoding="utf-8"))
@@ -176,7 +180,7 @@ def make(tmp_path, monkeypatch):
         (tmp_path / "ckpt" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
         # the kickoff asks whether the voice is on this machine: answer from the test's own folder, not from the home of whoever runs it
         (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
-        driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": BASE, "ttsPython": "tts-python", "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable},
+        driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": BASE, "ttsPython": "tts-python", "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable, "coherePython": sys.executable},
                                     run=PublishRun(**run_options), opener=Opener(), notifier=Notifier(), python=sys.executable,
                                     sleep=lambda seconds: None)
         driver.code_root = tmp_path

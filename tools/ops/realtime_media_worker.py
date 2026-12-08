@@ -46,7 +46,7 @@ DEFAULT_REALTIME_INPUT_TRANSCRIPT_SESSION_MODEL = "gpt-realtime-2"
 DEFAULT_REALTIME_INPUT_TRANSCRIPT_MODEL = "gpt-realtime-whisper"
 DEFAULT_REALTIME_INPUT_TRANSCRIPT_LANGUAGE = "en"
 DEFAULT_REALTIME_INPUT_TRANSCRIPT_DELAY = "low"
-DEFAULT_INPUT_TRANSCRIPT_FALLBACK_MODEL = "gpt-4o-transcribe"
+DEFAULT_INPUT_TRANSCRIPT_FALLBACK_MODEL = "gpt-transcribe"
 ALLOWED_AUDIO_SUFFIXES = {".aac", ".m4a", ".mp3", ".mp4", ".opus", ".wav", ".webm"}
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
 OPENAI_REALTIME_WS_BASE = "wss://api.openai.com/v1/realtime"
@@ -176,7 +176,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--disable-input-transcript-audio-api-fallback",
         action="store_true",
-        help="Disable gpt-4o-transcribe fallback when realtime input transcript deltas are unavailable.",
+        help="Disable gpt-transcribe fallback when realtime input transcript deltas are unavailable.",
     )
     parser.add_argument("--input-transcript-fallback-model", default=DEFAULT_INPUT_TRANSCRIPT_FALLBACK_MODEL)
     parser.add_argument("--chunk-ms", type=int, default=100, help="PCM16 audio chunk size sent to OpenAI.")
@@ -217,7 +217,7 @@ def validate_realtime_translation_model(model: str, target_language: str) -> Non
 
 def validate_input_transcript_fallback_model(model: str) -> None:
     if model != DEFAULT_INPUT_TRANSCRIPT_FALLBACK_MODEL:
-        raise SystemExit("Realtime input transcript fallback must use gpt-4o-transcribe.")
+        raise SystemExit("Realtime input transcript fallback must use gpt-transcribe.")
 
 
 def run_worker(args: argparse.Namespace) -> dict[str, Any]:

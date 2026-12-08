@@ -554,12 +554,17 @@ class PublishStages:
                                  "--english-reference", str(english), "--out", str(out)],
                                 cwd=str(self.work_root), capture_output=True, text=True, check=False)
         report = {}
-        for line in (done.stdout or "").splitlines():
-            if line.startswith("{"):
-                try:
-                    report = json.loads(line)
-                except ValueError:
-                    continue
+        try:
+            report = json.loads(done.stdout)          # the producer prints one JSON document, possibly indented
+        except ValueError:
+            report = {}
+        if not report:
+            for line in (done.stdout or "").splitlines():
+                if line.startswith("{"):
+                    try:
+                        report = json.loads(line)
+                    except ValueError:
+                        continue
         # The producer prints a short summary; the page count and the hashes of what the PDF was
         # built from are in the QA file it names. Both are required: the download manifest must
         # name exactly the bytes that passed the checks (schemas/sermon-page-downloads-v1).

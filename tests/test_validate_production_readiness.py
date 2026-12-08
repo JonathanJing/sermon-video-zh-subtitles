@@ -45,7 +45,7 @@ class ValidateProductionReadinessTest(unittest.TestCase):
                         "fallbackReason": None,
                         "status": "caption_track_selected",
                     },
-                    "asr": {"provider": "openai", "model": "gpt-4o-transcribe"},
+                    "asr": {"provider": "openai", "model": "gpt-transcribe"},
                     "outputs": [
                         {
                             "lang": "en",
@@ -117,7 +117,7 @@ class ValidateProductionReadinessTest(unittest.TestCase):
             },
             "models": {
                 "realtimeDraft": "gpt-realtime-translate",
-                "offlineAsr": "gpt-4o-transcribe",
+                "offlineAsr": "gpt-transcribe",
                 "offlineTranslation": "gpt-5.4-mini",
                 "stableCorrection": "gpt-5.4-mini",
             },

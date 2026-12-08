@@ -35,8 +35,10 @@
   "transcription": {
     "environment": "prod",
     "timingModel": "whisper-1",
-    "timelineBackend": "whisperx",
-    "textModel": "gpt-4o-transcribe",
+    "timelineBackend": "cohere",
+    "textModel": "gpt-transcribe",
+    "textBase": "gpt-transcribe",
+    "realignReviewSeconds": 0.3,
     "chunkSeconds": 240,
     "textMaxAttempts": 3,
     "uploadMaxBytes": 24000000,
@@ -49,7 +51,7 @@
     "basePrompt": "Sermon from Mariners Church weekend service. Names and terms: Jesus, Mariners Church, Irvine, Tustin, North OC, Eric Geiger, Steve Bang Lee, John Thomas.",
     "estimatedUsdPerAudioMinute": {
       "whisper-1": 0.006,
-      "gpt-4o-transcribe": 0.006
+      "gpt-transcribe": 0.0045
     },
     "estimateNote": "Reservation estimate only, not a bill. Reconcile the real spend with tools/ops/import_openai_costs.py."
   },

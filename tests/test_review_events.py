@@ -268,6 +268,60 @@ def test_lineage_tells_applied_merged_split_and_machine_changed_apart(store):
         "a machine change where no reviewer had a position is just a new sentence"
 
 
+# ---- a table that was aligned again: every sentence is timed anew, most of them by a few milliseconds
+EARLIER = [{"startMs": 1000, "endMs": 2900}, {"startMs": 3500, "endMs": 6600}, {"startMs": 6600, "endMs": 9000}]
+
+
+def test_an_edge_a_few_milliseconds_off_is_the_edge_the_reviewers_saw_and_one_that_moved_is_not():
+    snapped = review_events.snap_to_earlier([(1004, 2890), (3500, 6590), (7100, 8990)], EARLIER, 300)
+    assert snapped == [(1000, 2900), (3500, 6600), (7100, 9000)], "the third sentence starts half a second later: its own time"
+    assert review_events.snap_to_earlier([(1004, 2890)], EARLIER, 0) == [(1004, 2890)], "no tolerance, nothing is read as another edge"
+    assert review_events.snap_to_earlier([(1004, 2890)], [], 300) == [(1004, 2890)], "a first table has nothing before it"
+
+
+def test_a_start_is_read_as_an_earlier_start_and_an_end_as_an_earlier_end():
+    assert review_events.snap_to_earlier([(3510, 6590), (6610, 8995)], EARLIER, 300) == [(3500, 6600), (6600, 9000)]
+    # an end that lands near an earlier start (and nowhere near an earlier end) is a new edge
+    assert review_events.snap_to_earlier([(2950, 3400), (3520, 6600)], EARLIER, 300) == [(2950, 3400), (3500, 6600)]
+
+
+def test_two_sentences_near_one_earlier_edge_do_not_both_become_it():
+    """A sentence cut in two with a very short first part: both parts start near the old start. The
+    nearer one is the old edge; the other keeps its own time and so gets a key of its own."""
+    snapped = review_events.snap_to_earlier([(3490, 3600), (3640, 6600)], EARLIER, 300)
+    assert snapped == [(3500, 3600), (3640, 6600)]
+
+
+def test_reading_an_edge_as_an_earlier_one_never_empties_or_overlaps_a_sentence():
+    close = [{"startMs": 1000, "endMs": 1100}, {"startMs": 1150, "endMs": 1300}]   # two short sentences, closer together than the tolerance
+    assert review_events.snap_to_earlier([(1120, 1130)], close, 300) == [(1120, 1130)], "start 1150 and end 1100 would leave it no length"
+    assert review_events.snap_to_earlier([(1000, 1290), (1291, 1400)], close, 300) == [(1000, 1290), (1291, 1400)], \
+        "end 1300 and the next start 1150 would overlap: both keep their own time"
+    assert review_events.snap_to_earlier([(1090, 1120), (1125, 1290)], close, 300) == [(1090, 1100), (1150, 1300)]
+
+
+def test_a_sentence_whose_edges_did_not_really_move_keeps_its_key_through_a_new_alignment():
+    data, first = table()
+    units = [{"sourceUnitId": row["id"], "english": row["english"], "start": row["start"] + 0.004, "end": row["end"] - 0.01} for row in data["rows"]]
+    units[1]["start"] += 0.5                                   # the aligner put the second sentence half a second later
+
+    def again(tolerance_ms):
+        rows = [{"id": unit["sourceUnitId"], "start": unit["start"], "end": unit["end"], "seconds": unit["end"] - unit["start"],
+                 "english": unit["english"], "flags": [], "before": None, "secondPass": None, "audio": f"slices/{unit['sourceUnitId']}.wav"} for unit in units]
+        page = {"summary": data["summary"], "rows": rows}
+        return page, review_events.english_table(page, {"sourceUnits": units}, None, MEDIA, earlier=first, tolerance_ms=tolerance_ms)
+
+    page, second = again(300)
+    before, after = [row["textKey"] for row in first["rows"]], [row["textKey"] for row in second["rows"]]
+    assert (after[0], after[2]) == (before[0], before[2]) and after[1] != before[1]
+    assert [row["audioKey"] for row in page["rows"]][0] == data["rows"][0]["audioKey"]
+    kept = second["rows"][0]
+    assert (kept["startMs"], kept["endMs"]) == (first["rows"][0]["startMs"], first["rows"][0]["endMs"])
+    assert (kept["timedStartMs"], kept["timedEndMs"]) == (kept["startMs"] + 4, kept["endMs"] - 10), "where the aligner put it is kept beside the key's edges"
+    _, exact = again(0)
+    assert all(a != b for a, b in zip([row["textKey"] for row in exact["rows"]], before)), "without the tolerance every sentence would be a new one"
+
+
 # ---- the service
 @pytest.fixture
 def service(store, tmp_path):

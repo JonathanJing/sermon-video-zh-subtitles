@@ -12,7 +12,8 @@ import l1_anchor  # noqa: E402
 import l1_english_source  # noqa: E402
 import l1_review_rows  # noqa: E402
 import l1_transcribe  # noqa: E402
-from weekly_auto_helpers import SENTENCES, make_raw, write_transcript, write_wav  # noqa: E402
+from weekly_auto_helpers import (HEARD_DIFFERENTLY, SENTENCES, fake_align, make_raw, write_cohere,  # noqa: E402
+                                 write_text_pass, write_transcript, write_wav)
 
 SHA = "ab" * 32
 
@@ -22,7 +23,7 @@ def build(tmp_path, *extra, sentences=SENTENCES):
     out = tmp_path / "candidate"
     l1_anchor.main(["build", "--raw", str(tmp_path / "raw-whisper.json"), "--media-sha256", SHA, "--media-duration", str(raw["duration"]),
                     "--out", str(out), "--source-url", "https://example.invalid/folder", "--date", "2026-11-29",
-                    "--speaker-source", "single speaker; test", "--text-chunks", str(tmp_path / "gpt-4o-chunks.json"), *extra])
+                    "--speaker-source", "single speaker; test", "--text-chunks", str(tmp_path / "gpt-transcribe-chunks.json"), *extra])
     return json.loads((out / "anchor-manifest.json").read_text()), out
 
 
@@ -135,7 +136,7 @@ def english_source(tmp_path, record, *extra):
         (tmp_path / name).write_bytes(data)
     (tmp_path / "decision.json").write_text(json.dumps(record(manifest) if callable(record) else record))
     args = ["--anchor", str(out / "anchor-manifest.json"), "--words", str(tmp_path / "words.json"),
-            "--raw-text", str(tmp_path / "raw-gpt-4o-transcribe.txt"), "--upload", str(tmp_path / "upload.mp3"),
+            "--raw-text", str(tmp_path / "raw-gpt-transcribe.txt"), "--upload", str(tmp_path / "upload.mp3"),
             "--media", str(tmp_path / "episode.mp4"), "--review-csv", str(out / "english-review.csv"),
             "--decision", str(tmp_path / "decision.json"), "--authority", "config/x.json#a", "--root", str(tmp_path),
             "--out", str(out / "english-source.json"), *extra]
@@ -213,7 +214,9 @@ def test_transcription_pays_only_for_what_is_missing(tmp_path, monkeypatch):
             calls.append(kwargs["model"])
             if kwargs["response_format"] == "verbose_json":
                 return types.SimpleNamespace(model_dump=lambda: raw)
-            return " ".join(SENTENCES)
+            # gpt-transcribe: languages[] instead of language, a json answer
+            assert kwargs["extra_body"] == {"languages": ["en"]} and "language" not in kwargs and kwargs["response_format"] == "json"
+            return types.SimpleNamespace(text=" ".join(SENTENCES))
 
     api = types.SimpleNamespace(audio=types.SimpleNamespace(transcriptions=Transcriptions()))
     monkeypatch.setattr(l1_transcribe, "duration", lambda path: raw["duration"])
@@ -223,12 +226,48 @@ def test_transcription_pays_only_for_what_is_missing(tmp_path, monkeypatch):
     args.out.mkdir()
     first = l1_transcribe.run_timing(args, api)
     text = l1_transcribe.run_text(args, api)
-    assert calls == ["whisper-1", "gpt-4o-transcribe"] and first["words"] == 47 and text["shortChunks"] == []
+    assert calls == ["whisper-1", "gpt-transcribe"] and first["words"] == 47 and text["shortChunks"] == []
     usage = json.loads((args.out / "transcribe-usage.json").read_text())["models"]
-    assert usage["whisper-1"] == {"audioSeconds": raw["duration"], "calls": 1} and usage["gpt-4o-transcribe"]["calls"] == 1
+    assert usage["whisper-1"] == {"audioSeconds": raw["duration"], "calls": 1} and usage["gpt-transcribe"]["calls"] == 1
     assert l1_transcribe.run_timing(args, api)["skipped"] is True and l1_transcribe.run_text(args, api)["chunks"] == 1
-    assert calls == ["whisper-1", "gpt-4o-transcribe"], "a rerun sends nothing"
+    assert calls == ["whisper-1", "gpt-transcribe"], "a rerun sends nothing"
     assert json.loads((args.out / "words.json").read_text())[0] == {"text": "Good", "start": 1.0, "end": 1.3}
+    chunks = json.loads((args.out / "gpt-transcribe-chunks.json").read_text())
+    assert chunks[0]["model"] == "gpt-transcribe" and chunks[0]["reference"] == "raw-whisper.json" and chunks[0]["referenceWords"] == 47
+    assert (args.out / "raw-gpt-transcribe.txt").read_text().strip() == " ".join(SENTENCES)
+
+
+def test_the_text_pass_cuts_at_the_local_recognizer_and_never_reuses_another_models_chunk(tmp_path, monkeypatch):
+    raw = make_raw()
+    calls = []
+
+    class Transcriptions:
+        def create(self, **kwargs):
+            calls.append(kwargs["model"])
+            return types.SimpleNamespace(text=" ".join(SENTENCES))
+
+    api = types.SimpleNamespace(audio=types.SimpleNamespace(transcriptions=Transcriptions()))
+    monkeypatch.setattr(l1_transcribe, "duration", lambda path: raw["duration"])
+    monkeypatch.setattr(l1_transcribe.subprocess, "run", lambda command, **kw: Path(command[-1]).write_bytes(b"mp3"))
+    (tmp_path / "audio.mp3").write_bytes(b"mp3")
+    layer1 = tmp_path / "layer1"
+    write_cohere(layer1 / "raw-cohere.json", layer1 / "words.json")
+    args = l1_transcribe.build_parser().parse_args(["--audio", str(tmp_path / "audio.mp3"), "--out", str(layer1), "--prompt", "names",
+                                                    "--pass", "text", "--reference-raw", str(layer1 / "raw-cohere.json")])
+    # a chunk left by an earlier model in the same window is asked again, not relabelled
+    (layer1 / "text-chunks").mkdir()
+    (layer1 / "text-chunks" / "chunk-00.json").write_text(json.dumps({"chunk": 0, "start": 0.0, "end": round(raw["duration"], 3),
+                                                                        "text": "older model", "whisperWords": 47}))
+    result = l1_transcribe.run_text(args, api)
+    assert calls == ["gpt-transcribe"] and result["reference"] == "raw-cohere.json" and not (layer1 / "raw-whisper.json").exists()
+    assert json.loads((layer1 / "gpt-transcribe-chunks.json").read_text())[0]["text"] == " ".join(SENTENCES)
+    with pytest.raises(SystemExit):
+        l1_transcribe.build_parser().parse_args(["--audio", "a", "--out", "o", "--prompt", "p", "--text-model", "whisper-1"])
+    missing = l1_transcribe.build_parser().parse_args(["--audio", str(tmp_path / "audio.mp3"), "--out", str(tmp_path / "none"),
+                                                       "--prompt", "p", "--pass", "text"])
+    missing.out.mkdir()
+    with pytest.raises(SystemExit):
+        l1_transcribe.run_text(missing, api)
 
 
 def test_chunks_are_cut_at_segment_starts():

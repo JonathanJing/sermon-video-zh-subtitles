@@ -469,7 +469,8 @@ def open_english(work_root: Path, production: str, *, send_notice: bool = False)
     summary = {"fileName": Path(media).name if media else record["production"],
                "durationSeconds": round(end - start, 3),
                "window": {"start": start, "end": end},
-               "transcription": "OpenAI 两遍转写（whisper-1 词级时间 + gpt-4o-transcribe 文字）；播客双讲员"}
+               "transcription": "gpt-transcribe 文字 + 词级时间对齐（见本期 Layer 1 记录）；播客双讲员",
+               "transcriptionEn": "gpt-transcribe text with aligned word timings (see this episode's Layer 1 record); two podcast speakers"}
     data = {"summary": summary, "rows": [
         {"id": row["id"], "start": round(float(row["start"]), 3), "end": round(float(row["end"]), 3),
          "seconds": round(float(row["end"]) - float(row["start"]), 3), "english": row["english"],

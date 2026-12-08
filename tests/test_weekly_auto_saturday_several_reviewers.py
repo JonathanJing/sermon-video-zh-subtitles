@@ -30,7 +30,7 @@ KICKOFF, ENGLISH, PUBLISH, CONFIRM = "l0.decisions", "l1.english-review", "l4.pu
 ANN, BEN, CAM = viewer("ann"), viewer("ben"), viewer("cam")
 OWNER = viewer("owner", "local")
 PHONE = {"userAgent": "Mozilla/5.0 (iPhone)", "viewport": "390x844", "standalone": False}
-END = 20.3                                                     # the fake merge's track, six sentences
+END = 19.9                                                     # the fake merge's track, six sentences
 
 
 def refused(call):

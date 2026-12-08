@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "ops"))
 import review_gates  # noqa: E402
 import weekly_auto  # noqa: E402
-from weekly_auto_helpers import SENTENCES, missing_english, write_transcript, write_wav  # noqa: E402
+from weekly_auto_helpers import (SENTENCES, fake_align, missing_english, write_cohere, write_text_pass,  # noqa: E402
+                                 write_transcript, write_wav)
 
 FOLDER = "1PsAKaZhYCXsNfzYFkFBTng66N1tPw1sF"
 MEDIA = b"\x00\x00\x00 ftypmp42" + b"v" * 5000
@@ -73,6 +74,7 @@ class Run:
 
     def __init__(self, transcribe_exit=0):
         self.calls, self.transcribe_exit, self.duration = [], transcribe_exit, 26.0
+        self.shift = {}                  # word -> seconds a re-aligned unit holding it starts later
 
     def __call__(self, command, **kwargs):
         name = Path(command[0]).name
@@ -90,17 +92,24 @@ class Run:
             self.launcher = command
             if self.transcribe_exit:
                 return done(self.transcribe_exit, err="APIConnectionError: timed out")
-            write_transcript(Path(command[command.index("--out") + 1]))
+            layer1 = Path(command[command.index("--out") + 1])
+            if "--pass" in command and command[command.index("--pass") + 1] == "text":
+                assert (layer1 / "raw-cohere.json").is_file(), "the text pass is cut at the local recognizer's segments"
+                write_text_pass(layer1, " ".join(SENTENCES), 26.0)
+            else:
+                write_transcript(layer1)
+            return done()
+        if any("l1_cohere.py" in part for part in command):
+            self.calls.append("cohere")
+            write_cohere(Path(command[command.index("--out") + 1]), Path(command[command.index("--words-out") + 1]))
             return done()
         if any("l1_whisperx.py" in part for part in command):
-            self.calls.append("whisperx")
+            self.calls.append("align:" + command[command.index("--aligner") + 1])
             raw = json.loads(Path(command[command.index("--raw-whisper") + 1]).read_text())
-            out = Path(command[command.index("--out") + 1])
-            words_path = Path(command[command.index("--words-out") + 1])
-            aligned = [{**word, "word": word["word"]} for word in raw["words"]]
-            out.write_text(json.dumps({**raw, "words": aligned, "timingQuality": "test-whisperx"}), encoding="utf-8")
-            words_path.write_text(json.dumps([{"text": word["word"], "start": word["start"], "end": word["end"]}
-                                               for word in aligned]), encoding="utf-8")
+            aligned = fake_align(raw, self.shift)
+            Path(command[command.index("--out") + 1]).write_text(json.dumps(aligned), encoding="utf-8")
+            Path(command[command.index("--words-out") + 1]).write_text(json.dumps(
+                [{"text": w["word"], "start": w["start"], "end": w["end"]} for w in aligned["words"]]), encoding="utf-8")
             return done()
         self.calls.append(Path(command[1]).name + ":" + command[2] if command[2] in ("build", "revise") else Path(command[1]).name)
         kwargs.pop("env", None)
@@ -116,7 +125,8 @@ def driver(tmp_path):
     path.write_text(json.dumps(config))
     (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True)
     return weekly_auto.Driver(tmp_path, config_path=path,
-                              local={"reviewBaseUrl": BASE, "whisperxPython": sys.executable},
+                              local={"reviewBaseUrl": BASE, "whisperxPython": sys.executable,
+                                     "coherePython": sys.executable},
                               run=Run(), opener=Opener(),
                               notifier=Notifier(), python=sys.executable, sleep=lambda seconds: None,
                               today=lambda: dt.date(2026, 11, 25))
@@ -203,7 +213,8 @@ def test_transcription_is_reserved_settled_and_goes_through_the_launcher(driver,
     ledger = json.loads((tmp_path / "artifacts/weekly-auto/budget/openai-2026-W48.json").read_text())
     entry = ledger["entries"][0]
     assert (entry["state"], entry["stage"], ledger["capUsd"]) == ("settled", "l1.transcribe", 50)
-    assert entry["reservedUsd"] == round(26.0 / 60 * 0.006 * 4, 4) and 0 < entry["actualUsd"] < entry["reservedUsd"]
+    # cohere backend: no paid whisper-1 pass, so the reservation is the gpt-transcribe text pass only
+    assert entry["reservedUsd"] == round(26.0 / 60 * 0.0045 * 3, 4) and 0 < entry["actualUsd"] < entry["reservedUsd"]
     launcher = driver.run_command.launcher
     assert launcher[launcher.index("--environment") + 1] == "prod" and launcher[launcher.index("--env-file") + 1] == str(tmp_path / ".env.openai")
     assert "--prompt-file" in launcher and not any(part.startswith("sk-") for part in launcher)
@@ -227,11 +238,17 @@ def test_page_decisions_produce_the_kickoff_record_and_an_approved_english_packa
     layer1 = tmp_path / "artifacts/sentence-first-agent" / f"{name}-source" / "layer1"
     package = json.loads((layer1 / "english-source.json").read_text())
     assert (package["status"], package["translationEligible"], package["review"]["humanApproval"]) == ("ready_for_translation", True, True)
-    assert package["transcript"]["model"] == "whisperx"
+    assert package["transcript"]["model"] == "cohere"
     assert [u["english"] for u in package["units"]] == [*SENTENCES[:2], "The writer says the city had twelve gates.", *SENTENCES[3:6]]
     assert package["review"]["reviewer"] == "Me (tailscale, review page)"
     candidate = json.loads((layer1 / "candidate" / "anchor-manifest.json").read_text())
-    assert candidate["policy"]["timingBasis"].startswith("WhisperX")
+    assert candidate["policy"]["timingBasis"] == "Cohere Transcribe 2 forced alignment of the gpt-transcribe text (local, context windows)"
+    assert candidate["input"]["textBase"]["textModels"] == ["gpt-transcribe"] and candidate["input"]["textBase"]["reference"] == "raw-cohere.json"
+    assert "gpt-transcribe 文本为底稿" in package["transcript"]["note"] and package["transcript"]["textModel"] == "gpt-transcribe"
+    assert package["transcript"]["rawText"].endswith("raw-gpt-transcribe.txt")
+    # the edited sentence was aligned again before the approval went ahead; no edge moved, so it was not asked again
+    realigned = json.loads((layer1 / "english-realign.json").read_text())
+    assert realigned["movedUnits"] == [] and realigned["anchorManifestJsonSha256"] == weekly_auto.json_sha(json.loads((layer1 / "anchor-manifest.json").read_text()))
     assert package["review"]["decision"]["candidateAnchorManifestJsonSha256"] == weekly_auto.json_sha(candidate)
     assert package["anchors"]["artifact"]["jsonSha256"] != weekly_auto.json_sha(candidate), "the receipt binds the revised table"
     last = driver.store.last_decision(name, "l1.english-review")
@@ -254,6 +271,37 @@ def test_page_decisions_produce_the_kickoff_record_and_an_approved_english_packa
     assert journal[-1] == ("handoff", "finished") and len(journal) == 2 * len(weekly_auto.STAGES) + 1
     outcome = json.loads((folder / "outcome.json").read_text())
     assert (outcome["status"], outcome["exitCode"], outcome["humanApproval"], outcome["rehearsal"]) == ("layer1_ready", 0, True, False)
+
+
+def test_an_approval_whose_edit_moves_a_sentence_edge_comes_back_with_only_that_sentence_flagged(driver, tmp_path):
+    start(driver)
+    name = "20261121-sermon"
+    layer1 = tmp_path / "artifacts/sentence-first-agent" / f"{name}-source" / "layer1"
+    original = json.loads((layer1 / "candidate" / "anchor-manifest.json").read_text())
+    submit(driver, name, "l0.decisions", kickoff_payload(driver, name), key="a" * 20)
+    driver.run_command.shift = {"twelve": 0.5}                 # the aligner puts the edited sentence half a second later
+    first = submit(driver, name, "l1.english-review", {"edits": {"replace": {"u0003": "The writer says the city had twelve gates."}},
+                                                       "heardUnitIds": ["u0003"]}, key="b" * 20)
+    record = driver.advance(name)
+    assert not (layer1 / "english-source.json").exists(), "nothing is approved on a table whose edge moved"
+    assert driver.store.outcome(name, "l1.english-review", first["decisionId"])["outcome"] == "applied"
+    gate = driver.store.descriptor(name, "l1.english-review", REVIEWER)
+    assert gate["state"] == "open" and gate["revision"] == 2 and record["stages"]["wait.review"]["state"] == "waiting"
+    rows = {row["id"]: row for row in gate["data"]["rows"]}
+    assert [row_id for row_id, row in rows.items() if "moved" in row["flags"]] == ["u0003"]
+    assert rows["u0003"]["english"] == "The writer says the city had twelve gates." and rows["u0003"]["moved"]["startShiftSeconds"] == 0.5
+    assert missing_english(gate) == []
+    assert driver.notifier().titles()[-1].startswith("[同行]")
+    # the second look approves the aligned table as it is
+    submit(driver, name, "l1.english-review", {"edits": {}, "heardUnitIds": ["u0003"]}, key="c" * 20)
+    record = driver.advance(name)
+    assert record["state"] == "layer1_ready"
+    package = json.loads((layer1 / "english-source.json").read_text())
+    assert package["units"][2]["english"] == "The writer says the city had twelve gates."
+    assert package["units"][2]["start"] == round(original["sourceUnits"][2]["start"] + 0.5, 3)
+    words = json.loads((layer1 / "words.json").read_text())
+    first_word = sum(len(sentence.split()) for sentence in SENTENCES[:2])
+    assert [w["text"] for w in words][first_word:first_word + 8] == "The writer says the city had twelve gates.".split()
 
 
 def test_a_rehearsal_goes_all_the_way_and_approves_nothing(driver, tmp_path):
@@ -587,6 +635,54 @@ def test_title_table_and_speaker_registry_are_read_for_the_kickoff_page(driver):
     options = {option["value"]: option for option in driver.speaker_options()}
     assert options["eric_geiger"]["locales"] == ["zh-Hans", "ko", "es"] and options["eric_geiger"]["checkpointReady"] is True
     assert driver.page_url({"production": "p"}) == f"{BASE}/index.html?production=p"
+
+
+def voices_only_at(driver, tmp_path, monkeypatch, *, home_voice: bool) -> Path:
+    """Point ttsRuntime at a folder of its own and take the voice out of this checkout; the home folder is a
+    fresh one, holding the voice only when asked, so the machine's own ~/tts-runtime never counts."""
+    home = tmp_path / "home"
+    (home / "tts-runtime").mkdir(parents=True)
+    if home_voice:
+        (home / "tts-runtime" / "checkpoint-75d28").mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").rmdir()
+    runtime = tmp_path / "voices"
+    runtime.mkdir()
+    driver.local["ttsRuntime"] = str(runtime)
+    return runtime
+
+
+def test_a_voice_only_at_tts_runtime_is_offered_as_ready_and_the_kickoff_is_accepted(driver, tmp_path, monkeypatch):
+    """local.json's ttsRuntime is where dubbing looks first; the kickoff page looked only in ~/tts-runtime and refused
+    every kickoff on a machine whose voices live elsewhere."""
+    runtime = voices_only_at(driver, tmp_path, monkeypatch, home_voice=False)
+    (runtime / "checkpoint-75d28").mkdir()
+    assert driver.checkpoint_folders() == [runtime, tmp_path / "artifacts" / "model-routing" / "macbook-tts"]
+    sha = next(s for s in json.loads((ROOT / "config" / "speaker-voice-registry.json").read_text())["speakers"]
+               if s["speakerId"] == "eric_geiger")["checkpoint"]["checkpointSha256"]
+    assert driver.checkpoint_dir(sha) == runtime / "checkpoint-75d28"
+    name = start(driver)["production"]
+    speaker = next(c for c in driver.store.descriptor(name, "l0.decisions", REVIEWER)["data"]["choices"] if c["key"] == "speakerId")
+    assert speaker["value"] == "eric_geiger" and next(o for o in speaker["options"] if o["value"] == "eric_geiger")["checkpointReady"] is True
+    first = submit(driver, name, "l0.decisions", kickoff_payload(driver, name), key="a" * 20)
+    driver.advance(name)
+    assert driver.store.outcome(name, "l0.decisions", first["decisionId"])["outcome"] == "applied"
+    assert driver.store.gate(name, "l0.decisions")["state"] == "applied"
+    kickoff = json.loads((tmp_path / "artifacts/weekly-auto" / name / "kickoff.json").read_text())
+    assert kickoff["decisions"]["speakerId"] == "eric_geiger"
+
+
+def test_a_voice_dubbing_would_not_find_is_not_offered_as_ready(driver, tmp_path, monkeypatch):
+    """With ttsRuntime set, dubbing does not look in ~/tts-runtime, so a voice there does not make the kickoff ready."""
+    voices_only_at(driver, tmp_path, monkeypatch, home_voice=True)
+    options = {option["value"]: option for option in driver.speaker_options()}
+    assert options["eric_geiger"]["checkpointReady"] is False
+    name = start(driver)["production"]
+    first = submit(driver, name, "l0.decisions", kickoff_payload(driver, name), key="a" * 20)
+    driver.advance(name)
+    outcome = driver.store.outcome(name, "l0.decisions", first["decisionId"])
+    assert outcome["outcome"] == "failed" and "声音文件还没有就位" in outcome["message"]
+    assert not (tmp_path / "artifacts/weekly-auto" / name / "kickoff.json").exists()
 
 
 def test_a_production_created_before_whisperx_keeps_its_approved_l1(driver, tmp_path):

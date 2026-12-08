@@ -22,6 +22,7 @@ Standard library only.
 """
 from __future__ import annotations
 
+import bisect
 import fcntl
 import hashlib
 import json
@@ -110,21 +111,72 @@ def word_count(text: str) -> int:
 
 
 # ---- the table a revision shows, with its keys
-def english_table(data: dict, manifest: dict, scripture: dict | None, media_sha256: str) -> dict:
+def snap_to_earlier(spans: list[tuple[int, int]], earlier_rows: list[dict], tolerance_ms: int) -> list[tuple[int, int]]:
+    """Where each sentence sits, for its key: a start within `tolerance_ms` of a start the revision
+    before had is that start, and an end likewise.
+
+    Aligning an edited table again times every sentence anew, by a few milliseconds for most of them.
+    A sentence whose words are the same and whose edges did not really move is the sentence the
+    reviewers already looked at, so it keeps its key and what they said about it; one whose edge
+    moved further than the tolerance gets a new key and is asked again.
+
+    `spans` are (startMs, endMs) in the order of the table. Each earlier start is taken by at most
+    one sentence, the nearest, and each earlier end likewise. A sentence keeps a length, and no
+    sentence starts before the one before it ends: where reading an edge as an earlier one would
+    break that, the edge that moved further keeps its own time."""
+    if not earlier_rows or tolerance_ms <= 0:
+        return list(spans)
+
+    def nearest(values, edge_name: str) -> dict:
+        grid, near = sorted({row[edge_name] for row in earlier_rows}), []
+        for ms in sorted(set(values)):
+            at = bisect.bisect_left(grid, ms)
+            found = min(grid[max(0, at - 1):at + 1], key=lambda edge: (abs(edge - ms), edge))
+            if abs(found - ms) <= tolerance_ms:
+                near.append((abs(found - ms), ms, found))
+        moved, taken = {}, set()
+        for _, ms, found in sorted(near):
+            if found not in taken:
+                moved[ms] = found
+                taken.add(found)
+        return moved
+
+    starts, ends = nearest((start for start, _ in spans), "startMs"), nearest((end for _, end in spans), "endMs")
+    placed = [[starts.get(start, start), ends.get(end, end)] for start, end in spans]
+    while True:
+        clash = next(([(i, 0), (i, 1)] for i in range(len(placed)) if placed[i][0] >= placed[i][1]), None) \
+            or next(([(i, 1), (i + 1, 0)] for i in range(len(placed) - 1) if placed[i][1] > placed[i + 1][0]), None)
+        snapped = [(i, side) for i, side in clash or [] if placed[i][side] != spans[i][side]]
+        if not snapped:
+            break                                              # nothing left to give back (or the table itself overlaps)
+        i, side = max(snapped, key=lambda at: abs(placed[at[0]][at[1]] - spans[at[0]][at[1]]))
+        placed[i][side] = spans[i][side]
+    return [(start, end) for start, end in placed]
+
+
+def english_table(data: dict, manifest: dict, scripture: dict | None, media_sha256: str, *,
+                  earlier: dict | None = None, tolerance_ms: int = 0) -> dict:
     """Add the content keys to the English page's data, in place, and return this revision's index.
 
     Per row: textKey, audioKey, wordCount (the timed words, which a verse cut needs one per token).
-    Per scripture span: key, and the units a confirmed reading would cut or merge."""
+    Per scripture span: key, and the units a confirmed reading would cut or merge.
+
+    `earlier` is the index of the revision before. Edges that sit within `tolerance_ms` of one of its
+    edges are read as that edge (snap_to_earlier), and the keys are made from those: the index keeps
+    them as startMs and endMs, and the times of this revision as timedStartMs and timedEndMs."""
     units = {unit["sourceUnitId"]: unit for unit in manifest["sourceUnits"]}
+    timed = [(milliseconds(units[row["id"]]["start"]), milliseconds(units[row["id"]]["end"])) for row in data["rows"]]
+    placed = snap_to_earlier(timed, (earlier or {}).get("rows") or [], tolerance_ms)
     rows = []
-    for row in data["rows"]:
+    for row, (start_ms, end_ms), (timed_start, timed_end) in zip(data["rows"], placed, timed):
         unit = units[row["id"]]
-        basis = english_basis(media_sha256, unit["start"], unit["end"])
+        basis = english_basis(media_sha256, start_ms / 1000, end_ms / 1000)
         row["textKey"] = text_key(basis, row["english"])
-        row["audioKey"] = audio_slice_key(media_sha256, unit["start"], unit["end"])
+        row["audioKey"] = audio_slice_key(media_sha256, start_ms / 1000, end_ms / 1000)
         row["wordCount"] = len(unit.get("words") or [])
         rows.append({"id": row["id"], "textKey": row["textKey"], "audioKey": row["audioKey"], "basis": basis,
-                     "startMs": basis["startMs"], "endMs": basis["endMs"], "text": row["english"], "wordCount": row["wordCount"]})
+                     "startMs": start_ms, "endMs": end_ms, "text": row["english"], "wordCount": row["wordCount"],
+                     **({"timedStartMs": timed_start, "timedEndMs": timed_end} if (timed_start, timed_end) != (start_ms, end_ms) else {})})
     spans = []
     marked = {span["spanId"]: span for span in (scripture or {}).get("spans", [])}
     for span in (data.get("scripture") or {}).get("spans", []):

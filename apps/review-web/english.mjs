@@ -11,8 +11,11 @@ import { createPeople } from "./reviewers.mjs";
 
 // "reviewer" marks a sentence a person edited on the previous version: possibly another reviewer, so it is not called "yours".
 const FLAGS = { reviewer: [t("上一版人工改过", "Edited in the last review"), "good"], edited: [t("机器改过", "Machine-edited"), "warn"],
-  disagree: [t("两遍不一致", "Passes disagree"), "warn"], number: [t("数字／经文", "Numbers / Scripture"), ""], long: [t("超过 12 秒", "Over 12 s"), ""],
+  disagree: [t("两遍不一致", "Passes disagree"), "warn"], boundary: [t("边界可疑", "Boundary uncertain"), "warn"],
+  moved: [t("重对齐后边界移动", "Edge moved on re-alignment"), "warn"],
+  number: [t("数字／经文", "Numbers / Scripture"), ""], long: [t("超过 12 秒", "Over 12 s"), ""],
   scripture: [t("读经", "Scripture"), "warn"] };
+const seconds = value => `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
 const KINDS = { direct_quote: t("直接读经", "Direct reading"), partial_quote: t("片段引用", "Partial quote") };
 const VERSIONS = t("中文用和合本，韩语用개역개정，西班牙语用 RVR60", "CUV for Chinese, 개역개정 (NKRV) for Korean, RVR60 for Spanish");
 const PENDING = {
@@ -142,8 +145,10 @@ function rowElement(row) {
   if (text.status === "resolved") flags.push(h("span", { class: "flag good", text: t(`已裁决 · ${nameOf(text.resolvedBy)}`, `Resolved · ${nameOf(text.resolvedBy)}`) }));
   if (text.status === "pending") flags.push(h("span", { class: "flag bad", text: PENDING[text.reason] || PENDING.disagree }));
   if (text.status === "machine_changed") flags.push(h("span", { class: "flag bad", text: t("审核之后被机器改过，请确认", "Changed by the machine after review; please confirm") }));
-  if (text.status === "derived") flags.push(h("span", { class: "flag warn", text: folded.lineage.kind === "split"
-    ? t("按经节切出，文字没变，请确认一次", "Cut out at a verse, words unchanged; please confirm once") : t("由已审的句子合并而成", "Merged from reviewed sentences") }));
+  if (text.status === "derived") flags.push(h("span", { class: "flag warn", text: row.flags.includes("moved")
+    ? t("重新对齐后边界移动了，请再确认一次", "Its edges moved on re-alignment; please confirm once")
+    : folded.lineage.kind === "split"
+      ? t("按经节切出，文字没变，请确认一次", "Cut out at a verse, words unchanged; please confirm once") : t("由已审的句子合并而成", "Merged from reviewed sentences") }));
   if (joined) flags.push(h("span", { class: "flag good", text: t(`并入上一句 · ${names(cut.by)}`, `Merged into previous · ${names(cut.by)}`) }));
   if (removed) flags.push(h("span", { class: "flag bad", text: t(`删除 · ${names(cut.by)}`, `Deleted · ${names(cut.by)}`) }));
   if (cut.status === "pending") flags.push(h("span", { class: "flag bad", text: t(`删除／合并／保留意见不一致：${cut.stances.map(stance => `${nameOf(stance.actor)} ${CUTS[stance.result]}`).join("，")}`,
@@ -171,6 +176,10 @@ function rowElement(row) {
     replaced ? h("p", { class: "before", lang: "en", text: row.english }) : (row.before ? h("p", { class: "before", lang: "en", text: row.before }) : null),
     notes.length ? h("p", { class: "secondary pending-note", text: notes.join(t("；", "; ")) }) : null,
     row.secondPass ? h("p", { class: "secondary", lang: "en", text: t(`第二遍转写：${row.secondPass}`, `Second pass: ${row.secondPass}`) }) : null,
+    row.boundary ? h("p", { class: "secondary", text: t(`边界提示：${list(row.boundary)}；听一下句首句尾有没有切掉或多出字`,
+      `Boundary hint: ${list(sent(row, "boundary"))}; listen for a clipped or extra word at the start or end`) }) : null,
+    row.moved ? h("p", { class: "secondary", text: t(`改字后重新对齐：句首 ${seconds(row.moved.startShiftSeconds)} 秒、句尾 ${seconds(row.moved.endShiftSeconds)} 秒，请再听一下这句的边界`,
+      `Aligned again after the edit: start ${seconds(row.moved.startShiftSeconds)} s, end ${seconds(row.moved.endShiftSeconds)} s; please listen to this sentence's edges again`) }) : null,
     h("div", { class: "row-tools" },
       playButton(row.audio, "▶", t("听这一句的原声", "Hear the original audio for this sentence")),
       editing ? [act("save", t("保存", "Save")), act("cancel", t("取消", "Cancel"))] : act("edit", t("改字", "Edit text")),
@@ -378,8 +387,8 @@ async function main() {
       `${count(rows.length, "sentence")}, covering ${fmtClock(rows[0].start)}–${fmtClock(rows[rows.length - 1].end)}`) }),
     h("dt", { text: t("转写", "Transcription") }), h("dd", { text: sent(summary, "transcription") || "—" }),
     h("dt", { text: t("建议重点看", "Worth a close look") }), h("dd", { text: t(
-      `机器改过 ${flaggedAs("edited")} 句 · 两遍不一致 ${flaggedAs("disagree")} 句 · 数字／经文 ${flaggedAs("number")} 句 · 超过 12 秒 ${flaggedAs("long")} 句`,
-      `${flaggedAs("edited")} machine-edited · ${flaggedAs("disagree")} where passes disagree · ${flaggedAs("number")} with numbers or Scripture · ${flaggedAs("long")} over 12 s`) }),
+      `机器改过 ${flaggedAs("edited")} 句 · 两遍不一致 ${flaggedAs("disagree")} 句 · 边界可疑 ${flaggedAs("boundary")} 句 · 重对齐后边界移动 ${flaggedAs("moved")} 句 · 数字／经文 ${flaggedAs("number")} 句 · 超过 12 秒 ${flaggedAs("long")} 句`,
+      `${flaggedAs("edited")} machine-edited · ${flaggedAs("disagree")} where passes disagree · ${flaggedAs("boundary")} with an uncertain boundary · ${flaggedAs("moved")} whose edge moved on re-alignment · ${flaggedAs("number")} with numbers or Scripture · ${flaggedAs("long")} over 12 s`) }),
     ...(spans.length ? [h("dt", { text: t("读经", "Scripture readings") }), h("dd", { text: spans.map(span => `${KINDS[span.kind] || span.kind} ${span.displayRef}`).join(t("；", "; ")) })] : []));
   $("window-text").textContent = t(`登记的范围是 ${fmtClock(summary.window.start)}–${fmtClock(summary.window.end)}；范围之外的开头和结尾不翻译、不配音。`,
     `The registered range is ${fmtClock(summary.window.start)}–${fmtClock(summary.window.end)}; anything before or after it is not translated or dubbed.`);

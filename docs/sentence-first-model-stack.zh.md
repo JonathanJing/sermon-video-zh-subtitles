@@ -2,6 +2,8 @@
 
 本文冻结 2026-11-15 第 10 周生产使用的转录、翻译和 TTS 身份，并列出开工前必须安装或处理的环境项。代码身份见同日锁定标签 `sfa-prod-20261115`；逐条哈希在忽略目录的 `artifacts/sentence-first-agent/20261115-rehearsal/stack-lock.json`。
 
+> **2026-12-08 起 L1 已换栈（新 run 适用，旧 run 保持下表冻结身份）**：OpenAI 已宣布 `gpt-4o-transcribe`、`gpt-4o-mini-transcribe` 和 `whisper-1` 弃用，2027-02-26 停服；新 run 的英文文本只用 `gpt-transcribe`（`response_format=json`、`languages=["en"]`，每 240 s 在最近词界切块），周六路线的词时间由本地 Cohere Transcribe 2 识别与强制对齐给出，不再付费跑 `whisper-1`。流程见[三层解耦](layer1-three-layer-decoupling.zh.md#每周自动流程以-gpt-transcribe-文本为底2026-12-08dev-l1-005006007)。下表与下面的脚本哈希、可用性核对是 2026-11-15 的冻结记录，按原样保留。
+
 冻结的是**模型、CLI、镜像、参数和脚本**，不是某一期的标题、经文、讲员或 run 名。每周按来源更新这些内容字段，不另换模型栈；要换栈就新建一份锁定并在 `run.md` 记明。
 
 ## 冻结表
@@ -57,7 +59,7 @@
 |---|---|---|
 | `firebase` CLI | 已装 15.29.0 | `npm i -g firebase-tools@15.29.0`；`firebase login:list` 必须已登录；`publish` 走 `firebase deploy` |
 | Claude Code CLI | 已装 2.1.325 | `npm i -g @anthropic-ai/claude-code@2.1.325`；`claude auth login`；`claude auth status` 为 `loggedIn: true` |
-| OpenAI 凭据 | 已配置 | `.env.openai` 权限 600；正式内容用 `--environment prod`；先用 models 列表确认 `whisper-1`/`gpt-4o-transcribe` |
+| OpenAI 凭据 | 已配置 | `.env.openai` 权限 600；正式内容用 `--environment prod`；先用 models 列表确认 `gpt-transcribe`（还跑 timing 遍时加 `whisper-1`） |
 | Synology 点目录 | 已补 | `firebase/dev/public/.well-known/apple-app-site-association` 与 `firebase/production-overlay/public/.well-known/apple-app-site-association` 缺失时从锁定 checkout 复制；Synology 不落点目录 |
 | Spark `h3image` | 已停 | `bash ~/h3image/web/deploy/spark-h3.sh --stop`；`systemctl --user stop h3-image-studio.service`；生产后再启 |
 | 停服务后的 `failed` 单元 | 有流程 | `systemctl --user reset-failed spark-api.service llama-server.service` → `reconcile` → `resume-begin`；不要新开 session |

@@ -11,7 +11,7 @@
    - 以独立 MFA（5,080 个可比较词，0.75 秒边缘保护）为模型参照，词中点误差 P50/P95：`whisper-1` 0.055/0.235 秒，WhisperX 0.033/0.092 秒；WhisperX 更接近 MFA 的词为 2,929，`whisper-1` 为 1,151（1,000 平局）。
    - 在 100 个由旧锚点构建器“借用/插值”合成的词上，差距最大：`whisper-1` 时间轴对 MFA 的 P95 为 1.079 秒，WhisperX 为 0.232 秒。
    - 在 216 个首尾都被 MFA 覆盖的句级单元上，句首更接近 MFA 的单元数为 WhisperX 143 / `whisper-1` 45；句尾为 129 / 51。
-2. **文本：不能取代。** WhisperX large-v3 自己的转写对批准英文表的 WER 为 2.812%，比 `whisper-1` 原始文本 2.552% 更差，远差于 `gpt-4o-transcribe` 原始文本 0.455%。生产文本应继续走 `gpt-transcribe`/`gpt-4o-transcribe` + 英文校正。
+2. **文本：不能取代。** WhisperX large-v3 自己的转写对批准英文表的 WER 为 2.812%，比 `whisper-1` 原始文本 2.552% 更差，远差于 `gpt-4o-transcribe` 原始文本 0.455%。生产文本应继续走 `gpt-transcribe` + 英文校正（`gpt-4o-transcribe` 已弃用、2027-02-26 停服，新 run 不再调用；本行 WER 是 11-08 的实测记录）。
 3. **不是无痛替换。** 换时间轴会让 139/460 个句级单元的起点移动超过 0.25 秒、34 个超过 0.5 秒；Layer 1 身份变化会使所有 locale 下游失效。必须按新 run 重建 L2/L3，不能就地改旧包。
 
 **建议**：下一轮先做 shadow（shadow 是并行运行、不发布）：保留现有 OpenAI 文本与校正，用 WhisperX 对最终英文做强制对齐，同时保留 `whisper-1` 时间轴；跑 2 期并人工抽查本报告 `review/review.html` 中的争议词/句。通过后再把新 run 的默认时间轴切到 WhisperX；旧 run 不迁移。
