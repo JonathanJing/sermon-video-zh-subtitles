@@ -57,6 +57,8 @@ Spark 不可达后已把全部 8 位讲员的权重集中到 NAS 同步目录，
 
 来源：六位来自 ~/Backups/spark-offload-20261121（2026-11-21 从 Spark rsync 拉回的 55 GB 离线备份，manifests/backup-B.log 记录逐文件传输）；Eric 与 Esther 来自本机训练/部署目录。Eric 在 offload 里的 sermon-voice-poc 与本机 macbook-tts 副本 hash 相同，互相印证。
 
+整包复制（2026-12-08）：该 55 GB offload 已整包复制到 ~/SynologyDrive/Backups/spark-offload-20261121；源 49,085 个文件、目标 48,724 个，唯一差异是 361 个 ._ AppleDouble 残片（共 59 KB），按路径+大小逐条比对为 0 处真实差异，抽样 mtime 一致。因源与目标同在一个 APFS 卷，ditto 用 copy-on-write 克隆（9 秒完成），本机副本与源共享物理块；独立性以 Synology Drive 上传完成为准，源目录保留至 NAS 侧反向 hash 核对通过。
+
 _superseded 目录里是 Eric 的旧 epoch（3b46fc0f，487.4 秒扩充训练），与 registry 绑定的 75d28ce6 不同，保留但不用于推理。
 
 ## 重跑
