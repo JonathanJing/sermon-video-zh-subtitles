@@ -191,6 +191,23 @@ def filter_by_speaker(rows: list[dict], wanted: str | None) -> list[dict]:
                      f"(speakerId -> speaker key): {listing}")
 
 
+def journal_render(run: Path | None, stage: str, event: str, **fields) -> None:
+    """Record this render in the run journal, so the run report can count its wall clock.
+
+    On 2026-12-08 the three TTS renders were the largest cost of the day (about an hour and a half
+    of the three and a half hours) and none of it appeared in timings.tsv, because the bookkeeping
+    was a manual step the operator had to remember. Observation must never break a render, so every
+    failure here is swallowed.
+    """
+    if run is None:
+        return
+    try:
+        import run_status
+        run_status.mark_event(Path(run), stage, event, source="tts_sentences", **fields)
+    except Exception:  # noqa: BLE001 - status is a sidecar, never a gate
+        pass
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--speech", type=Path, required=True)
@@ -229,6 +246,9 @@ def main() -> int:
         rows = [row for row in rows if row["id"] in set(wanted)]
         if not rows:
             raise SystemExit("--only-ids-file selected no rows")
+    run_dir = args.speech.resolve().parent
+    stage = f"l3.tts.{args.device}"
+    label = args.only_speaker or "all"
     checkpoint_sha = None
     if args.expect_checkpoint_sha256:
         checkpoint_sha = checkpoint_weights_sha256(args.checkpoint)
@@ -262,6 +282,8 @@ def main() -> int:
         return 0
     if gate["pass"] is False:
         raise SystemExit(refusal)
+    journal_render(run_dir, stage, "started", unit=label,
+                   message=f"render for {label} on {args.device}, batch {args.batch_size}")
     import torch
     from qwen_tts import Qwen3TTSModel
     model = Qwen3TTSModel.from_pretrained(
@@ -320,6 +342,8 @@ def main() -> int:
         batch_log.write(json.dumps(batch_entry, ensure_ascii=False) + "\n")
         batch_log.flush()
         print(json.dumps(batch_entry), flush=True)
+    journal_render(run_dir, stage, "finished",
+                   message=f"{len(rows)} sentences for {label} on {args.device}")
     render_lock.release(lock)
     return 0
 
