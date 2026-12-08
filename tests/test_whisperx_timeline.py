@@ -131,6 +131,7 @@ class TimelineTests(unittest.TestCase):
     def run_tool(self, *args: str) -> int:
         return timeline.main([
             "--english-source", str(self.package), "--out", str(self.root / "out"),
+            "--aligner", "whisperx",
             "--runtime-python", sys.executable, "--adapter", str(fake_runtime(self.root)),
             "--no-review-snippets", *args,
         ])
