@@ -16,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 JS_PREFIX = "window.SERMON_PLAYBACK_SIMULATION = "
 EXPECTED_MODELS = {
     "realtimeDraft": {"gpt-realtime-translate"},
-    "offlineAsr": {"gpt-4o-transcribe"},
+    "offlineAsr": {"gpt-transcribe"},
     "offlineTranslation": {"gpt-5.4-mini", "gpt-5.5"},
     "stableCorrection": {"gpt-5.4-mini"},
 }

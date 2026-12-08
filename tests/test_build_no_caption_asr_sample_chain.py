@@ -28,7 +28,7 @@ class BuildNoCaptionAsrSampleChainTest(unittest.TestCase):
         self.assertEqual(report["validation"]["status"], "ok")
         self.assertEqual(report["validation"]["sourceEvidence"], "authorized_extracted_audio_sample")
         self.assertEqual(report["validation"]["offlineRoute"]["decision"], "use_asr_fallback")
-        self.assertEqual(report["validation"]["asr"]["model"], "gpt-4o-transcribe")
+        self.assertEqual(report["validation"]["asr"]["model"], "gpt-transcribe")
         self.assertEqual(report["validation"]["translation"]["model"], "gpt-5.4-mini")
         self.assertFalse(report["apiKeyMaterialIncluded"])
         self.assertFalse(report["secretResourceNamesIncluded"])
@@ -59,7 +59,7 @@ def write_asr_smoke(root: Path) -> Path:
             {
                 "status": "ok",
                 "cueCount": 1,
-                "asr": {"provider": "openai", "model": "gpt-4o-transcribe"},
+                "asr": {"provider": "openai", "model": "gpt-transcribe"},
                 "source": {
                     "kind": "authorized_extracted_audio_sample",
                     "path": "artifacts/evidence/realtime-source/synthetic-authorized-speech.wav",

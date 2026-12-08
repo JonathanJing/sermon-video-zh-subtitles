@@ -63,7 +63,7 @@ class WriteOperatorApprovalBundleTest(unittest.TestCase):
         no_caption_followup = next(step for step in report["postApprovalFollowupSteps"] if step["id"] == "run_real_no_caption_archive_asr_route")
         rendered_no_caption = json.dumps(no_caption_followup["commands"])
         self.assertIn("run_no_caption_archive_asr_route.py", rendered_no_caption)
-        self.assertIn("gpt-4o-transcribe", rendered_no_caption)
+        self.assertIn("gpt-transcribe", rendered_no_caption)
         self.assertIn("gpt-5.4-mini", rendered_no_caption)
         self.assertIn("run_offline_archive_preflight.py", json.dumps(no_caption_followup["expandedCommands"]))
         self.assertEqual(no_caption_followup["planStatus"], "needs_real_no_caption_archive")
@@ -312,7 +312,7 @@ def live_1130_run_plan():
         "modelPolicy": {
             "realtimeDraftModel": "gpt-realtime-translate",
             "stableCorrectionModel": "gpt-5.4-mini",
-            "offlineAsrModel": "gpt-4o-transcribe",
+            "offlineAsrModel": "gpt-transcribe",
             "offlineTranslationModel": "gpt-5.4-mini",
             "forbiddenOfflineModel": "gpt-realtime-translate",
             "doNotSubstituteAlternativeForRequiredMini": True,
@@ -373,7 +373,7 @@ def live_1130_run_plan():
         "postLiveOfflineHandoff": {
             "trigger": "Run only after the YouTube live archive is available.",
             "captionFirst": ["Try requested English captions/VTT first.", "Translate with gpt-5.4-mini."],
-            "noCaptionFallback": ["Transcribe with gpt-4o-transcribe.", "Translate with gpt-5.4-mini."],
+            "noCaptionFallback": ["Transcribe with gpt-transcribe.", "Translate with gpt-5.4-mini."],
         },
         "guards": {
             "doesNotApplyCloudRun": True,
@@ -399,7 +399,7 @@ def no_caption_asr_plan():
             "--session-id",
             "no-caption-asr-route",
             "--asr-model",
-            "gpt-4o-transcribe",
+            "gpt-transcribe",
             "--translation-model",
             "gpt-5.4-mini",
         ],
@@ -410,7 +410,7 @@ def no_caption_asr_plan():
                 "--live-url",
                 "<NO_CAPTION_YOUTUBE_LIVE_ARCHIVE_URL>",
                 "--asr-model",
-                "gpt-4o-transcribe",
+                "gpt-transcribe",
             ],
             [
                 "python3",

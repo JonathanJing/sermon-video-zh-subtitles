@@ -26,7 +26,7 @@ class OfflineArchivePreflightTest(unittest.TestCase):
         self.assertEqual(report["status"], "ok")
         self.assertEqual(report["offlineRoute"]["decision"], "use_asr_fallback")
         self.assertIn("asr_fallback_planned", report["warnings"])
-        self.assertEqual(report["asr"]["model"], "gpt-4o-transcribe")
+        self.assertEqual(report["asr"]["model"], "gpt-transcribe")
         self.assertFalse(report["offlineRoute"]["audioExtractionAttempted"])
 
     def test_explicit_sermon_vod_caption_route_passes(self):
@@ -73,7 +73,7 @@ def args_for(no_discover=False, sermon_url=None):
         sermon_start=None,
         tail_padding_seconds=0,
         yt_dlp="yt-dlp",
-        asr_model="gpt-4o-transcribe",
+        asr_model="gpt-transcribe",
         out=None,
     )
 
