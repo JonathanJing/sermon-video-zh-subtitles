@@ -74,6 +74,27 @@ python3 experiments/sentence-first-agent/sfa.py start \
 
 ## 命令
 
+### 对齐器选择（2026-12-07 起）
+
+生产者支持两个对齐后端，契约相同，只有身份和产物文件名不同：
+
+| 项 | `--aligner whisperx`（默认） | `--aligner cohere`（推荐用于新候选） |
+|---|---|---|
+| 适配器 | `tools/ops/whisperx_align_runtime.py` | `tools/ops/cohere_align_runtime.py` |
+| runtime | `WHISPERX_PYTHON` 或 `--runtime-python` | `COHERE_PYTHON` 或 `--runtime-python` |
+| 词文件 | `whisperx-words.json` | `cohere-words.json` |
+| 分段文件 | `whisperx-aligned-segments.json` | `cohere-aligned-segments.json` |
+| 收据 | `whisperx-timeline-receipt.json` | `cohere-timeline-receipt.json` |
+| 收据身份 | `runtime` 块 | `runtime` 块含 `weightsSha256` |
+
+两者都跑同一套确定性规则（`layer1-timeline-rules-v1`，见[三层解耦](layer1-three-layer-decoupling.zh.md)）：
+
+- `--snap/--no-snap`（默认 **no-snap**）：把句界移到附近静音中点；会改首/末词时间，实测降低 MFA 一致性，需要人工听审才建议开。
+- `--silence-threshold-db -40`、`--silence-min-seconds 0.15`、`--snap-max-shift 0.20`、`--snap-max-distance 0.30`、`--min-word-seconds 0.01`。
+- 无论开不开吸附，都会做词级归一化：单调、正时长、不重叠、夹在批准窗口内；收据 `rules` 和 `structure` 块记录规则版本与结果。
+
+旧批准包（`whisperx-*` 文件名）继续可用：`--check` 和 `--approve` 按存在性解析文件名。
+
 ### 1. 生成候选
 
 ```bash

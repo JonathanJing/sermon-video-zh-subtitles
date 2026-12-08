@@ -30,7 +30,7 @@ English index: [backlog.md](./backlog.md)
 
 | ID | 优先级／状态 | 内容与完成条件 |
 |---|---|---|
-| `DEV-L1-002` | P1 / `pending` | S 层（时间轴）可插拔：新增 `tools/ops/cohere_align_runtime.py`（与 WhisperX 适配器同契约），生产者加 `--aligner cohere|whisperx`，收据写 `aligner` 身份块；把句界吸附、词级修整、窗口夹取做成纯函数并带单元测试；`slice_sentences.py` 的 `--pad` 默认 0.08→0.25 秒并在 `slices.json` 记左右边距。完成条件：一期真实候选生成并通过 `--check`；复现 11-08 时文本/单元/词数与父包逐字一致、只有时间不同；候选包被 `sfa.py start --timeline-package` 拒绝、人工批准后被接受；切片 `leftMarginSeconds<0` 的句数为 0。 |
+| `DEV-L1-002` | P1 / `in_progress` | S 层（时间轴）可插拔：`tools/ops/cohere_align_runtime.py` + 生产者 `--aligner cohere|whisperx` + 规则模块 `source/timeline_rules.py`（吸附默认关）+ `slice_sentences.py` `--pad` 0.25 秒与左右边距；`tests/test_timeline_rules.py` 13 项通过。2026-12-07 已在 11-08 真实父包上跑通候选（460 单元 / 6,136 词，`--check` pass，0 结构问题；对 MFA 词中点 P50/P95 0.005/0.045 秒）。剩余完成条件：人工听审 `timeline-review.html` 并 `--approve`；`sfa.py start --timeline-package` 接受批准包；切片 `leftMarginSeconds<0` 的句数为 0。 |
 
 <a id="backlog-sentence-first-next-round-20261025"></a>
 

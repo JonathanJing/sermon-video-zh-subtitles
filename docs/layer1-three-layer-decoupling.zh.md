@@ -1,6 +1,6 @@
 # Layer 1 三层解耦：文本 / 断句 / 时间轴
 
-状态：`decided_2026-12-07`。三层各自有独立的权威来源、独立产物和独立检查；时间轴对齐器由 [Cohere Transcribe 2 实测](../experiments/cohere-transcribe2-ab/README.zh.md) 与三方定标选定。**本页只管 Layer 1 内部的职责划分与判定规则；生产门禁和批准语义仍以 [WhisperX Layer 1 时间轴生产手册](whisperx-layer1-timeline-production.zh.md) 为准。**
+状态：`decided_2026-12-07`；S 层代码与真实候选已落地（见“实现”）。三层各自有独立的权威来源、独立产物和独立检查；时间轴对齐器由 [Cohere Transcribe 2 实测](../experiments/cohere-transcribe2-ab/README.zh.md) 与三方定标选定。**本页只管 Layer 1 内部的职责划分与判定规则；生产门禁和批准语义仍以 [WhisperX Layer 1 时间轴生产手册](whisperx-layer1-timeline-production.zh.md) 为准。**
 
 ## 为什么要拆
 
@@ -38,9 +38,10 @@
 
 对一个单元 `u`，对齐器给出首词 `w0` 与末词 `wn` 的时间，然后：
 
-1. **句界吸附**：若句首前 0.30 秒内存在时长 ≥0.15 秒的静音段，把单元起点移到该静音段中点；位移上限 0.20 秒。句尾同理（向后吸附，上限 0.20 秒）。
+1. **句界吸附（默认关闭，`--snap` 才开）**：若句首前 0.30 秒内存在时长 ≥0.15 秒的静音段，把单元起点移到该静音段中点；位移上限 0.20 秒。句尾同理（向后吸附，上限 0.20 秒）。
    - 不满足条件时保留 `w0.start` / `wn.end`，不做插值。
    - 吸附不得越过相邻单元的已对齐词，也不得使单元时长为负。
+   - **为什么默认关**：吸附改的是首/末词的真实时间，而词时间本身必须诚实。2026-11-08 实测：开启后对 MFA 的词中点 P95 从 0.045 秒升到 0.070 秒、句尾 P50 从 0.010 秒升到 0.043 秒。它换来的是“切点落在静音中间”，这对切片有利但需要人工听审确认后才能成为默认。
 2. **词级修整**：起点单调不减；时长 >0（零/负时长按 10 ms 修到下一词起点前）；相邻词不重叠（当前词终点夹到下一词起点）。
 3. **窗口夹取**：所有时间夹在批准窗口 `[windowStart, windowEnd]` 内。
 4. **记录每次改动**：`boundary.snap = {applied, deltaSeconds, silenceSeconds}`；被修整的词数写进收据的 `structure` 块。
@@ -81,13 +82,41 @@ S 层产出的目录（不改名、不迁移旧包）：
 - 回退：不传 `--timeline-package`，用父 `english-source.json` 与父 anchor；或把对齐器切回 WhisperX 重新生成候选并重新听审。
 - 已批准的包不改写；结论变了另存新版本并把新哈希记进 `run.md`。
 
-## 落地顺序
+## 实现（2026-12-07）
 
-1. **对齐器可插拔**：新增 `tools/ops/cohere_align_runtime.py`（与 `whisperx_align_runtime.py` 同契约：一次请求、逐单元精确对齐、任何 token 不匹配即报错），生产者加 `--aligner cohere|whisperx` 与 `--aligner-python`；收据写 `aligner` 块。
-2. **规则实现**：把吸附、修整、窗口夹取做成纯函数并加单元测试（给定对齐结果与静音段，输出确定时间）；规则版本写进收据。
-3. **切片边距**：`slice_sentences.py` 默认 0.25 秒、`slices.json` 记左右边距。
-4. **一期真实候选**：下一期用 Cohere 对齐器生成候选 → 听审页 → 用户批准 → 用 `--timeline-package` 开工。
-5. **两期通过后**再讨论默认值；在此之前不宣称默认切换。
+| 组件 | 位置 | 说明 |
+|---|---|---|
+| 对齐适配器 | `tools/ops/cohere_align_runtime.py` | 与 `whisperx_align_runtime.py` 同契约；逐块精确对齐、token 序列不符即失败；权重 SHA-256 进结果 |
+| 规则 | `packages/production/src/tongxing_production/source/timeline_rules.py` | 纯函数：静音解析、吸附（可选）、归一化、结构统计；`layer1-timeline-rules-v1` |
+| 生产者 | `source/whisperx_timeline.py` | 新增 `--aligner cohere|whisperx`、规则参数；收据写 `aligner` 与 `rules` 块 |
+| 切片 | `experiments/sentence-first-agent/slice_sentences.py`、`prepare_clip.py` | `--pad` 默认 0.25 秒、夹在 0.08–0.50；`slices.json` 记左右边距 |
+| 测试 | `tests/test_timeline_rules.py` | 13 项：静音解析、吸附边界、归一化、切片边距 |
+
+命令（2026-11-08 真实跑过，`--check` = `pass`）：
+
+```bash
+PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
+  --aligner cohere \
+  --runtime-python <cohere-runtime>/bin/python \
+  --english-source <layer1>/english-source.json \
+  --out <layer1>/layer1-cohere \
+  --device mps
+```
+
+真实结果（460 单元 / 6,136 词，0 issue，0 零/负时长、0 重叠、0 非单调）：
+
+| 指标 | 值 |
+|---|---|
+| 词中点对 MFA P50 / P95 | **0.005 / 0.045 秒**（WhisperX 0.033/0.103，生产 `whisper-1` 0.055/0.235） |
+| 句首对 MFA P50 / P95 / ≤0.2 秒 | 0.010 / 0.043 / 98.6% |
+| 句尾对 MFA P50 / P95 / ≤0.2 秒 | 0.010 / 0.120 / 96.8% |
+| 相对父时间轴位移 | 句首 P50 0.12 / P95 0.48 秒；末词终点同类 |
+
+### 剩余步骤
+
+1. **人工听审**：`timeline-review.html` 通过后才 `--approve`；候选包仍 `translationEligible=false`。
+2. **一期真实周更**：用 `sfa.py start --timeline-package <approved>` 走完 L2/L3。
+3. **两期通过后**再讨论把 `--aligner cohere` 写进默认命令；在此之前不宣称默认切换。
 
 ## 验收测试
 
