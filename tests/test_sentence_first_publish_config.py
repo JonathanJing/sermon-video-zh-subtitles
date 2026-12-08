@@ -641,5 +641,33 @@ class PublishGateTest(unittest.TestCase):
             self.assertTrue(any("required but missing" in problem["detail"] for problem in result["problems"]))
 
 
+class ContentCueTest(unittest.TestCase):
+    """Content cues are display-only on the source clock; the iOS reader rejects overlaps."""
+
+    def setUp(self):
+        self.publish = load("sfa_publish")
+
+    def test_overlapping_sentence_times_are_clamped_for_the_ios_reader(self):
+        sentences = [
+            {"id": "s0001", "sourceUnitId": "u0001", "start": 0.0, "end": 1.5},
+            {"id": "s0002", "sourceUnitId": "u0002", "start": 1.4, "end": 2.0},
+            {"id": "s0003", "sourceUnitId": "u0003", "start": 2.0, "end": 2.0},
+        ]
+        translations = {f"s{i:04d}": {"target": f"t{i}"} for i in range(1, 4)}
+        cues = self.publish.build_content_cues(0.0, sentences, translations)
+        self.assertEqual(cues[1]["start"], 1.5)
+        self.assertEqual(cues[1]["end"], 2.0)
+        self.assertEqual(cues[2]["start"], 2.0)
+        self.assertEqual(cues[2]["end"], 2.001)
+        self.publish.ios_cue_check(cues, 10.0, True)
+
+    def test_clean_times_are_kept(self):
+        sentences = [{"id": "s0001", "sourceUnitId": "u0001", "start": 1.0, "end": 2.0}]
+        cues = self.publish.build_content_cues(0.5, sentences, {"s0001": {"target": "x"}})
+        self.assertEqual(cues[0]["start"], 1.5)
+        self.assertEqual(cues[0]["end"], 2.5)
+        self.publish.ios_cue_check(cues, 10.0, True)
+
+
 if __name__ == "__main__":
     unittest.main()
