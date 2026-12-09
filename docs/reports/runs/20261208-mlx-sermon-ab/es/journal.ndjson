@@ -1,0 +1,4 @@
+{"at": "2026-12-09T02:48:18.251251+00:00", "stage": "l3.tts.mlx", "event": "started", "hostId": "host-d97fb2d9da36", "pid": 53746, "note": "MLX streaming render for eric_pilot, 413 sentences"}
+{"at": "2026-12-09T02:57:19.330189+00:00", "stage": "l3.tts.mlx", "event": "finished", "hostId": "host-d97fb2d9da36", "pid": 53746, "note": "413 sentences for eric_pilot on MLX"}
+{"at": "2026-12-09T02:57:19+00:00", "stage": "l3.finish", "event": "started", "hostId": "host-d97fb2d9da36", "pid": 55993}
+{"at": "2026-12-09T02:57:29+00:00", "stage": "l3.finish", "event": "finished", "hostId": "host-d97fb2d9da36", "pid": 55993}
