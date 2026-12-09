@@ -807,7 +807,12 @@ def main(argv: list[str] | None = None) -> int:
         found, skipped = collect(run_dir, label, dest, secrets)
         entries += found
         source, _ = redact(str(run_dir.resolve()), secrets)
-        runs.append({"label": label, "source": source, "skipped": skipped})
+        try:
+            from tools.development import run_journal
+            stage_times = run_journal.stage_spans(run_dir)
+        except Exception:  # noqa: BLE001 - a report is evidence, never a gate
+            stage_times = []
+        runs.append({"label": label, "source": source, "skipped": skipped, "stageTimes": stage_times})
 
     manifest = {"schemaVersion": SCHEMA, "name": name, "runs": runs, "files": entries,
                 "limits": {"maxWholeBytes": MAX_WHOLE_BYTES, "logHead": LOG_HEAD, "logTail": LOG_TAIL}}
