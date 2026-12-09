@@ -1381,9 +1381,12 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         """The host that renders this locale: the configured Mac, else this one.
 
         The renderer scripts and the speech input are synced before the stage binds its
-        command, so a renderer change or a new locale cannot run on stale remote bytes."""
+        command, so a renderer change or a new locale cannot run on stale remote bytes.
+        A production whose frozen identity is Torch keeps rendering on this Mac."""
         remote = self.remote
         if remote is None:
+            return None
+        if (record.get("ttsIdentity") or {}).get("backend") == "torch":
             return None
         run = self.locale_run(record, locale)
         try:
@@ -1400,7 +1403,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if not total or len(set(units)) != total:
             raise StageError("process", "口播稿为空或句子标识重复", stageName=f"{name}配音")
         rendered = lambda: sum((run / "tts" / f"{unit}.wav").is_file() for unit in units)
-        host = self.renderer_host(record, locale)
+        profile = self.production_voice(record)      # binds the frozen backend before a host is chosen
+        host = self.renderer_host(record, locale) if profile["backend"] == "mlx" else None
         # The renderer checks completed takes against its manifest, even on a fully cached run.
         base = self.tts_command(record, locale, remote=host is not None)
         if not self.memory_admitted(record, locale, base, remote=host):
@@ -1416,7 +1420,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             except tts_remote.RemoteError as exc:
                 raise StageError("process", f"渲染机回传配音失败：{exc}", stageName=f"{name}配音") from exc
             try:
-                host.verify(run, record.get("ttsIdentity") or self.production_voice(record), units)
+                host.verify(run, profile, units)
             except tts_remote.RemoteError as exc:
                 raise StageError("identity", f"渲染机回传的配音和清单不符：{exc}", stageName=f"{name}配音") from exc
         with (run / "tts-run.log").open("a", encoding="utf-8") as handle:
@@ -1470,7 +1474,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             profile = record["ttsIdentity"]
             backend = profile["backend"]
             windows = self.repair_windows(run, profile, changed)
-            host = self.renderer_host(record, locale)
+            host = self.renderer_host(record, locale) if backend == "mlx" else None
             if not self.memory_admitted(record, locale, self.tts_command(record, locale, remote=host is not None), remote=host):
                 return "waiting"
             done = todo.setdefault("rendered", [])

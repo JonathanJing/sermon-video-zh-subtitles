@@ -290,6 +290,15 @@ def test_without_tts_host_the_renderer_stays_local(tmp_path):
         driver.tts_command(record, "zh-Hans")
 
 
+def test_torch_production_keeps_rendering_on_this_mac(box, tmp_path):
+    install_remote_voice(box)
+    driver = make_driver(tmp_path, box)
+    record, run = production(driver)
+    record["ttsIdentity"] = {"backend": "torch", "speakerKey": "eric_pilot"}
+    assert driver.remote is not None
+    assert driver.renderer_host(record, "zh-Hans") is None
+
+
 def test_verify_rejects_missing_wav_and_short_manifest(tmp_path, remote):
     run = tmp_path / "run"
     out = run / "tts"
