@@ -42,7 +42,7 @@
    {
     "source": "Shocking Christmas",
     "target": "뜻밖의 크리스마스",
-    "reviewStatus": "project_established"
+    "reviewStatus": "pending"
    }
   ],
   "properNames": [
@@ -87,7 +87,7 @@
  "componentSha256": {
   "translator": "86b7141d0d2c12ba4b5112ffcde38309fe57ee47ddb98125f129551655785e3e",
   "reviewer": "c5b7d01195bf58ea1f5be36104afba7501ddd0a5f934f4634a611464e0a296a8",
-  "terminology": "d4407bc0aa1a942cb9f73295e2623ab0836f5f22fc4c56697a2ee4a9cdac4d43",
+  "terminology": "2b78aee117389df0d6aaa82444dec9f93545ab9bd41d653809acb3e1c468de3c",
   "scripture": "9227153760176d5f4a9cc8ef7359262936cc2fd6c3f3ce189c1e2cb961477486",
   "languageReview": "48ad38e7af7047a7cfeec627fbb5f3472b6ed5fda270013e01d306edf281bc06",
   "formatting": "3b454a12748597187fde2f165a954fb45a586236ff95ffab279e5bb531425c1e",

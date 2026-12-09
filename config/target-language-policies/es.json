@@ -42,7 +42,7 @@
    {
     "source": "Shocking Christmas",
     "target": "Una Navidad sorprendente",
-    "reviewStatus": "project_established"
+    "reviewStatus": "pending"
    }
   ],
   "properNames": [
@@ -87,7 +87,7 @@
  "componentSha256": {
   "translator": "98b11da27ee3bb6f3e0feeb5a7e29a4fe999743f7c6994c19d0eb16cb5b00636",
   "reviewer": "6118712192ba071b10c909caccd3254eddc3e57b8f03ce7739aa6044f8f13522",
-  "terminology": "48b7276d47e17e45d62710799c8abb79a713087ea0340a1d92407d8153916646",
+  "terminology": "c3ae092c7381716e0c6d8559891fa3f66bc34ecd5d4672fb93420e44324ca034",
   "scripture": "a170308dcc6aa17f60e971a8ae44b5976d69946224a227ef854de26891ab9786",
   "languageReview": "fb731971eafac6b92a31d95d818773a1f2dd1f27971dbcc46a75da9e27e6fd18",
   "formatting": "ef06da39058c88fd1eaab970773019c9f68c7732089f0e1e6b9bddead8524958",

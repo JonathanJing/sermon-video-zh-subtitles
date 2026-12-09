@@ -42,7 +42,7 @@
    {
     "source": "Shocking Christmas",
     "target": "意想不到的圣诞",
-    "reviewStatus": "project_established"
+    "reviewStatus": "pending"
    }
   ],
   "properNames": []
@@ -78,7 +78,7 @@
  "componentSha256": {
   "translator": "10924d95115af6a337a5f219eed94a7331f507e04100e9f19dfc2d893d4c6c36",
   "reviewer": "4f8153141d759e8b7b4226c5a9b8098c0def2472c31c53fde59f724c5d992af0",
-  "terminology": "a95a78495800340275ede0f2756543f5434ddb0143730fd7b03e3b94839f5b78",
+  "terminology": "54360dd067bc73f11ac100c6e664a5aac676ee8bc2fcb639d8bb039e2076ebea",
   "scripture": "70b734b857f814cd2a9371a184012cc90fb8b41705f3bb50100aab675e0d8603",
   "languageReview": "6d7594dd5763adda2971a85f9f07f50214112990bcedc3f6909637c1bb24873b",
   "formatting": "c89601cde85a6be36e671cf17f0a4771d9dc13749e372f1f6eee992584f6cd06",
