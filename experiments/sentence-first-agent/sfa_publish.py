@@ -604,7 +604,7 @@ def _badge_checks(cfg: PageConfig, verdict: dict) -> list[dict]:
     problems: list[dict] = []
     review_mode = (verdict.get("reviewMode") or "").strip()
     advanced = set(verdict.get("advancedAuthorizationLocales") or [])
-    meta = cfg.data.get("meta") or {}
+    meta = cfg.meta or {}
     for locale in cfg.locales:
         badge = ((meta.get(locale) or {}).get("badge") or "").strip()
         if not badge:
