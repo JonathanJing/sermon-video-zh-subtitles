@@ -68,6 +68,7 @@ sys.path.append(str(Path(__file__).resolve().parents[2] / "experiments" / "sente
 import l1_scripture  # noqa: E402
 import l2_scripture  # noqa: E402
 import tts_identity  # noqa: E402
+import tts_remote  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EXP = ROOT / "experiments" / "sentence-first-agent"
@@ -256,6 +257,29 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         self.python = python or self.local.get("python") or sys.executable
         self.code_root = ROOT
         self._notifier = notifier
+        self._remote: tts_remote.RemoteTts | None | bool = False
+        self.remote_error: str | None = None
+
+    @property
+    def remote(self) -> "tts_remote.RemoteTts | None":
+        """Where the MLX renderer runs: another Mac when `ttsHost` is set, otherwise this one."""
+        if self._remote is False:
+            host = self.local.get("ttsHost")
+            if not host:
+                self._remote = None
+            elif self.tts_runtime() != "mlx":
+                raise StageError("config", "ttsHost 只支持 backend=mlx（Torch 回退只在本机跑）", stageName="配音")
+            else:
+                self._remote = tts_remote.RemoteTts(
+                    str(host), root=str(self.local.get("ttsRemoteRoot") or "~/sfa-l3"),
+                    python=str(self.local.get("ttsRemotePython") or "~/tts-runtime/mlx/venv/bin/python"),
+                    runtime=str(self.local.get("ttsRemoteRuntime") or "~/tts-runtime"),
+                    run=self.run_command, exp=EXP)
+        return None if self._remote is False else self._remote
+
+    @remote.setter
+    def remote(self, value: "tts_remote.RemoteTts | None") -> None:
+        self._remote = value
 
     # ---- small helpers
     def log(self, production: str, event: str, **fields) -> None:
@@ -1065,8 +1089,16 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return [Path(self.local.get("ttsRuntime") or Path.home() / "tts-runtime"),
                 self.work_root / "artifacts" / "model-routing" / "macbook-tts"]
 
-    def checkpoint_dir(self, sha: str, backend: str | None = None) -> Path | None:
+    def checkpoint_dir(self, sha: str, backend: str | None = None, *, remote: bool | None = None) -> Path | None:
         if (backend or self.tts_runtime()) == "mlx":
+            use_remote = (self.remote is not None) if remote is None else remote
+            if use_remote and self.remote is not None:
+                try:
+                    name = self.remote.find_checkpoint(sha)
+                except tts_remote.RemoteError as exc:      # a down render host must not block the production
+                    self.remote_error = str(exc)
+                    return tts_identity.find_mlx_checkpoint(self.checkpoint_folders(), sha)
+                return Path(name) if name else None
             return tts_identity.find_mlx_checkpoint(self.checkpoint_folders(), sha)
         for folder in self.checkpoint_folders():
             for path in sorted(folder.glob("checkpoint-*")) if folder.is_dir() else []:
@@ -1287,10 +1319,17 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.save(record)
         return profile
 
-    def tts_command(self, record: dict, locale: str) -> list:
+    def tts_command(self, record: dict, locale: str, *, remote: bool | None = None) -> list:
         run, profile = self.locale_run(record, locale), self.production_voice(record)
-        checkpoint = self.checkpoint_dir(profile["sourceCheckpointSha256"], profile["backend"])
+        checkpoint = self.checkpoint_dir(profile["sourceCheckpointSha256"], profile["backend"], remote=remote)
+        on_remote = (self.remote is not None) if remote is None else remote
         if checkpoint is None:
+            if on_remote and self.remote_error:
+                raise StageError("voice", f"渲染机 {self.local.get('ttsHost')} 连不上：{self.remote_error[:160]}",
+                                 stageName=f"{locale_name(locale)}配音")
+            if on_remote:
+                raise StageError("voice", f"渲染机上没有 {profile['speakerId']} 的 MLX 8bit 权重；先在渲染机跑 "
+                                          f"tools/ops/bootstrap_mlx_tts.py", stageName=f"{locale_name(locale)}配音")
             raise StageError("voice", f"{profile['speakerId']} 的声音文件还没有就位", stageName=f"{locale_name(locale)}配音")
         common = ["--speech", run / "speech.jsonl", "--checkpoint", checkpoint, "--out", run / "tts", "--seed", str(profile["seed"])]
         if profile["backend"] == "mlx":
@@ -1304,13 +1343,18 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 "--device", profile["device"], "--dtype", profile["dtype"], "--batch-size", str(profile["batchSize"]),
                 "--max-new-tokens", str(profile["maxTokens"]), "--min-available-gib", "15"]
 
-    def memory_admitted(self, record: dict, locale: str, base: list) -> bool:
+    def memory_admitted(self, record: dict, locale: str, base: list,
+                        *, remote: "tts_remote.RemoteTts | None" = None) -> bool:
         """The renderer's own dry run says whether the model may be loaded. Too little memory is not a failure:
         a notice goes out and the timer tries again."""
         name = locale_name(locale)
+        host = remote
         try:
-            probe = self.run_command([str(part) for part in base] + ["--dry-run"], cwd=str(self.work_root), capture_output=True, text=True, check=False)
-        except OSError as exc:
+            if host is not None:
+                probe = host.dry([str(part) for part in base], self.locale_run(record, locale))
+            else:
+                probe = self.run_command([str(part) for part in base] + ["--dry-run"], cwd=str(self.work_root), capture_output=True, text=True, check=False)
+        except (OSError, tts_remote.RemoteError) as exc:
             raise StageError("process", f"无法启动配音预检：{exc}", stageName=f"{name}配音") from exc
         try:
             admission = next((json.loads(line)["memoryAdmission"] for line in (probe.stdout or "").splitlines()
@@ -1333,6 +1377,30 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             raise StageError("process", "配音预检缺少可用内存读数", stageName=f"{name}配音")
         return True
 
+    def renderer_host(self, record: dict, locale: str) -> "tts_remote.RemoteTts | None":
+        """The host that renders this locale: the configured Mac, else this one.
+
+        The renderer scripts and the speech input are synced before the stage binds its
+        command, so a renderer change or a new locale cannot run on stale remote bytes.
+        A production whose frozen identity is Torch keeps rendering on this Mac."""
+        remote = self.remote
+        if remote is None:
+            return None
+        if (record.get("ttsIdentity") or {}).get("backend") == "torch":
+            return None
+        if self.remote_error:      # this process already failed to reach it: render here and say so once
+            self.log(record["production"], "tts.remote.fallback", host=remote.host, error=self.remote_error[:200])
+            self.notice(record, "tts.remote.fallback", locale=locale, host=remote.host,
+                        reason=self.remote_error[:120], once=f"tts-fallback:{locale}")
+            return None
+        run = self.locale_run(record, locale)
+        try:
+            remote.ensure_scripts()
+            remote.sync_in(run)
+        except tts_remote.RemoteError as exc:
+            raise StageError("process", f"渲染机 {remote.host} 不可用：{exc}", stageName=f"{locale_name(locale)}配音") from exc
+        return remote
+
     def stage_l3_tts(self, record: dict, locale: str) -> str:
         run, name = self.locale_run(record, locale), locale_name(locale)
         units = [json.loads(line)["id"] for line in (run / "speech.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -1340,14 +1408,26 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if not total or len(set(units)) != total:
             raise StageError("process", "口播稿为空或句子标识重复", stageName=f"{name}配音")
         rendered = lambda: sum((run / "tts" / f"{unit}.wav").is_file() for unit in units)
+        profile = self.production_voice(record)      # binds the frozen backend before a host is chosen
+        host = self.renderer_host(record, locale) if profile["backend"] == "mlx" else None
         # The renderer checks completed takes against its manifest, even on a fully cached run.
-        base = self.tts_command(record, locale)
-        if not self.memory_admitted(record, locale, base):
+        base = self.tts_command(record, locale, remote=host is not None)
+        if not self.memory_admitted(record, locale, base, remote=host):
             return "waiting"
         progress = lambda count: T(f"{count} / {total} 句", f"{count} / {total} sentences")
         self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), progress(0))
+        command = host.command(base, run) if host is not None else base
         with self.heartbeat(record, T(f"{name}配音", f"{name.en} dubbing"), lambda: progress(rendered())):
-            out = self.step(record, f"配音 {locale}", base, cwd=self.work_root)
+            out = self.step(record, f"配音 {locale}", command, cwd=self.work_root)
+        if host is not None:
+            try:
+                host.pull(run)
+            except tts_remote.RemoteError as exc:
+                raise StageError("process", f"渲染机回传配音失败：{exc}", stageName=f"{name}配音") from exc
+            try:
+                host.verify(run, profile, units)
+            except tts_remote.RemoteError as exc:
+                raise StageError("identity", f"渲染机回传的配音和清单不符：{exc}", stageName=f"{name}配音") from exc
         with (run / "tts-run.log").open("a", encoding="utf-8") as handle:
             handle.write(out)
         missing = [unit for unit in units if not (run / "tts" / f"{unit}.wav").is_file()]
@@ -1399,7 +1479,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             profile = record["ttsIdentity"]
             backend = profile["backend"]
             windows = self.repair_windows(run, profile, changed)
-            if not self.memory_admitted(record, locale, base):
+            host = self.renderer_host(record, locale) if backend == "mlx" else None
+            if not self.memory_admitted(record, locale, self.tts_command(record, locale, remote=host is not None), remote=host):
                 return "waiting"
             done = todo.setdefault("rendered", [])
             checkpoint = base[base.index("--checkpoint") + 1]
@@ -1414,7 +1495,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 command = [base[0], EXP / "repair_sentence.py", "--run", run, "--id", first, "--locale", locale,
                            "--backend", backend, "--voice", f"{profile['speakerKey']}={checkpoint}", "--python", base[0],
                            "--seed", str(profile["seed"]), "--repair-round", tag, sha_flag, profile["modelSha256"], "--apply"]
+                if host is not None:
+                    command = host.command(command, run)
                 receipt = self.step(record, f"重配 {locale} {first}", command, cwd=self.work_root)
+                if host is not None:
+                    try:
+                        host.pull(run)
+                    except tts_remote.RemoteError as exc:
+                        raise StageError("process", f"渲染机回传重配音频失败：{exc}", stageName=f"{name}重配") from exc
                 try:
                     repaired = json.loads(receipt.strip().splitlines()[-1])["repairedIds"]
                 except (ValueError, KeyError, IndexError, TypeError) as exc:
@@ -1829,6 +1917,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         options, profiles = self.available_voices("torch" if legacy else self.tts_runtime())
         speaker = next((o for o in options if o["value"] == chosen.get("speakerId")), None)
         if not speaker or any(locale not in speaker["locales"] for locale in chosen["locales"]) or not speaker["checkpointReady"]:
+            if self.remote is not None and self.remote_error:
+                raise StageError("unsupported", T(
+                    f"渲染机 {self.local.get('ttsHost')} 连不上，先把它叫醒再开工：{self.remote_error[:120]}",
+                    f"The render Mac {self.local.get('ttsHost')} is unreachable; wake it and start again: {self.remote_error[:120]}"))
             raise StageError("unsupported", T("所选讲员的声音不支持某种语言，或声音文件还没有就位", "The chosen speaker's voice does not support one of the languages, or the voice file is not in place"))
         passages = self.kickoff_passages(record, payload)
         path = self.store.production_dir(record["production"]) / "kickoff.json"

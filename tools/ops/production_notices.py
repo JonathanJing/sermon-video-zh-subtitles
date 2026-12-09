@@ -107,6 +107,8 @@ EVENTS = {
     "stage.stalled": ("driver", "timeSensitive", "index", "可能卡住 · {stageName}", "最后一次进展是 {age} 前。先查进程，不要重启整条流程。"),
     "resource.blocked": ("driver", "timeSensitive", "index", "配音没有开始 · 内存不够",
                          "可用 {available} GiB，需要 {required} GiB。关掉占内存的应用后会自动再试。"),
+    "tts.remote.fallback": ("driver", "active", "index", "配音改在本机跑 · 渲染机连不上",
+                            "{host} 连不上（{reason}）。这一期先在本机渲染，会慢一些；下一轮仍默认用渲染机。"),
     # Publishing and the end
     "publish.gate_failed": ("driver", "timeSensitive", "index", "发布门禁没过 · {pageId}", "{failed} 项不一致。已停止收尾，这一期不记为已发布。"),
     "poster.failed": ("driver", "active", "index", "海报没有做成 · {pageId}", "{reason}。页面的发布不受影响；海报可以之后按手工流程补。"),

@@ -32,6 +32,13 @@ def mlx_model_sha256(source_sha: str) -> str | None:
     return MLX_8BIT_SHA256.get(source_sha)
 
 
+def mlx_checkpoint_name(source_sha: str) -> str | None:
+    """Directory name of the pinned conversion, derived from the registered source hash."""
+    if not mlx_model_sha256(source_sha):
+        return None
+    return f"checkpoint-{source_sha[:8]}-mlx8bit"
+
+
 def mlx_generation_args(manifest: dict, speaker_key: str) -> list[str]:
     """Replay the original generation settings for one voice, including custom manual runs."""
     args = []
