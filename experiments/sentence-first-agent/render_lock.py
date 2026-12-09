@@ -19,7 +19,10 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-DEFAULT_PATH = Path(__file__).resolve().parents[2] / "artifacts" / ".tts-render.lock"
+# A detached SSH worker and a manual checkout under the same macOS account share the GPU.
+DEFAULT_PATH = (Path.home() / "Library" / "Caches" / "org.sermonvideo.tts" / "render.lock"
+                if sys.platform == "darwin"
+                else Path(__file__).resolve().parents[2] / "artifacts" / ".tts-render.lock")
 HEAVY_CPU_PERCENT = 25.0
 BUSY_HINT = ("another TTS renderer is running (pid {pid}, out {out}); the laptop allows one model "
              "copy. Wait for it to exit (pgrep -f tts_sentences.py) or pass --allow-concurrent "
@@ -79,6 +82,8 @@ def acquire(out: Path | str = "", *, path: Path | None = None, label: str = "",
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
     except OSError:
+        if sys.platform == "darwin":
+            raise
         # a read-only checkout (e.g. inside a Spark fallback container) still gets a lock
         import tempfile
         path = Path(tempfile.gettempdir()) / "tts-render.lock"

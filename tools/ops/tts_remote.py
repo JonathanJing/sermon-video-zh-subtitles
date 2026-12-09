@@ -23,9 +23,13 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
+import uuid
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -35,10 +39,41 @@ SCRIPTS = ("tts_mlx.py", "tts_identity.py", "tts_sentences.py", "render_lock.py"
 MANIFEST = "tts-mlx-manifest.json"
 SETTINGS = {"temperature": float, "repetitionPenalty": float, "maxTokens": int, "streamingIntervalSeconds": float}
 REMOTE_ENV = ("HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1")
+CONTROL_TIMEOUT = 20
+VERIFY_TIMEOUT = 300
+TRANSFER_IDLE_TIMEOUT = 60
+TRANSFER_TIMEOUT = 1800
 
 
 class RemoteError(RuntimeError):
     """The remote render could not be prepared, finished, or verified."""
+
+
+class RemoteUnavailable(RemoteError):
+    """The transport did not confirm the outcome of the requested operation."""
+
+
+class RemoteIdentityError(RemoteError):
+    """The frozen inputs, payload or remote receipt cannot be trusted for this job."""
+
+
+def _json_hash(value) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+
+
+def job_id(production: str, locale: str, repair_round: str | None, units: list[str],
+           speech_sha256: str, profile: dict) -> str:
+    """A retry on the same frozen production, speech and round addresses the same remote job."""
+    return _json_hash(["weekly-mlx-remote-job-v1", production, locale, repair_round, units, speech_sha256, profile])
+
+
+def _connection_error(done, message: str) -> None:
+    if done.returncode == 255:
+        reason = (done.stderr or done.stdout or "").strip()
+        if any(item in reason.lower() for item in ("host key verification failed", "host identification has changed",
+                                                   "permission denied", "authentication failed", "bad configuration option")):
+            raise RemoteIdentityError(f"{message}: {reason[-240:]}")
+        raise RemoteUnavailable(f"{message}: {reason[-240:]}")
 
 
 def expand_home(home: str, value: str) -> str:
@@ -60,7 +95,7 @@ def sha256(path: Path) -> str:
 class RemoteTts:
     """The renderer half of one locale, executed on `host` and verified on this machine."""
 
-    SSH_DEFAULTS = ("ssh", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4")
+    SSH_DEFAULTS = ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4")
 
     def __init__(self, host: str, *, root: str = "~/sfa-l3", python: str = "~/tts-runtime/mlx/venv/bin/python",
                  runtime: str = "~/tts-runtime", ssh: tuple[str, ...] = SSH_DEFAULTS,
@@ -80,8 +115,12 @@ class RemoteTts:
     @property
     def home(self) -> str:
         if self._home is None:
-            done = self.run_command([*self._ssh, self.host, 'printf %s "$HOME"'],
-                                    capture_output=True, text=True, check=False)
+            try:
+                done = self.run_command([*self._ssh, self.host, 'printf %s "$HOME"'],
+                                        capture_output=True, text=True, check=False, timeout=CONTROL_TIMEOUT)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise RemoteUnavailable(f"无法连上渲染机 {self.host}: {exc}") from exc
+            _connection_error(done, f"无法连上渲染机 {self.host}")
             if done.returncode != 0 or not (done.stdout or "").strip():
                 raise RemoteError(f"无法连上渲染机 {self.host}: {(done.stderr or '').strip()[:160]}")
             self._home = done.stdout.strip()
@@ -109,11 +148,16 @@ class RemoteTts:
     def run_dir(self, run: Path) -> str:
         return f"{self.root}/runs/{Path(run).name}"
 
-    def ssh(self, argv: list, *, env: bool = True) -> subprocess.CompletedProcess:
+    def ssh(self, argv: list, *, env: bool = True, timeout: int | None = CONTROL_TIMEOUT) -> subprocess.CompletedProcess:
         command = shlex.join([str(part) for part in argv])
         if env:
             command = "env " + " ".join(REMOTE_ENV) + " " + command
-        return self.run_command([*self._ssh, self.host, command], capture_output=True, text=True, check=False)
+        try:
+            done = self.run_command([*self._ssh, self.host, command], capture_output=True, text=True, check=False, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RemoteUnavailable(f"渲染机 {self.host} SSH 中断：{exc}") from exc
+        _connection_error(done, f"渲染机 {self.host} SSH 中断")
+        return done
 
     def mkdir(self, *paths: str) -> None:
         done = self.ssh(["mkdir", "-p", *paths], env=False)
@@ -121,8 +165,15 @@ class RemoteTts:
             raise RemoteError(f"渲染机上建目录失败：{(done.stderr or '').strip()[:160]}")
 
     def rsync(self, source: str, target: str) -> None:
-        done = self.run_command([*self._rsync_prefix, "-e", " ".join(self._ssh), source, target],
-                                capture_output=True, text=True, check=False)
+        try:
+            done = self.run_command([*self._rsync_prefix, f"--timeout={TRANSFER_IDLE_TIMEOUT}",
+                                     "-e", shlex.join(self._ssh), source, target],
+                                    capture_output=True, text=True, check=False, timeout=TRANSFER_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RemoteUnavailable(f"渲染传输中断：{exc}") from exc
+        _connection_error(done, "渲染传输失败")
+        if done.returncode in (10, 12, 20, 30, 35):
+            raise RemoteUnavailable(f"渲染传输中断：{(done.stderr or '').strip()[-240:]}")
         if done.returncode != 0:
             raise RemoteError(f"同步到渲染机失败：{(done.stderr or '').strip()[:160]}")
 
@@ -159,6 +210,8 @@ class RemoteTts:
         name = self.checkpoint_name(name)
         if name not in self._checkpoints:
             done = self.ssh(["test", "-f", f"{self.runtime}/{name}/model.safetensors"], env=False)
+            if done.returncode not in (0, 1):
+                raise RemoteIdentityError(f"无法确认渲染机上的权重：{name}")
             self._checkpoints[name] = done.returncode == 0
         return self._checkpoints[name]
 
@@ -173,7 +226,7 @@ class RemoteTts:
             return self._by_source[source_sha]
         done = self.ssh(["find", self.runtime, "-maxdepth", "1", "-type", "d", "-name", "checkpoint-*-mlx8bit"], env=False)
         if done.returncode != 0:
-            raise RemoteError(f"渲染机 {self.host} 上读不到权重目录：{((done.stderr or done.stdout) or '').strip()[:160]}")
+            raise RemoteIdentityError(f"渲染机 {self.host} 上读不到权重目录：{((done.stderr or done.stdout) or '').strip()[:160]}")
         best = None
         for line in (done.stdout or "").splitlines():
             name = Path(line.strip()).name
@@ -243,7 +296,174 @@ class RemoteTts:
         return part
 
     def dry(self, local_command: list, run: Path) -> subprocess.CompletedProcess:
-        return self.ssh([*self.argv(local_command, run), "--dry-run"])
+        return self.ssh([*self.argv(local_command, run), "--dry-run"], timeout=VERIFY_TIMEOUT)
+
+    def job_dir(self, identifier: str) -> str:
+        if not re.fullmatch(r"[0-9a-f]{64}", identifier):
+            raise RemoteIdentityError("invalid remote job id")
+        return f"{self.root}/jobs/{identifier}"
+
+    @staticmethod
+    def _receipt(done, identifier: str) -> dict:
+        if done.returncode:
+            raise RemoteIdentityError((done.stderr or done.stdout or "remote job control failed").strip()[-400:])
+        try:
+            state = json.loads(done.stdout)
+            valid = state["jobId"] == identifier and state["state"] in (
+                "prepared", "running", "succeeded", "stopped", "failed")
+        except (ValueError, TypeError, KeyError) as exc:
+            raise RemoteIdentityError("invalid remote job receipt") from exc
+        if not valid:
+            raise RemoteIdentityError("remote job receipt belongs to a different job or state")
+        return state
+
+    def _job_action(self, identifier: str, action: str):
+        folder = self.job_dir(identifier)
+        return self.ssh(["python3", f"{folder}/worker.py", action, folder],
+                        timeout=VERIFY_TIMEOUT if action in ("dry", "submit") else CONTROL_TIMEOUT)
+
+    def poll_job(self, identifier: str) -> dict:
+        """An unreachable host raises RemoteUnavailable; an absent job is a confirmed remote lookup."""
+        folder = self.job_dir(identifier)
+        exists = self.ssh(["test", "-d", folder], env=False)
+        if exists.returncode == 1:
+            return {"state": "absent", "jobId": identifier}
+        if exists.returncode:
+            raise RemoteError(f"cannot query remote job directory: {exists.stderr}")
+        return self._receipt(self._job_action(identifier, "poll"), identifier)
+
+    def _frozen_command(self, command, run: Path, folder: str, extra_files: dict) -> list[str]:
+        mappings = [(str(run), f"{folder}/run"),
+                    (str(self.exp), f"{folder}/experiments/sentence-first-agent"),
+                    (str(self.registry.parent), f"{folder}/config")]
+        parts = [str(value) for value in command]
+        if len(parts) < 2 or Path(parts[1]).name not in ("tts_mlx.py", "repair_sentence.py"):
+            raise RemoteIdentityError("remote jobs require the MLX renderer or repair helper")
+        result = [self._map(value, mappings) for value in parts]
+        result[0] = self.python
+        script = Path(parts[1]).name
+        result[1] = f"{folder}/experiments/sentence-first-agent/{script}"
+        targets = {"--speech": "speech.jsonl", "--out": "tts"} if script == "tts_mlx.py" else {"--run": ""}
+        for flag, target in targets.items():
+            if flag not in parts or parts.index(flag) + 1 == len(parts):
+                raise RemoteIdentityError(f"missing frozen job path: {flag}")
+            index = parts.index(flag) + 1
+            if Path(parts[index]).resolve() != (run / target).resolve():
+                raise RemoteIdentityError(f"{flag} belongs to a different run")
+            result[index] = f"{folder}/run" + (f"/{target}" if target else "")
+        if "--python" in parts:
+            result[parts.index("--python") + 1] = self.python
+        if "--only-ids-file" in parts:
+            index = parts.index("--only-ids-file") + 1
+            selection = Path(parts[index])
+            name = f"selection-{sha256(selection)}.json"
+            extra_files[name] = selection
+            result[index] = f"{folder}/{name}"
+        return result
+
+    def prepare_job(self, identifier: str, run: Path, command: list, *, dry_command: list | None = None,
+                    speech_sha256: str | None = None) -> dict:
+        """Upload to a fresh directory, verify the bytes and atomically install one frozen job."""
+        run, folder = Path(run).resolve(), self.job_dir(identifier)
+        inputs = {"worker.py": HERE / "tts_remote_worker.py",
+                  f"config/{self.registry.name}": self.registry, "run/speech.jsonl": run / "speech.jsonl"}
+        inputs.update({f"experiments/sentence-first-agent/{name}": self.exp / name for name in SCRIPTS})
+        argv = self._frozen_command(command, run, folder, inputs)
+        dry = self._frozen_command(dry_command or command, run, folder, inputs)
+        if Path(dry[1]).name != "tts_mlx.py":
+            raise RemoteIdentityError("a repair job requires the matching dry_command for admission")
+        repair_id = None
+        if Path(argv[1]).name == "repair_sentence.py":
+            if "--id" not in argv or "--repair-round" not in argv:
+                raise RemoteIdentityError("remote repair requires an explicit sentence and round")
+            repair_id = argv[argv.index("--id") + 1]
+            if not repair_id or Path(repair_id).name != repair_id or repair_id in (".", ".."):
+                raise RemoteIdentityError("invalid repair sentence id")
+            inputs["repair-ids.json"] = json.dumps([repair_id]).encode()
+            for flag in ("--only-ids-file", "--repair-round"):
+                if flag in dry:
+                    index = dry.index(flag)
+                    del dry[index:index + 2]
+            dry += ["--only-ids-file", f"{folder}/repair-ids.json", "--repair-round", argv[argv.index("--repair-round") + 1]]
+        checksums = {name: hashlib.sha256(source).hexdigest() if isinstance(source, bytes) else sha256(source)
+                     for name, source in inputs.items()}
+        if speech_sha256 is not None and checksums["run/speech.jsonl"] != speech_sha256:
+            raise RemoteIdentityError("speech differs from the frozen dispatch identity")
+        binding = _json_hash([argv, dry, checksums])
+        old = self.poll_job(identifier)
+        if old["state"] != "absent":
+            if old["requestSha256"] != binding:
+                raise RemoteIdentityError("a job with this id already binds different frozen inputs")
+            return old
+        with tempfile.TemporaryDirectory(prefix="tts-job-upload-") as temporary:
+            bundle = Path(temporary)
+            for name, source in inputs.items():
+                target = bundle / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if isinstance(source, bytes):
+                    target.write_bytes(source)
+                else:
+                    shutil.copyfile(source, target)
+            # Include the transaction journal and raw backups, even after a prior interrupted take.
+            (bundle / "run/tts").mkdir()
+            if repair_id:
+                manifest = run / "tts" / MANIFEST
+                pending = json.loads(manifest.read_text()).get("pending", {}) if manifest.is_file() else {}
+                if pending and pending.get("id") != repair_id:
+                    raise RemoteIdentityError("reconcile the other sentence's pending take before starting this repair")
+                files = [run / "tts" / name for name in (MANIFEST, "tts-log.jsonl", "tts-batches.jsonl",
+                                                         f".mlx-staged/{repair_id}.wav")]
+                files.extend(run / name / f"{repair_id}.wav" for name in ("tts", "tts-raw-before-trim", "tts-before-speed"))
+            else:
+                files = (path for name in ("tts", "tts-raw-before-trim", "tts-before-speed")
+                         for path in (run / name).rglob("*"))
+            for source in files:
+                if source.is_file():
+                    target = bundle / "run" / source.relative_to(run)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, target)
+                    checksums[str(target.relative_to(bundle))] = sha256(target)
+            spec = {"schemaVersion": "frozen-remote-mlx-job-v1", "jobId": identifier, "requestSha256": binding,
+                    "command": argv, "dryCommand": dry, "files": checksums}
+            (bundle / "spec.json").write_text(json.dumps(spec, sort_keys=True, ensure_ascii=False), encoding="utf-8")
+            staging = f"{self.root}/jobs/.upload-{uuid.uuid4().hex}"
+            self.mkdir(staging)
+            self.rsync(f"{bundle}/", f"{self.host}:{staging}/")
+            done = self.ssh(["python3", f"{staging}/worker.py", "publish", folder, staging], timeout=VERIFY_TIMEOUT)
+            return self._receipt(done, identifier)
+
+    def dry_job(self, identifier: str):
+        return self._job_action(identifier, "dry")
+
+    def submit_job(self, identifier: str) -> dict:
+        return self._receipt(self._job_action(identifier, "submit"), identifier)
+
+    def pull_job(self, identifier: str, dest: Path) -> dict:
+        """Pull only terminal jobs. A broken transfer leaves the destination untouched and may be retried."""
+        state = self.poll_job(identifier)
+        if state["state"] not in ("succeeded", "stopped"):
+            raise RemoteIdentityError(f"cannot collect remote job in state {state['state']}")
+        folder, dest = self.job_dir(identifier), Path(dest)
+        marker = ".remote-tts-receipt.json"
+        if (dest / marker).is_file() and json.loads((dest / marker).read_text()) == state:
+            return state
+        if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
+            raise RemoteIdentityError("collect a remote job into an empty private directory")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".tts-job-pull-", dir=dest.parent) as tmp:
+            received = Path(tmp) / "received"
+            received.mkdir()
+            self.rsync(f"{self.host}:{folder}/run/", f"{received}/")
+            log = self.ssh(["test", "-f", f"{folder}/stdout.log"], env=False)
+            if log.returncode == 0:
+                self.rsync(f"{self.host}:{folder}/stdout.log", str(received / "tts-run.log"))
+            elif log.returncode != 1:
+                raise RemoteError("cannot read remote renderer log")
+            if not (received / "speech.jsonl").is_file() or not (received / "tts").is_dir():
+                raise RemoteIdentityError("remote result is missing its frozen speech or takes directory")
+            (received / marker).write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            received.replace(dest)
+        return state
 
     # ---- verification
     def verify(self, run: Path, profile: dict, units: list[str]) -> dict:
@@ -330,7 +550,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     try:
         remote.ensure_scripts()
         remote.sync_in(run)
-        done = remote.ssh(remote_render_argv(remote, args, run))
+        done = remote.ssh(remote_render_argv(remote, args, run), timeout=None)
         if done.returncode != 0:
             print(json.dumps({"ok": False, "exit": done.returncode,
                               "stderr": (done.stderr or done.stdout or "").strip()[-400:]}, ensure_ascii=False, indent=1))

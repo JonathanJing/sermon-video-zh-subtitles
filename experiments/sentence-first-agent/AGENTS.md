@@ -46,7 +46,7 @@
 | `spark_run.sh` | Spark（可选回退） | 一个语言、一位讲员的逐句 TTS（batch 1；`--steps asr` 仅保留为历史诊断），可续跑；每步开工前按宿主 `MemAvailable` 做预算准入，容器带 `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` |
 | `tts_mlx.py`、`tts_identity.py` | 本机 | 默认 MLX 8bit 逐句渲染，按讲员核对转换权重。`tts-mlx-manifest.json` v2 保存各讲员与句子的身份 |
 | `tts_sentences.py` | 本机或 Spark 容器内 | Torch 回退。本机使用 MPS、float32、batch 8，内存门槛 15/6 GiB。Spark 由 `spark_run.sh` 调用 |
-| `render_lock.py` | 本机 | 两个渲染器共用 `artifacts/.tts-render.lock`，占锁时另一路退出。`--allow-concurrent` 仅给组件测试或已持锁的父进程使用 |
+| `render_lock.py` | 本机 | 两个渲染器在 Mac 上共用账户级锁 `~/Library/Caches/org.sermonvideo.tts/render.lock`，占锁时另一路退出。`--allow-concurrent` 仅给组件测试或已持锁的父进程使用 |
 | `trim_tts_silence.py` | 本机 | 同步 run 合并前先裁句首句尾静音（峰值 2%、句首留 20 ms、句尾留 50 ms）；原 WAV 备份 `tts-raw-before-trim/`，报告 `tts-silence-trim.json`；`finish_run.py` 默认调用，`--no-trim-silence` 关闭 |
 | `finish_run.py` | 本机 | 合并、混回视频、出手机预览，打印落后摘要；先调 `trim_tts_silence.py`，`--remote` 只在 Spark 回退时拉回 `tts/`；有历史 `asr.jsonl` 时附带回转写打分与摘要（可选） |
 | `merge_track.py`、`asr_check.py score` | 本机 | 有历史 `asr.jsonl` 时由 finish_run.py 调用；默认不生成 |
@@ -562,7 +562,7 @@ Qwen3-TTS 逐句 WAV 自带边缘静音：2026-11-21 第 11 周 zh 实测句首�
 
 剪完、加速完再合并。仍有句子落后超阈值时才进入 Opus 改写。实验回环 `lag_loop.py` 在精简前检查 `tts-silence-trim.json` 和 `speed-fit.json`，两者都缺少有效记录时要求先跑 `finish_run.py`（测试才用 `--skip-lever-check`）。
 
-**渲染只允许一路（锁）**：`tts_mlx.py` 和 `tts_sentences.py` 共用 `artifacts/.tts-render.lock`。另一路（含
+**渲染只允许一路（锁）**：`tts_mlx.py` 和 `tts_sentences.py` 在 Mac 上共用账户级锁 `~/Library/Caches/org.sermonvideo.tts/render.lock`。另一路（含
 `repair_sentence.py` 触发的重配）在跑就带 PID 退出。2026-11-21 一次窗口修复与韩语渲染重叠，把驱动峰值推到
 24.8 GB 并把该语拖慢约 15%，所以这条从「纪律」变成「机制」。`--allow-concurrent` 只给组件测试。
 
