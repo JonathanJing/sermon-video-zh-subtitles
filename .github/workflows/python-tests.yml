@@ -230,6 +230,24 @@ jobs:
           path: ${{ runner.temp }}/backend-dry-run-evaluation.json
           if-no-files-found: warn
 
+      # unittest discovery imports these modules but does not execute their pytest functions.
+      # The model is replaced by a stream of PCM samples. No Apple runtime or weights are needed.
+      - name: Run streaming TTS and weekly dubbing regressions
+        if: matrix.shard_index == 0
+        run: >-
+          python -m pytest -q
+          tests/test_tts_mlx_renderer.py
+          tests/test_sentence_first_repair.py
+          tests/test_sentence_first_lag_loop.py
+          tests/test_sentence_first_p0.py
+          tests/test_weekly_auto.py::test_a_voice_only_at_tts_runtime_is_offered_as_ready_and_the_kickoff_is_accepted
+          tests/test_weekly_auto.py::test_a_voice_dubbing_would_not_find_is_not_offered_as_ready
+          tests/test_weekly_auto.py::test_kickoff_rechecks_the_file_after_a_weight_or_precision_change
+          tests/test_weekly_auto.py::test_kickoff_checks_the_selected_backend_and_rejects_a_later_switch
+          tests/test_weekly_auto.py::test_a_kickoff_submitted_before_migration_keeps_its_torch_voice
+          tests/test_weekly_auto_tracks.py
+          tests/test_weekly_auto_publish.py
+
       - name: Run unit tests
         run: >-
           python tools/development/run_unittest_ci.py

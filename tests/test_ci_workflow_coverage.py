@@ -15,6 +15,13 @@ def job_text(name: str) -> str:
 
 
 class WorkflowCoverageTests(unittest.TestCase):
+    def test_streaming_renderer_and_weekly_regressions_run_under_pytest(self):
+        job = job_text("test_group")
+        steps = [step for step in job.split("- name:") if "python -m pytest" in step]
+        for module in ("test_tts_mlx_renderer", "test_sentence_first_repair", "test_sentence_first_lag_loop",
+                       "test_weekly_auto_tracks", "test_weekly_auto_publish"):
+            self.assertTrue(any(f"tests/{module}.py" in step for step in steps), module)
+
     def test_root_node_tests_run_through_the_glob_the_workflow_uses(self):
         self.assertIn("run: node --test tests/*.mjs", job_text("test_group"))
         self.assertTrue(sorted((ROOT / "tests").glob("*.mjs")), "the workflow glob would match nothing")
