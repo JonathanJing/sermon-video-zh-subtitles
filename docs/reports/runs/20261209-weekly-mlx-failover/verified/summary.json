@@ -1,0 +1,113 @@
+{
+  "status": "passed",
+  "deliveryType": "test",
+  "sourceCommit": "06aa2d5f8f0c75e2eadf617807566d772c7873a1",
+  "baseCommit": "a31c5604dec9728a23e3d14bdd88406d5630ee84",
+  "controller": "MBP16 M1 Max",
+  "renderer": "MBP14 M5 Max",
+  "model": "Qwen3-TTS 1.7B speaker SFT, Eric, MLX 8-bit affine group size 64",
+  "mlx": "0.32.5",
+  "mlxAudio": "0.6.10",
+  "networkFault": "interrupted real application SSH/TCP sessions via a per-test relay",
+  "cases": [
+    {
+      "test": "test_before_submit_really_renders_locally[before_admission]",
+      "wavSha256": {
+        "s0001": "f74667e1650c282fbc49d8dee2ad0771632d0718b1e8bd0ca225f919e908198c",
+        "s0002": "5ae3873a79a95557383a76f8b8c06bb120021ed22b94a7e2a1017f690e6c8748"
+      },
+      "modelSha256": "a5dc8be7874851406a357ba8b57cc5ed9bcc2e44345170ecca57623eb180bf28",
+      "speechSha256": "19c8d276f568f3f5d7a7497f611ca649b31c85b8966888e652b4fb53d087f0c3",
+      "localRenderCalls": 1,
+      "passed": true,
+      "elapsedSeconds": 9.33
+    },
+    {
+      "test": "test_before_submit_really_renders_locally[after_sync]",
+      "inputsStaged": true,
+      "wavSha256": {
+        "s0001": "f74667e1650c282fbc49d8dee2ad0771632d0718b1e8bd0ca225f919e908198c",
+        "s0002": "5ae3873a79a95557383a76f8b8c06bb120021ed22b94a7e2a1017f690e6c8748"
+      },
+      "modelSha256": "a5dc8be7874851406a357ba8b57cc5ed9bcc2e44345170ecca57623eb180bf28",
+      "speechSha256": "19c8d276f568f3f5d7a7497f611ca649b31c85b8966888e652b4fb53d087f0c3",
+      "localRenderCalls": 1,
+      "passed": true,
+      "elapsedSeconds": 9.13
+    },
+    {
+      "test": "test_interrupted_render_reconciles_the_original_job[False-4]",
+      "wavSha256": {
+        "s0001": "4ade128c63e30c3176a651bdd1a719183027e0259268d653492bf64ab55cac02",
+        "s0002": "9264fa248c4a189a5f0f3050ac119d5b0e617b434f25d1fb51bd73e59e2b462e",
+        "s0003": "bcc8394cf8c8c993645ff9359962a276f9abda3829fb43b1966f875147e1b21f",
+        "s0004": "e138f040d7a5a73bb88294aa3219119869be9bc24bf8157fc8a15b97dd2e444f"
+      },
+      "modelSha256": "a5dc8be7874851406a357ba8b57cc5ed9bcc2e44345170ecca57623eb180bf28",
+      "speechSha256": "3f878d0c51a8fd77034e21f19cf926a6dba549b47b67b6d7243b4d03c791b27b",
+      "localRenderCalls": 0,
+      "jobId": "33d952592924adbe03c69fc07074180330e9a383963a412abbcf9c1edb249165",
+      "preservedFirstTake": "4ade128c63e30c3176a651bdd1a719183027e0259268d653492bf64ab55cac02",
+      "passed": true,
+      "elapsedSeconds": 11.13
+    },
+    {
+      "test": "test_interrupted_render_reconciles_the_original_job[True-4]",
+      "wavSha256": {
+        "s0001": "4ade128c63e30c3176a651bdd1a719183027e0259268d653492bf64ab55cac02",
+        "s0002": "9264fa248c4a189a5f0f3050ac119d5b0e617b434f25d1fb51bd73e59e2b462e",
+        "s0003": "fa00416eeaf6cda2816737156e81297ff63c357fa5fe556953b9f647c4789f44",
+        "s0004": "b2b9e4cfaf8679ab3731f9d1575b84c2c6939536fcdc8b63e8ffdcad284bb8dc"
+      },
+      "modelSha256": "a5dc8be7874851406a357ba8b57cc5ed9bcc2e44345170ecca57623eb180bf28",
+      "speechSha256": "3f878d0c51a8fd77034e21f19cf926a6dba549b47b67b6d7243b4d03c791b27b",
+      "localRenderCalls": 1,
+      "confirmedOnRemote": [
+        "s0001",
+        "s0002"
+      ],
+      "localSkipped": 2,
+      "localRendered": 2,
+      "jobId": "4c6edcf8bb96768f65aded9c54fae2b0ccbeb5c8ac9e84077afcdda0e156e335",
+      "preservedFirstTake": "4ade128c63e30c3176a651bdd1a719183027e0259268d653492bf64ab55cac02",
+      "passed": true,
+      "elapsedSeconds": 18.58
+    },
+    {
+      "test": "test_interrupted_return_then_real_repair",
+      "wavSha256": {
+        "s0001": "484b1509c9e9462cdfe092997f9212cb3f75cb3e78e0df3cf07684e7449bad96",
+        "s0002": "9264fa248c4a189a5f0f3050ac119d5b0e617b434f25d1fb51bd73e59e2b462e"
+      },
+      "modelSha256": "a5dc8be7874851406a357ba8b57cc5ed9bcc2e44345170ecca57623eb180bf28",
+      "speechSha256": "19c8d276f568f3f5d7a7497f611ca649b31c85b8966888e652b4fb53d087f0c3",
+      "localRenderCalls": 0,
+      "trackSha256": "c684d50b84d3e83ecefa9c8c1844edecd778efa52ffc10ebb998c3c6d5218eb0",
+      "receivedBytesBeforeCut": 50038,
+      "beforeRepair": {
+        "s0001": "4ade128c63e30c3176a651bdd1a719183027e0259268d653492bf64ab55cac02",
+        "s0002": "9264fa248c4a189a5f0f3050ac119d5b0e617b434f25d1fb51bd73e59e2b462e"
+      },
+      "afterRepair": {
+        "s0001": "484b1509c9e9462cdfe092997f9212cb3f75cb3e78e0df3cf07684e7449bad96",
+        "s0002": "9264fa248c4a189a5f0f3050ac119d5b0e617b434f25d1fb51bd73e59e2b462e"
+      },
+      "passed": true,
+      "elapsedSeconds": 16.38
+    }
+  ],
+  "humanApproval": false,
+  "focusedPassed": 146,
+  "offline": {
+    "tests": 245,
+    "passed": 244,
+    "failed": [
+      "test_an_unclear_paid_result_stops_paid_work_until_it_is_reconciled"
+    ],
+    "sameFailureReproducedOnBase": true
+  },
+  "trialRuns": [
+    "Initial combined rehearsal passed four cases. The return-cut hook selected the former WAV directory and timed out before cutting the new bundle transfer.",
+    "Updated hook targets the actual rsync run bundle. Standalone return/repair and the combined rehearsal passed."
+  ]
+}
