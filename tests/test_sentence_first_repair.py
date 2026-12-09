@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import shlex
+import signal
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -58,6 +59,28 @@ def test_mlx_missing_runtime_preserves_current_take_and_both_backups(run):
     with pytest.raises(FileNotFoundError):
         repair.main([*cli(run), "--python", str(run / "missing")])
     assert snapshot(run) == before
+
+
+@pytest.mark.parametrize("reason,code,signum", [
+    ("memory admission failed: 2.0 GiB available", 1, None),
+    ("MLX: checkpoint weights differ", 3, None),
+    ("", None, signal.SIGTERM),
+    ("", None, signal.SIGKILL),
+])
+def test_nested_mlx_failure_reaches_the_worker_without_a_traceback(run, reason, code, signum):
+    (run / "tts/tts-mlx-manifest.json").write_text("{}")
+    before = snapshot(run)
+    runtime = run.parent / "simulated-mlx-python"
+    body = (f"import os; os.kill(os.getpid(), {int(signum)})" if signum else
+            f"import sys; print({reason!r}, file=sys.stderr); sys.exit({code})")
+    runtime.write_text(f"#!{sys.executable}\n{body}\n")
+    runtime.chmod(0o755)
+    done = subprocess.run([sys.executable, repair.__file__, *cli(run), "--python", str(runtime)],
+                          capture_output=True, text=True)
+    assert done.returncode == (128 + signum if signum else code)
+    assert done.stderr.splitlines() == ([f"TTS_RENDERER_SIGNAL {int(signum)}"] if signum else [reason])
+    assert snapshot(run) == before
+    assert not list(run.glob(".tts-repair-*"))
 
 
 def test_manual_repair_keeps_nondefault_mlx_settings(run, capsys):

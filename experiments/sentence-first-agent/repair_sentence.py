@@ -46,8 +46,15 @@ def mlx_manifest(out: Path) -> dict:
 
 
 def render_mlx(command: list[str], out: Path, sid: str, repair_round: str) -> None:
-    result = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True)
+    result = subprocess.run(command, check=False, stdout=subprocess.PIPE, text=True)
     print(result.stdout, end="", flush=True)
+    if result.returncode < 0:
+        signum = -result.returncode
+        print(f"TTS_RENDERER_SIGNAL {signum}", file=sys.stderr, flush=True)
+        raise SystemExit(128 + signum)
+    if result.returncode:
+        # stderr was inherited. Preserve the renderer's diagnostic as its last line.
+        raise SystemExit(result.returncode)
     summary = json.loads(result.stdout.strip().splitlines()[-1]) if result.stdout.strip() else {}
     take = mlx_manifest(out).get("sentences", {}).get(sid, {})
     wav = tts_identity.raw_wav(out, sid)

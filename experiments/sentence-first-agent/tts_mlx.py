@@ -395,9 +395,14 @@ def render_pending(args, pending: list[dict], manifest: dict, model_info: dict) 
         entry = render_one(model, row, args, model_info["voice"], manifest["sampleRate"], staged)
         candidate = staged / f"{sid}.wav"
         digest = file_sha256(candidate)
-        if args.repair_round and digest == manifest["sentences"][sid]["wavSha256"]:
-            candidate.unlink()
-            raise ValueError(f"{sid}: review round reproduced the previous take")
+        if args.repair_round:
+            previous = manifest["sentences"][sid]["wavSha256"]
+            if digest == previous:
+                candidate.unlink()
+                raise ValueError(f"{sid}: review round reproduced the previous take")
+            # The receiving coordinator verifies this predecessor even when a migrated
+            # v1 render log predates per-sentence WAV hashes.
+            entry["previousWavSha256"] = previous
         entry.update({"speaker": row["speaker"], "sentenceIndex": index, "total": len(pending),
                       "modelSha256": model_info["modelSha256"], "inputSha256": input_hash(row),
                       "wavSha256": digest, **memory_fields(mx)})
