@@ -215,7 +215,7 @@ def test_command_maps_paths_python_and_checkpoint(remote, box, tmp_path):
     assert argv[argv.index("--out") + 1] == str(box.home / f"sfa-l3/runs/{run.name}/tts")
     assert argv[argv.index("--checkpoint") + 1] == str(box.home / "tts-runtime/checkpoint-75d28-mlx8bit")
     ssh = remote.command(local, run)
-    assert ssh[:3] == ["ssh", "-o", "BatchMode=yes"] and ssh[3] == HOST
+    assert ssh[0] == "ssh" and "BatchMode=yes" in ssh and HOST in ssh and "ServerAliveInterval=30" in ssh
     repair = remote.argv(["/opt/mlx/venv/bin/python", "repair_sentence.py", "--run", run, "--id", "s0001",
                           "--voice", "eric_pilot=checkpoint-75d28-mlx8bit", "--python", "/opt/mlx/venv/bin/python"], run)
     assert repair[repair.index("--voice") + 1] == f"eric_pilot={box.home}/tts-runtime/checkpoint-75d28-mlx8bit"

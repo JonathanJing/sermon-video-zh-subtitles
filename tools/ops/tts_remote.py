@@ -60,8 +60,10 @@ def sha256(path: Path) -> str:
 class RemoteTts:
     """The renderer half of one locale, executed on `host` and verified on this machine."""
 
+    SSH_DEFAULTS = ("ssh", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4")
+
     def __init__(self, host: str, *, root: str = "~/sfa-l3", python: str = "~/tts-runtime/mlx/venv/bin/python",
-                 runtime: str = "~/tts-runtime", ssh: tuple[str, ...] = ("ssh", "-o", "BatchMode=yes"),
+                 runtime: str = "~/tts-runtime", ssh: tuple[str, ...] = SSH_DEFAULTS,
                  rsync: tuple[str, ...] = ("rsync", "-a"), run=subprocess.run, exp: Path = EXP,
                  registry: Path = REGISTRY):
         self.host = host
