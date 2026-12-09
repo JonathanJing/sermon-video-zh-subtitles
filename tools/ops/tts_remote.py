@@ -172,6 +172,8 @@ class RemoteTts:
         if source_sha in self._by_source:
             return self._by_source[source_sha]
         done = self.ssh(["find", self.runtime, "-maxdepth", "1", "-type", "d", "-name", "checkpoint-*-mlx8bit"], env=False)
+        if done.returncode != 0:
+            raise RemoteError(f"渲染机 {self.host} 上读不到权重目录：{((done.stderr or done.stdout) or '').strip()[:160]}")
         best = None
         for line in (done.stdout or "").splitlines():
             name = Path(line.strip()).name

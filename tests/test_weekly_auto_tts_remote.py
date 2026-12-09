@@ -163,6 +163,13 @@ class FakeRemoteBox:
         return subprocess.CompletedProcess(argv, code, stdout=stdout, stderr="")
 
 
+class DownBox(FakeRemoteBox):
+    """A Mac that cannot be reached: every ssh call fails the way ssh does."""
+
+    def _ssh(self, command):
+        return self._done(shlex.split(command), 255, "")
+
+
 @pytest.fixture
 def box(tmp_path):
     return FakeRemoteBox(tmp_path / "remote-home")
@@ -288,6 +295,24 @@ def test_without_tts_host_the_renderer_stays_local(tmp_path):
     record, _ = production(driver)
     with pytest.raises(weekly_auto.StageError, match="声音文件还没有就位"):
         driver.tts_command(record, "zh-Hans")
+
+
+def test_unreachable_render_host_falls_back_to_this_mac(tmp_path, monkeypatch):
+    from weekly_auto_helpers import install_voice
+    install_voice(monkeypatch, tmp_path / "ckpt")
+    driver = weekly_auto.Driver(
+        tmp_path, config_path=weekly_auto.CONFIG,
+        local={"ttsHost": HOST, "ttsMlxPython": "/opt/mlx/venv/bin/python", "ttsRuntime": str(tmp_path / "ckpt"),
+               "reviewBaseUrl": "https://example.invalid", "python": sys.executable},
+        run=DownBox(tmp_path / "remote-home"), push=False)
+    record, run = production(driver)
+    profile = driver.available_voices("mlx")[1]["eric_geiger"]
+    assert profile["speakerKey"] == "eric_pilot"
+    assert driver.checkpoint_dir(profile["sourceCheckpointSha256"]) == tmp_path / "ckpt/checkpoint-75d28-mlx8bit"
+    assert driver.remote_error and HOST in driver.remote_error
+    assert driver.renderer_host(record, "zh-Hans") is None
+    events = (driver.store.production_dir(record["production"]) / "events.ndjson").read_text()
+    assert "tts.remote.fallback" in events
 
 
 def test_torch_production_keeps_rendering_on_this_mac(box, tmp_path):

@@ -1095,9 +1095,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             if use_remote and self.remote is not None:
                 try:
                     name = self.remote.find_checkpoint(sha)
-                except tts_remote.RemoteError as exc:      # a down render host must not 500 the kickoff page
+                except tts_remote.RemoteError as exc:      # a down render host must not block the production
                     self.remote_error = str(exc)
-                    return None
+                    return tts_identity.find_mlx_checkpoint(self.checkpoint_folders(), sha)
                 return Path(name) if name else None
             return tts_identity.find_mlx_checkpoint(self.checkpoint_folders(), sha)
         for folder in self.checkpoint_folders():
@@ -1387,6 +1387,11 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if remote is None:
             return None
         if (record.get("ttsIdentity") or {}).get("backend") == "torch":
+            return None
+        if self.remote_error:      # this process already failed to reach it: render here and say so once
+            self.log(record["production"], "tts.remote.fallback", host=remote.host, error=self.remote_error[:200])
+            self.notice(record, "tts.remote.fallback", locale=locale, host=remote.host,
+                        reason=self.remote_error[:120], once=f"tts-fallback:{locale}")
             return None
         run = self.locale_run(record, locale)
         try:
