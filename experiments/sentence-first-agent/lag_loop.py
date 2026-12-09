@@ -4,14 +4,14 @@
 After ``finish_run.py`` the merged track can drift past the sync threshold even when
 ``build_speech`` flags only a few sentences, because each overrun pushes everything after
 it. This runner repeats, up to ``--iterations``: read ``schedule.json`` -> ask DeepSeek to
-shorten the worst sentences into ``review.json`` revisions -> rebuild speech -> clear the
-locale's ``tts/`` on the host and locally -> re-render that locale -> ``finish_run.py``.
+shorten the worst sentences into ``review.json`` revisions -> rebuild speech ->
+re-render that locale -> ``finish_run.py``.
 
-2026-11-21: ``--local`` re-renders on this machine (14-inch M5 Max, ``tts_sentences.py
---device mps --dtype float32``, one model copy) and is the default production path.
+Local renders keep the existing backend (MLX 8-bit by default for new runs).
+All speakers must pass their weight checks before a replacement render starts.
 ``--remote``/``--session`` keep the DGX Spark queue as the opt-in alternative. It never
-publishes. Run one pass per locale: trim the over-budget sentences, rebuild speech, delete
-the locale's TTS wavs (the whole locale is re-rendered), re-render and finish with
+publishes. Run one pass per locale: trim the over-budget sentences, rebuild speech,
+re-render the whole locale and finish with
 --gap 0.05. Pass one --voice KEY=CHECKPOINT per speaker in speech.jsonl; the legacy
 --checkpoint flag only covers a single-speaker run.
 """
@@ -31,6 +31,8 @@ import coherence_core as C  # noqa: E402
 import l2_scripture  # noqa: E402
 import runlog  # noqa: E402
 import spoken_forms  # noqa: E402
+import tts_identity  # noqa: E402
+from tts_sentences import checkpoint_weights_sha256  # noqa: E402
 
 PROMPT_VERSION = "sentence-first-lag-trim-20261121-v2"
 SYSTEM = {
@@ -59,6 +61,7 @@ para una frase completa, recorta solo lo redundante y acepta hasta un 10 % por e
 }
 CPS = {"zh-Hans": 5.10, "ko": 6.00, "es": 14.67}  # 2026-11-21 calibrated post-trim (see build_speech)
 PENDING_RENDER = "lag-loop-pending-render.json"
+STAGING = "lag-loop-render"
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15",
                "-o", "ServerAliveCountMax=4"]
 
@@ -224,6 +227,74 @@ def run(command: list[str]) -> None:
     subprocess.run(command, check=True, cwd=HERE.parents[1])
 
 
+def local_render_commands(args, run_dir: Path, voices: list[tuple[str, str]],
+                          pending: dict) -> tuple[str, list[list[str]]]:
+    """Resolve all voices before changing text or replacing the previous render."""
+    try:
+        existing = tts_identity.detect_backend(run_dir / "tts")
+        staged = tts_identity.detect_backend(run_dir / STAGING / "tts")
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    identities = {value for value in (args.backend, pending.get("backend"), existing, staged) if value}
+    if len(identities) > 1 or not identities.issubset({"mlx", "torch"}):
+        raise SystemExit(f"conflicting render backends: {sorted(identities)}")
+    backend = next(iter(identities), "mlx")
+    mlx = backend == "mlx"
+    manifest_path = run_dir / "tts" / "tts-mlx-manifest.json"
+    manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+    if args.seed is None:
+        args.seed = manifest.get("seed", pending.get("seed", 7))
+    if args.seed != manifest.get("seed", args.seed) or args.seed != pending.get("seed", args.seed):
+        raise SystemExit("--seed differs from the original render")
+    if manifest.get("pending"):
+        raise SystemExit("finish the interrupted MLX take before starting a lag render")
+    runtime = Path.home() / "tts-runtime" / "mlx" / "venv" / "bin" / "python"
+    python = args.python or (str(runtime) if mlx else sys.executable)
+    if not shutil.which(python):
+        raise SystemExit(f"{backend} runtime not found: {python}")
+    minimum = args.min_available_gib
+    if minimum is None:
+        minimum = 8.0 if mlx else 15.0
+    commands = []
+    for key, value in voices:
+        checkpoint = Path(value).expanduser().resolve()
+        source_sha = tts_identity.source_sha_for_speaker(key)
+        if not source_sha:
+            raise SystemExit(f"{key}: no checkpoint in the speaker registry")
+        expected = tts_identity.mlx_model_sha256(source_sha) if mlx else source_sha
+        if not expected or checkpoint_weights_sha256(checkpoint) != expected:
+            raise SystemExit(f"{key}: missing or mismatched {backend} weights at {checkpoint}")
+        if mlx:
+            renderer = "tts_mlx.py"
+            options = ["--expect-model-sha256", expected]
+            speaker = manifest.get("speakers", {}).get(key)
+            if speaker and speaker["modelSha256"] != expected:
+                raise SystemExit(f"{key}: MLX weights differ from the original render")
+            options += tts_identity.mlx_generation_args(manifest, key)
+        else:
+            renderer = "tts_sentences.py"
+            options = ["--expect-checkpoint-sha256", expected, "--device", args.device,
+                       "--dtype", args.dtype, "--batch-size", "8"]
+        commands.append([python, str(HERE / renderer), "--speech", str(run_dir / "speech.jsonl"),
+                         "--checkpoint", str(checkpoint), "--seed", str(args.seed), "--only-speaker", key,
+                         "--min-available-gib", str(minimum), *options])
+    return backend, commands
+
+
+def install_local_render(run_dir: Path) -> None:
+    """Move the previous takes, logs and both backup levels together. Resume after any rename."""
+    staged = run_dir / STAGING / "tts"
+    previous = run_dir / STAGING / "previous"
+    if staged.is_dir():
+        previous.mkdir(exist_ok=True)
+        for name in ("tts", "tts-raw-before-trim", "tts-before-speed", "tts-silence-trim.json", "speed-fit.json"):
+            if (run_dir / name).exists():
+                (run_dir / name).rename(previous / name)
+        staged.rename(run_dir / "tts")
+    elif not previous.is_dir() or not (run_dir / "tts").is_dir():
+        raise SystemExit("no replacement render to install")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, required=True)
@@ -231,12 +302,15 @@ def main() -> int:
     parser.add_argument("--remote", help="USER@HOST:/remote/run (omit with --local)")
     parser.add_argument("--session", help="Spark exclusive session (omit with --local)")
     parser.add_argument("--local", action="store_true",
-                        help="re-render on this machine (mbp14, MPS/float32, one model copy) instead of Spark")
+                        help="re-render locally, using one model copy at a time")
+    parser.add_argument("--backend", choices=("mlx", "torch"),
+                        help="with --local: keep the run's backend (default mlx for a new run)")
     parser.add_argument("--device", default="mps", help="with --local: torch device (default mps)")
     parser.add_argument("--dtype", choices=("float32", "bfloat16"), default="float32", help="with --local")
-    parser.add_argument("--seed", type=int, default=7, help="with --local: base seed (same default as the queue)")
-    parser.add_argument("--min-available-gib", type=float, default=15.0,
-                        help="with --local: refuse to start below this much host memory")
+    parser.add_argument("--seed", type=int, help="with --local: recorded seed, or 7 for new runs")
+    parser.add_argument("--python", help="local renderer Python (MLX venv or current Python for Torch)")
+    parser.add_argument("--min-available-gib", type=float,
+                        help="local memory admission in GiB (MLX 8, Torch 15)")
     parser.add_argument("--checkpoint", help="legacy single-speaker checkpoint; use --voice for anything else")
     parser.add_argument("--voice", action="append", default=[], metavar="KEY=CHECKPOINT",
                         help="one per speaker in speech.jsonl (repeatable)")
@@ -255,54 +329,83 @@ def main() -> int:
                         help="exit 1 unless the final track is inside the threshold")
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args()
+    if not args.local and args.seed is None:
+        args.seed = 7
+    run_dir = args.run.resolve()
+    pending = run_dir / PENDING_RENDER
+    state = json.loads(pending.read_text()) if pending.is_file() else {}
+    if args.check_only:
+        if pending.is_file():
+            raise SystemExit(f"{pending.name}: finish the pending render before checking the schedule")
+        summary = json.loads((run_dir / "schedule.json").read_text())["summary"]
+        gate = final_gate(summary, args.threshold)
+        print(json.dumps({"checkOnly": True, "gate": gate}, ensure_ascii=False))
+        return 0 if gate["clean"] or not args.require_clean else 1
     if args.local and (args.remote or args.session):
         raise SystemExit("--local cannot be combined with --remote/--session")
     if not args.local and not (args.remote and args.session):
         raise SystemExit("pass --local to re-render on this machine, or both --remote and --session for Spark")
     remote_host, remote_dir = args.remote.split(":", 1) if args.remote else (None, None)
-    run_dir = args.run.resolve()
     voices = resolve_voices(args.voice, args.checkpoint, load_rows(run_dir / "speech.jsonl"))
-    if args.check_only:
-        summary = json.loads((run_dir / "schedule.json").read_text())["summary"]
-        gate = final_gate(summary, args.threshold)
-        print(json.dumps({"checkOnly": True, "gate": gate}, ensure_ascii=False))
-        return 0 if gate["clean"] or not args.require_clean else 1
+    if not args.local and (args.backend or state.get("backend") not in (None, "spark")):
+        raise SystemExit("cannot resume a local render on Spark")
+    backend, commands = "spark", []
+    if args.local and not args.plan_only:
+        if not state and (run_dir / STAGING).exists():
+            raise SystemExit("staged render has no pending marker")
+        backend, commands = local_render_commands(args, run_dir, voices, state)
     sentences = {row["id"]: row for row in load_rows(run_dir / "sentences.jsonl")}
     slices = json.loads((run_dir / "slices" / "slices.json").read_text())
     budgets = {row["id"]: max(1, int(float(row.get("budgetSeconds") or 0) * CPS[args.locale]))
                for row in slices}
-    levers = require_levers(run_dir, skip=args.skip_lever_check) if (args.execute and not args.check_only) else {}
     client = C.DeepSeek(run_dir / "lag-trim-cache", execute=args.execute, label="trim",
                         state_dir=run_dir)
     client.windows_done, client.units_done = C.recorded_progress(run_dir, "trim")
     report = []
     runlog.mark(run_dir, f"l3.lag-loop.{args.locale}", "started")
     status_progress(run_dir, args.locale, 0, args.iterations, "started")
-    pending = run_dir / PENDING_RENDER
+
+    def save_phase(phase: str) -> None:
+        state["phase"] = phase
+        temp = pending.with_suffix(".json.tmp")
+        C.write_json(temp, state)
+        temp.replace(pending)
 
     def rerender(number: int, *, clear: bool) -> None:
         # The marker says speech.jsonl is newer than tts/, track.wav and schedule.json. While it
         # exists, schedule.json describes old audio and must not be used to pick sentences again.
-        C.write_json(pending, {"iteration": number, "speechSha256": hashlib.sha256(
-            (run_dir / "speech.jsonl").read_bytes()).hexdigest()})
+        speech_sha = hashlib.sha256((run_dir / "speech.jsonl").read_bytes()).hexdigest()
         if clear:
+            state.update(iteration=number, speechSha256=speech_sha, backend=backend, seed=args.seed)
+            save_phase("render")
+        elif state.get("speechSha256") and state["speechSha256"] != speech_sha:
+            raise SystemExit(f"{pending.name}: speech.jsonl changed during a pending render")
+        if clear and not args.local:
             shutil.rmtree(run_dir / "tts", ignore_errors=True)
             # A fresh render is un-trimmed and un-stretched again: drop the speed-fit guard and its
             # backup so finish_run re-plans from the new audio (2026-11-21: otherwise the guard made
             # finish_run skip the fit and the lag came straight back).
             (run_dir / "speed-fit.json").unlink(missing_ok=True)
             shutil.rmtree(run_dir / "tts-before-speed", ignore_errors=True)
-            if not args.local:
-                subprocess.run(["ssh", *SSH_OPTIONS, remote_host, f"rm -rf {remote_dir}/tts"], check=True, timeout=120)
+            subprocess.run(["ssh", *SSH_OPTIONS, remote_host, f"rm -rf {remote_dir}/tts"], check=True, timeout=120)
         if args.local:
-            for key, checkpoint in voices:
-                run([sys.executable, str(HERE / "tts_sentences.py"),
-                     "--speech", str(run_dir / "speech.jsonl"), "--checkpoint", str(checkpoint),
-                     "--out", str(run_dir / "tts"), "--device", args.device, "--dtype", args.dtype,
-                     "--seed", str(args.seed), "--batch-size", "8", "--only-speaker", key,
-                     "--min-available-gib", str(args.min_available_gib)])
+            # Legacy markers used tts/ in place. Keep their completed sentences.
+            phase = state.get("phase", "legacy")
+            if phase in ("legacy", "render"):
+                out = run_dir / "tts" if phase == "legacy" else run_dir / STAGING / "tts"
+                for command in commands:
+                    run([*command, "--out", str(out)])
+                for row in load_rows(run_dir / "speech.jsonl"):
+                    if not (out / f"{row['id']}.wav").is_file():
+                        raise SystemExit(f"missing replacement WAV for {row['id']}")
+                save_phase("finish" if phase == "legacy" else "install")
+            if state["phase"] == "install":
+                install_local_render(run_dir)
+                save_phase("finish")
             run([sys.executable, str(HERE / "finish_run.py"), "--run", str(run_dir),
                  "--gap", "0.05", "--no-video"])
+            if (run_dir / STAGING).is_dir():
+                shutil.rmtree(run_dir / STAGING)
         else:
             subprocess.run(["scp", "-q", *SSH_OPTIONS, str(run_dir / "speech.jsonl"), f"{args.remote}/"],
                            check=True, timeout=300)
@@ -319,7 +422,6 @@ def main() -> int:
     if pending.is_file():
         # A previous run trimmed and rebuilt speech.jsonl, then stopped before the new audio was
         # rendered and merged. Finish that render first; spark_run.sh skips sentences already done.
-        state = json.loads(pending.read_text())
         print(json.dumps({"resumePendingRender": state}, ensure_ascii=False), flush=True)
         if not args.execute or args.plan_only:
             raise SystemExit(f"{pending.name}: a trimmed speech.jsonl was never rendered; rerun with "
@@ -347,6 +449,8 @@ def main() -> int:
         print(json.dumps(report[-1], ensure_ascii=False), flush=True)
         if not bad:
             break
+        if args.execute:
+            require_levers(run_dir, skip=args.skip_lever_check)
         translations = {row["id"]: row for row in load_rows(run_dir / "translations.jsonl")}
         pinned = l2_scripture.pinned_sentences(run_dir)    # pinned scripture verses are never trimmed
         rows = [translations[row["id"]] for row in bad if row["id"] in translations and row["id"] not in pinned]

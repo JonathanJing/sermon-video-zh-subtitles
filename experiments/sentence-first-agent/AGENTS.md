@@ -36,7 +36,7 @@
 | `state_check.py` | 本机 | 从 `events.jsonl`+`done.jsonl` 重算状态并比对；`--all` 查全部阶段、`--units` 报句级覆盖与失败句、`--missing` 列未覆盖句子、`--record` 写 `state-check.json`、`--write` 按事件流修复；不一致退出码 1 |
 | `run_status.py` | 本机 | 观察整条 run：`register`/`mark`/`wrap`/`handoff`/`resume`/`rebuild`/`status`/`production`/`check`/`notify`；写 `status/` 与 `.status-index.json`，只读派生、不改变门禁 |
 | `audit_deepseek.py`、`coherence_check.py`、`spoken_forms.py` | 本机 | 独立审计与 issue-bound 门（`--locale` 三语）、连贯性检查、数字读法与 TTS 专用读法（`spoken_forms.py --run --locale`） |
-| `lag_loop.py` | 本机 | 落后回环（同步 run 必跑）：读 `schedule.json` → 按 dub−source 精简推后句 → 重建 speech → 清 tts → `--local` 在本机重配该语 → `finish_run`，最多 `--iterations` 轮；`--require-clean` 把闸门变成退出码，`--check-only` 只判不配；`--remote/--session` 回到 Spark 队列 |
+| `lag_loop.py` | 本机 | 同步任务用 `--check-only --require-clean` 检查 `schedule.json`。实验回环的 `--local` 沿用已有后端，按讲员核对权重，在临时目录完成重配后再合轨。`--remote/--session` 用 Spark 队列 |
 | `l1_cohere.py` | 本机 | 周六自动流程的默认首轮词时间：调独立 runtime 跑 `tools/ops/cohere_asr_runtime.py`，写 `raw-cohere.json`（`text`/`words`/`segments`）和 `words.json`，供 `l1_anchor.py build` 使用；替代付费 whisper-1 timing 遍；`transcription.timelineBackend=whisperx/whisper-1` 时走旧路径 |
 | `l1_scripture.py` | 本机 | 读经识别与按节对齐：`anchor-manifest.json`（+ `--passage`，可跨章、可用标题表的写法如 `启 19:11–21:8`）→ `scripture.json`（机器证据，英文与时间轴不变）；设计见 [Layer 1 经文识别与按节对齐](../../docs/design/l1-scripture-alignment.zh.md)；周六流程在 `l1.scripture` 调用它，经文段默认取标题表、开工确认页可改 |
 | `l2_scripture.py` | 本机 | 英文审核确认过的整节引用按固定版本逐字替换（zh-Hans 用 CUV；ko/es 用 `scripts/scripture_editions.py` 登记的 NKRV-1998 / RVR60-1960，2026-11-29 起按 `config/scripture-edition-use.json` 的授权启用（版本文件要在 `artifacts/scripture-downloads/`））；`--review-out` 写进 `review.json` 的修订，在 `build_speech.py` 之前跑 |
@@ -44,8 +44,9 @@
 | `spark_queue.py` | 本机（Spark 回退） | 把所有语言、所有讲员的配音排成一条 Spark 任务队列（2026-10-28 起不再排回转写）；本机路径不需要它 |
 | `spark_session_job.py` | 本机（Spark 回退） | 在 Spark 独占会话里把一步登记成任务并等它结束（spark_queue 调用它） |
 | `spark_run.sh` | Spark（可选回退） | 一个语言、一位讲员的逐句 TTS（batch 1；`--steps asr` 仅保留为历史诊断），可续跑；每步开工前按宿主 `MemAvailable` 做预算准入，容器带 `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` |
-| `tts_sentences.py`、`asr_check.py transcribe` | 本机（mbp14）或 Spark 容器内 | 本线正式配音渲染器：本机由 §6 直接调用（`--device mps --dtype float32 --batch-size 8`），Spark 由 `spark_run.sh` 调用；每批后释放设备缓存，起跑前做宿主内存准入（MPS 默认 15 GiB 才加载模型）；`tts-log.jsonl` 每行记 `memAvailableBytes` 与 `mpsAllocatedBytes`／`cudaReservedBytes` |
-| `render_lock.py` | 本机 | 全局单路锁（`artifacts/.tts-render.lock`）：`tts_sentences.py` 起跑前取锁，另一路在跑就直接退出，`--allow-concurrent` 只给组件测试用 |
+| `tts_mlx.py`、`tts_identity.py` | 本机 | 默认 MLX 8bit 逐句渲染，按讲员核对转换权重。`tts-mlx-manifest.json` v2 保存各讲员与句子的身份 |
+| `tts_sentences.py` | 本机或 Spark 容器内 | Torch 回退。本机使用 MPS、float32、batch 8，内存门槛 15/6 GiB。Spark 由 `spark_run.sh` 调用 |
+| `render_lock.py` | 本机 | 两个渲染器共用 `artifacts/.tts-render.lock`，占锁时另一路退出。`--allow-concurrent` 仅给组件测试或已持锁的父进程使用 |
 | `trim_tts_silence.py` | 本机 | 同步 run 合并前先裁句首句尾静音（峰值 2%、句首留 20 ms、句尾留 50 ms）；原 WAV 备份 `tts-raw-before-trim/`，报告 `tts-silence-trim.json`；`finish_run.py` 默认调用，`--no-trim-silence` 关闭 |
 | `finish_run.py` | 本机 | 合并、混回视频、出手机预览，打印落后摘要；先调 `trim_tts_silence.py`，`--remote` 只在 Spark 回退时拉回 `tts/`；有历史 `asr.jsonl` 时附带回转写打分与摘要（可选） |
 | `merge_track.py`、`asr_check.py score` | 本机 | 有历史 `asr.jsonl` 时由 finish_run.py 调用；默认不生成 |
@@ -64,7 +65,7 @@
 | `preflight.py` | 本机 | 开工/发布前检查 run、`speakerId→speakerKey`、Registry 用途/能力、英文包证据路径、Spark（`--spark-session` 才查）、Firebase；`--stage setup` 是开工子集（只要 clip.json/sentences.jsonl） |
 | `sfa.py` | 本机 | 开工默认路径：环境检查 → 裁切拆句 → 讲员分配 → 三语分发 → `preflight --stage setup`；回执 `setup.json` |
 | `review_player.py` | 本机 | 逐句听审 HTML：按句播放、标记、跳转、逐句结论导出 |
-| `repair_sentence.py` | 本机 | 按 `tts/tts-batches.jsonl` 重配一句所在的 batch 窗口；`--local`（默认路径）在本机重配，`--remote/--session` 回退到 Spark；`--single` 用 batch 1 |
+| `repair_sentence.py` | 本机 | MLX 按句和修复轮次重配，Torch 按 `tts/tts-batches.jsonl` 原窗口重配。默认只显示计划，`--apply` 执行 |
 | `tts_pool.py` | Spark 容器内（可选回退） | 同语言两讲员共用 N 个模型副本（8 → 4+4），每副本 batch 8 |
 | `consistency_check.py` | 本机 | 合并后检查称呼、术语、数字一致性 |
 | `asr_triage.py` | 本机 | 把 ASR 差异分成同音/数字/变体与内容差异 |
@@ -135,7 +136,7 @@ artifacts/sentence-first-agent/<run>/
   translations.jsonl  每句一行：id, locale, target, reviewNote
   review.json         复核修订、备注、口播读法、讲员声音
   speech.jsonl        每句一行：id, spokenText, language, speaker, hint, budgetSeconds, estimatedSeconds
-  tts/                每句配音；tts-log.jsonl 记时长和墙钟，tts-batches.jsonl 记每个批窗口的 ids/seed
+  tts/                每句 WAV、tts-log.jsonl。MLX 用 tts-mlx-manifest.json（v2），Torch 用 tts-batches.jsonl
   asr.jsonl           历史回转写记录（默认不生成）；asr-report.json 是历史打分结果，非可审条件
   track.wav           合并音轨；schedule.json 记每句计划起点、实际起点、落后
   dub.mp4             视频 + 配音；dub-preview-640.mp4 是手机预览
@@ -155,7 +156,7 @@ artifacts/sentence-first-agent/<run>/
 2. 确认环境与导入：推荐 `tools/ops/bootstrap_sentence_first_env.sh` 建 `.venv-sfa`（uv + 锁定 `requirements-sfa.lock`，不做 editable 安装），本机脚本用 `PYTHONPATH="packages/production/src:." .venv-sfa/bin/python ...`；`--check` 会打印并校验 `tongxing_production` 的路径在 checkout 内。主 checkout 的 `.venv` 是 editable 安装（指向旧包），只作兜底；用 worktree 时务必用 `PYTHONPATH` 把当前 checkout 放最前。
 3. 确认 run 目录位置：`slices/slices.json` 存仓库相对路径（`artifacts/sentence-first-agent/<run>/slices/...`），所以 run 放在主 checkout 的 `artifacts/sentence-first-agent/`，所有本机步骤从仓库根运行；不要放 worktree。
 4. 要发布时确认 Firebase 与 ADC：`XDG_CONFIG_HOME=<可写 configstore 副本> firebase login:list` 和 ADC token 各一次；沙箱下 `~/.config/configstore` 不可写会让 firebase 报 “credentials no longer valid”。
-5. 确认配音机（mbp14）运行时与 checkpoint 存在（§1）。**本机内存是硬约束**：单副本 batch 8 要 free+inactive+speculative ≥ 15 GiB 才加载模型（2026-11-21 实测冷首窗峰值 15.6 GiB、13.7 GiB 起跑也能完成），`tts_sentences.py` 默认按设备取 15 GiB，不够就带着数字退出；开工前退出 Chrome 等重活，36 GiB 机身只允许一路。Spark 回退时另按会话预算（24 GiB 保留 + 每副本 9 GiB，8 副本 96 GiB），判断预算要在 `begin` 之后做（2026-10-30 实测带 llama-server 时 `inspect` 只看到 76 GiB 可用）。
+5. 确认配音机（mbp14）运行时与 checkpoint 存在（§1）。**本机内存是硬约束**：MLX 8bit 要 free+inactive+speculative ≥ 8 GiB 才加载模型（实测峰值 6.59 GB、驻留 3.14 GB），`tts_mlx.py` 不足就带着数字退出；开工前退出 Chrome 等重活，36 GiB 机身只允许一路。Spark 回退时另按会话预算（24 GiB 保留 + 每副本 9 GiB，8 副本 96 GiB），判断预算要在 `begin` 之后做（2026-10-30 实测带 llama-server 时 `inspect` 只看到 76 GiB 可用）。
 6. 确认发布与翻译的 CLI：`firebase --version`（发布用 `firebase deploy`；没有就 `npm i -g firebase-tools@15.29.0`）并 `firebase login:list`；`claude --version` 与 `claude auth status`（翻译用 Claude Code CLI；没有就 `npm i -g @anthropic-ai/claude-code@2.1.325`，再 `claude auth login`）。OpenAI 转录用 `--environment prod` 的启动器；`--check` 只验本地配置，模型可见性另用 models 列表确认 `gpt-transcribe`（还跑 timing 遍时加 `whisper-1`）。
 7. 确认 Synology 镜像没有漏点目录：`firebase/dev/public/.well-known/apple-app-site-association` 与 `firebase/production-overlay/public/.well-known/apple-app-site-association` 必须在；缺了就从锁定 checkout 复制（Synology 不落点目录），否则 baseline 的规范 AASA 覆盖会静默缺失。
 8. **仅 Spark 回退时**：Spark 上未登记的容器或服务会挡住独占会话：`h3image` 容器与 `h3-image-studio.service` 要在 `begin` 前停；`begin`/`resume-begin` 停 `spark-api`/`llama-server` 后单元可能是 `failed`（OOM-kill），用 `systemctl --user reset-failed <unit>` → `reconcile` → `resume-begin` 继续，不要新开 session。
@@ -205,21 +206,21 @@ TTS 可能 ±15 分钟；每条就绪我发链接和“先听这 5–10 句”�
 ```text
 audio(语言) ≈ Σ build_speech 的 estimatedSeconds
               （或用原声讲话秒数 × 语言系数：zh 0.95、ko 1.06、es 1.07）
-TTS 墙钟 = audio / 速度 + 约 20 秒模型加载（本机 MPS 单路）
-可审 = TTS 开始 + TTS 墙钟 + 约 20 秒加载 + 3–5 分钟（合并、review MP3/播放器；本机不再拉回）
+TTS 墙钟 ≈ audio / 同机实测的音频秒数每墙钟秒 + 模型加载时间
+可审 ≈ TTS 开始 + TTS 墙钟 + 合并、review MP3 与播放器用时
 下一条语言 TTS 开始 = 上一条可审（本机单路串行，同一时间只跑一种语言）
-速度：mbp14 单路 batch 8 取 2.4×（2026-11-09 组件实测 RTF 0.368；按整篇落盘开销折算 0.40–0.42）
-      Spark 回退 8×8 仍是 4.3–5.9×（2026-10-24 两轮生产实测）
+速度参考：MLX 8bit 在 M1 Max 上的 8 句样本为 2.52×，整期用本机 tts-log.jsonl 校准
+          Spark 回退 8×8 的历史实测为 4.3–5.9×（2026-10-24）
 TTS 开始（首语）= max(讲员映射确认, 首语翻译 + 口播规格)；其余语言翻完依次渲染（见 0.2）
-内存：起跑要 free+inactive+speculative ≥ 15 GiB；中途低于 6 GiB 自动停，续跑跳过已完成的句子
-      （单路每批后释放 MPS 缓存；每条配完用 tts-log.jsonl 核对 memAvailableBytes 首尾）
+内存：MLX 起跑要 free+inactive+speculative ≥ 8 GiB，低于 3 GiB 在下一句前停下
+      每条配完核对 tts-log.jsonl 里的 memAvailableBytes 首尾值和最大 peakBytes
 ```
 
-本次校准（2026-10-23，Spark 8×8）：英文表 12:27、映射 13:20、中文可审 13:59、韩语 14:47、西语 15:16、页面 15:50；TTS 46/51/29 分钟；整轨 60.5/66.5/67.3 分钟；用户实际 21/17/15 分钟/条（偏标记）。计划里整轨和标记两种时间都写，由用户选；不要用标记时间承诺整轨。**2026-11-21 起配音改在本机单路，TTS 段比这份 Spark 校准慢约 1.7–1.8×**（31 分钟证道每语约 12–13 分钟、三语约 36–39 分钟），排计划时按这一行调整，不要直接套 10-23 的 TTS 数字。
+历史校准（2026-10-23，Spark 8×8）：英文表 12:27、映射 13:20、中文可审 13:59、韩语 14:47、西语 15:16、页面 15:50；TTS 46/51/29 分钟；整轨 60.5/66.5/67.3 分钟；用户实际 21/17/15 分钟/条（偏标记）。计划里整轨和标记两种时间都写，由用户选；不要用标记时间承诺整轨。
 
-50 分钟单人的参考（原始断句、batch 8、三语；Spark 8×8 校准，本机单路把每语 TTS 再拉长约 1.8×）：19:00 开工 → 19:10 英文表 → 19:25 TTS → 19:50/20:17/20:44 可审 → 21:15 页面。音频对齐（ASR/合并/review MP3/播放器）已计入每条可审；不跑 MFA。若改用正式 MFA 锚点，Layer 1 机器段 +10–15 分钟、英文/句界审核 +10–20 分钟。
+历史批量渲染的 50 分钟单人参考（原始断句、batch 8、三语，Spark 8×8）：19:00 开工 → 19:10 英文表 → 19:25 TTS → 19:50/20:17/20:44 可审 → 21:15 页面。音频对齐（ASR/合并/review MP3/播放器）已计入每条可审；不跑 MFA。若改用正式 MFA 锚点，Layer 1 机器段 +10–15 分钟、英文/句界审核 +10–20 分钟。
 
-**片段的计划另算**：10 分钟片段三语约 12–13 分钟/条（配音 1.25–1.3 倍），每条 TTS 约 4–5 分钟（本机单路 batch 8），可审时间仍按上面的公式算。不要把整期的 60 分钟模板套到片段上。同步 run 还要给落后回环留 2–4 分钟/语（60 句一轮约 2 分钟，整期 5–8 分钟）。
+**片段的计划另算**：10 分钟片段三语约 12–13 分钟/条（配音 1.25–1.3 倍），每条 TTS 约 4–5 分钟（旧版 Torch 单路 batch 8 的历史值），可审时间仍按上面的公式算。不要把整期的 60 分钟模板套到片段上。同步 run 还要给落后回环留 2–4 分钟/语（60 句一轮约 2 分钟，整期 5–8 分钟）。
 
 **海报与推送（独立交付）**：海报由用户的独立 agent 制作/上传，不占主生产线关键路径；开工时冻结标题/日期/讲员/类别，把 pageId 的固定页面 URL 交给海报 agent；页面发布后海报随 iOS 推送一起发。主生产线只给交接包（pageId、三语 URL、英文对照 URL、标题/日期/讲员/来源、部署版本），不生成、不发送海报；推送由 App 侧或用户触发，代理只准备标题/正文/深链。
 
@@ -276,16 +277,7 @@ TTS 开始（首语）= max(讲员映射确认, 首语翻译 + 口播规格)；�
 
 **派发纪律**：每个子代理的提示自带 run 目录绝对路径、语言、输入与输出文件、本期术语表条目、输出格式，并写明「除了这个文件不要写别的」。开工前把它的任务与预计时段登记进 `run.md`——[边界](#边界)第 5 条把并发代理算在内，子代理同样适用；发布前再核一次。
 
-**增量喂（第 6 步）**：翻译期间 GPU 是空的，不必等三语都翻完。首语口播稿一通过第 5 步就先在本机渲染这一语，其余语言翻完再依次渲染。`tts_sentences.py` 跳过已有 WAV，所以分几次跑不会重配已完成的句子。
-
-```bash
-# 首语就绪就开；本机单路，一次只跑一种语言（命令见 §6）
-python3 $EXP/tts_sentences.py --speech $RUN/speech.jsonl --checkpoint <checkpoint> --out $RUN/tts \
-  --device mps --dtype float32 --seed 7 --batch-size 8 \
-  --expect-checkpoint-sha256 <Registry hash> --min-available-gib 15
-```
-
-两次渲染**不能重叠**：起下一种语言前先 `pgrep -f tts_sentences.py` 为空（上一次进程已退出），否则两路会互相争内存。省下的是「首语不等其余语言」那段，等于其余语言翻译完成比首语晚的时间（2026-10-23 校准约 5–10 分钟）；实际值记进 `run.md`。Spark 回退时仍用 `spark_queue.py` 的两批登记，规则是同一会话内不能重叠、必须看到 `locale done <语言>`。
+**各语言的开跑顺序（第 6 步）**：首语口播稿通过第 5 步就先按 §6 渲染，其余语言翻完再依次渲染。每次只运行一个配音进程，先等上一次退出。已有任务沿用其后端与权重，续跑会核对已完成的句子。Spark 回退仍由 `spark_queue.py` 逐项登记，在同一会话内等待 `locale done <语言>`。
 
 ### 0.3 发布意图七件套（开跑前填，收尾逐项打勾）
 
@@ -309,12 +301,12 @@ python3 $EXP/tts_sentences.py --speech $RUN/speech.jsonl --checkpoint <checkpoin
 
 ### 1 开本机配音运行（不再需要 Spark 会话）
 
-2026-11-21 起本线配音在本机跑：第 6 步直接调用 `tts_sentences.py`，不需要 Spark 独占会话、上传或容器。
+2026-12-08 起本线配音在本机跑 MLX：第 6 步直接调用 `tts_mlx.py`，不需要 Spark 独占会话、上传或容器。
 
-1. 确认运行时：本机 `artifacts/model-routing/macbook-tts/runtime/bin/python`（符号链接到 `~/tts-runtime/venv`：CPython 3.12.16、torch 2.14.0、qwen-tts 0.1.1，2026-11-21 建，`torch.backends.mps.is_available()` 为 True），checkpoint 在 `artifacts/model-routing/macbook-tts/checkpoint-75d28`（→ `~/tts-runtime/checkpoint-75d28`）。这两个链接指向仓库外的 `~/tts-runtime`，清 `artifacts/` 不影响它们；2026-11-09 的 A/B 副本 `artifacts/local-tts-ab-20261109/{venv,inputs/checkpoint-eric}` 版本相同，只作备份，不再作为默认路径。
-2. 核对 checkpoint：按 Registry（`config/speaker-voice-registry.json`）的 `checkpointRef` 哈希逐个核对——Eric `75d28ce6…`、Steve `b480bc6a…`、John `3f722b17…`；第 6 步的 `--expect-checkpoint-sha256` 会在加载前直接拒绝不符的权重。本机已备 Eric（`checkpoint-75d28`，`75d28ce6…`）与 **Steve**（`checkpoint-b480bc6a`，`b480bc6a…`，2026-11-21 从 mbp16 的 Spark 备份拷入并核对）；John（`3f722b17…`）尚未落地，需要时先取到本机并核对哈希。
-3. 确认内存：`vm_stat` 的 free+inactive+speculative ≥ 15 GiB；不够就退出 Chrome 等重活，不要改门槛。36 GiB 机身只允许一路。
-4. 把渲染身份写进每个 run 的 `run.md`：模型 Registry `fd4b254…`、speaker checkpoint 哈希、`device=mps dtype=float32 seed=7 batch=8`、开始/结束时间、`tts-log.jsonl` 的内存首尾值。
+1. 确认 MLX 运行时 `~/tts-runtime/mlx/venv/bin/python` 可用，版本为 mlx-audio 0.6.10 和 mlx 0.32.5。Torch 回退使用 `~/tts-runtime/venv/bin/python`。
+2. 逐讲员核对权重。`config/speaker-voice-registry.json` 的 `checkpointSha256` 是原权重哈希。用它查 [`tts_identity.py`](tts_identity.py) 的 `MLX_8BIT_SHA256`，把对应的完整转换哈希传给 `--expect-model-sha256`。Eric、Steve、John 各有一项，前缀见[模型栈](../../docs/sentence-first-model-stack.zh.md)。
+3. 用 `vm_stat` 核对 free+inactive+speculative 至少 8 GiB。内存不足先退出 Chrome 等占用大的应用，36 GiB 机器只开一路。
+4. 在每个 `run.md` 记录后端、各讲员的权重哈希、运行时版本、基础种子 7、流式间隔 1.0 秒、开始和结束时间、`tts-log.jsonl` 的内存首尾值。
 5. **Spark 回退**（只有用户明确要求，或本机内存长期不够时）：用会话工具（`packages/production/src/tongxing_production/compute/spark_exclusive_session.py`）`status` 看有没有别人的会话，有就问用户，不要收尾别人的会话；`begin`/`finish` 开收自己的会话（`--session-id sfa-<run> --owner sentence-first-agent`），预算 96 GiB（24 + 9×8），`begin` 默认要 110 GiB 可用，腾不出就加 `--minimum-available-gib 96`。`begin` 会停 llama-server 等服务，判断预算要在 `begin` 之后做。停 `spark-api`/`llama-server` 后单元可能 `failed`，按 §0.5 第 8 条 reset-failed → reconcile → resume-begin，不要新开 session。所有容器经 `spark_queue.py`／`spark_session_job.py` 登记，收尾 `finish` 并按会话标签删掉停止的容器。
 
 ### 2 裁音频、拆句（本机）
@@ -428,7 +420,7 @@ python3 $EXP/translate_parts.py merge --run $RUN --locale <locale>
 
 **看 DeepSeek 跑到哪了**：每次调用在 `state_dir`（翻译是 `coherence-<tag>/`，审计是 `--out`，回环是 run 根）写一行 `events.jsonl`，并原子更新 `state.json`（label、done/total、calls/hits/failed、costUsd、avgSeconds、lastError）。`python3 $EXP/deepseek_status.py --run <dir>` 直接读，`--watch 2` 刷屏看；`--tail 8` 显示最近调用的 context（`chain-02:window-0012`）、延迟与 token。缓存命中记 `hit`，失败记 `error` 并留最后 300 字符。每个阶段一个状态文件（`state-translate.json`、`state-audit.json`、`state-trim.json`），同一 run 目录里互不覆盖。`state_check.py --run <dir> --label <stage>` 用事件流重算状态并比对，计数对不上就以退出码 1 拦下（`--write` 可按事件流修复），这是防止「续跑重复计数」这类错误的守卫。这些文件在 `artifacts/` 时被忽略，不进 Git。
 
-**看整条 run 跑到哪了（P0，2026-11-01 起）**：`sfa.py start` 把每种语言登记到 `artifacts/sentence-first-agent/.status-index.json`；TTS 阶段的状态写 `l3.tts.<device>`（Spark 回退时由 `spark_queue.py` 自动写；**2026-12-08 起本机 `tts_sentences.py` 自己写 started/finished**，因为当天三语渲染占了全程一半以上却没进 `timings.tsv`，原因就是这一步靠人记。渲染器写状态失败只 warn，不影响渲染）。代理在长命令和人工交接处用：
+**查看整条运行的进度**。`sfa.py start` 把每种语言登记到 `artifacts/sentence-first-agent/.status-index.json`。本机 `tts_mlx.py` 写 `l3.tts.mlx` 的开始与结束事件，Torch 写 `l3.tts.<device>`，Spark 回退由 `spark_queue.py` 记录。长命令和人工交接用以下命令查看和记录进度。
 
 ```bash
 python3 $EXP/run_status.py status --run $RUN --watch 2
@@ -491,53 +483,51 @@ python3 $EXP/preflight.py --stage full --run $RUN --locale <locale> --english-pa
 
 每种语言都要通过（三语各跑一次，或用主 run 一次 + 每语 `--run`）。失败先修，不要进 §6。
 
-### 6 本机配音：单路 batch 8（mbp14）
+### 6 本机配音：MLX 8bit 逐句流式（mbp14，2026-12-08 起）
 
-TTS 栈固定为 Qwen3-TTS 12Hz 1.7B Base（Registry `fd4b254…`）、MPS/float32、batch 8、seed 7；渲染器是本目录的 `tts_sentences.py`，本机直接跑，不上传、不进容器。完整栈见[模型栈](../../docs/sentence-first-model-stack.zh.md)。
+本机默认用 Qwen3-TTS 12Hz 1.7B Base（Registry `fd4b254…`）各讲员微调后的 MLX 8bit 转换权重。`tts_mlx.py` 流式写入每句临时 WAV，验证后再放到 `<id>.wav`。每次只加载一位讲员的权重。双讲员对同一个 `$RUN/tts` 分别执行以下命令，每次都换成对应的 `SPEAKER` 和 `CKPT`。
 
-**2026-11-21 起本线配音从 Spark 8×8 改为 14 英寸 M5 Max 本机单路。** 代价（2026-11-09 组件实测）：同一 checkpoint 与输入下本机单路 RTF 0.368（约 2.7× 实时），Spark 8×8 是 4.3–5.9× 实时；31 分钟证道每语约 12–13 分钟、三语串行约 36–39 分钟，Spark 是 6–8 分钟/语、18–24 分钟三语。换来的是不开 Spark 会话、不上传、不排队。
+2026-12-08 的 M1 Max 八句样本中，MLX 合成 39.04 秒音频用时 15.52 秒，加载 2.07 秒，峰值 6.59 GB。整期数据以实际运行日志为准。
 
-**先 dry run，再正式跑**：dry run 只读 speech、打印窗口/seed 与内存准入，不加载模型。
-
-```bash
-RT=artifacts/model-routing/macbook-tts/runtime/bin/python   # → ~/tts-runtime/venv（torch 2.14.0 + qwen-tts 0.1.1）
-CKPT=artifacts/model-routing/macbook-tts/checkpoint-75d28    # → ~/tts-runtime/checkpoint-75d28（Eric）
-SHA=75d28ce6022b3df3a72df3dd6dbc01e53f584d685770d60ea04b341920968c9a
-# 换讲员只改这两行；Steve：CKPT=artifacts/model-routing/macbook-tts/checkpoint-b480bc6a \
-#   SHA=b480bc6ab05863ccf1971bb7d968d99b31f64c5570d21d9cb7d10d4c993953a9
-
-$RT $EXP/tts_sentences.py --speech $RUN/speech.jsonl --checkpoint $CKPT --out $RUN/tts \
-  --device mps --dtype float32 --seed 7 --batch-size 8 \
-  --expect-checkpoint-sha256 $SHA --min-available-gib 15 --dry-run
-```
-
-正式渲染（stdout 留日志）：
+先用 Eric 的配置示范取出登记哈希与预检。Steve 用 `steve_bang_lee` 和 `checkpoint-b480bc6a-mlx8bit`，John 用 `john_thomas` 和 `checkpoint-3f722b17-mlx8bit`。
 
 ```bash
-$RT $EXP/tts_sentences.py --speech $RUN/speech.jsonl --checkpoint $CKPT --out $RUN/tts \
-  --device mps --dtype float32 --seed 7 --batch-size 8 \
-  --expect-checkpoint-sha256 $SHA --min-available-gib 15 | tee -a $RUN/tts-run.log
+RT=~/tts-runtime/mlx/venv/bin/python
+SPEAKER=eric_pilot
+CKPT=~/tts-runtime/checkpoint-75d28-mlx8bit
+MODEL_SHA=$(PYTHONPATH="$EXP" "$RT" -c 'import sys, tts_identity as t
+print(t.MLX_8BIT_SHA256[t.source_sha_for_speaker(sys.argv[1])])' "$SPEAKER")
+"$RT" "$EXP/tts_mlx.py" --speech "$RUN/speech.jsonl" --checkpoint "$CKPT" --out "$RUN/tts" \
+  --only-speaker "$SPEAKER" --expect-model-sha256 "$MODEL_SHA" \
+  --seed 7 --streaming-interval 1.0 --dry-run
 ```
 
-- `--out` 必须是 `$RUN/tts`：`finish_run.py`、`merge_track.py`、`repair_sentence.py` 都按 `<run>/tts/<id>.wav` 与 `tts-batches.jsonl` 读。
-- dry run 会打印 `memoryAdmission` 和 `plan`；内存不够时退出码 1 并给出可用/所需两个数字，不要继续。
-- `tts-log.jsonl` 每句一行（含 `memAvailableBytes`、`mpsAllocatedBytes`、`mpsDriverAllocatedBytes`），`tts-batches.jsonl` 每个窗口一行（`ids`、`seed`、`batchSize`）。
+确认 `memoryAdmission` 和 `plan` 通过后运行，并保留渲染器的退出状态。
+
+```bash
+set -o pipefail
+"$RT" "$EXP/tts_mlx.py" --speech "$RUN/speech.jsonl" --checkpoint "$CKPT" --out "$RUN/tts" \
+  --only-speaker "$SPEAKER" --expect-model-sha256 "$MODEL_SHA" \
+  --seed 7 --streaming-interval 1.0 | tee -a "$RUN/tts-run.log"
+```
+
+- 渲染种子由基础种子和句子 ID 派生，与顺序无关。人工退回另带修复轮次，见 §9。
+- `tts-log.jsonl` 记录每句音频秒数、用时、种子和内存。`tts-mlx-manifest.json` v2 保存运行时、参数、每位讲员的权重和各句输入与原始 WAV 的哈希。多讲员、续跑或单句修复时保留其他句子的记录。
 
 **内存（36 GiB 机身，硬约束）**
 
-- **只开一路**：单副本 batch 8 的 MPS 驱动分配实测冷首窗 **16.73 GB**、整期峰值 **17.52 GB**，批后回落到 8.66 GB（2026-11-21，本机第 10 周 zh 整期 435 句）；两路要 ~33 GB 驱动加系统，36 GiB 放不下。两路 1×8 只适用于 64 GiB 机器（[两路 1×8](../../docs/mac-tts-two-way.zh.md)）。
-- **起跑门**：free+inactive+speculative ≥ 15 GiB 才加载模型；脚本按设备默认 15 GiB，低于就拒绝。这个数来自 2026-11-21 本机实测：冷首窗 MPS 驱动峰值 16.73 GB（15.6 GiB），13.7 GiB 起跑也能跑完（floor 10.8 GB、swap 只涨约 0.45 GB），15 GiB 在其中间留了余量。不要为绕过它硬压——先退出 Chrome、Codex／Claude CLI 等重活。
-- **运行中**：每批写 `memAvailableBytes`；低于 6 GiB 会在下一批之前停（`--abort-below-gib` 默认 6）。已完成的 WAV 保留，重跑同一条命令续跑。
-- **不要在渲染期间跑** `firebase deploy` 或第二个大 Node 进程：2026-11-15 这台机器就是被部署进程推到 jetsam 的（[复盘](../../docs/reports/runs/20261115-jesus-is-better-podcast/RETROSPECTIVE.md)）。
-- 每条配完在 `run.md` 记 `tts-log.jsonl` 的 `memAvailableBytes` 首尾值和 `mpsDriverAllocatedBytes` 最大值；首尾差超过几 GiB 是异常，先查再续跑。
+- **只开一路**：`render_lock` 仍持有到整轮结束。MLX 8bit 实测峰值 6.59 GB、加载后驻留 3.14 GB；两路没有收益，只会和听审播放器抢内存。
+- **起跑门**：free+inactive+speculative ≥ 8 GiB 才加载模型（`--min-available-gib` 默认 8）；低于就拒绝，先退出 Chrome 等重活。
+- **运行中**：用 `memAvailableBytes` 观察宿主可用内存，用 `peakBytes` 记录 MLX 峰值。可用内存低于 3 GiB 会在下一句之前停（`--abort-below-gib` 默认 3），重跑同一条命令续跑。
+- **不要在渲染期间跑** `firebase deploy` 或第二个大 Node 进程（2026-11-15 的 jetsam 复盘）。
+- 每条配完在 `run.md` 记 `tts-log.jsonl` 首尾 `memAvailableBytes` 与最大 `peakBytes`。
 
 **续跑、身份与双讲员**
 
-- 已有 `<out>/<id>.wav` 会跳过；断了直接重跑同一条命令，不要换 `--out`，也不要手工拼接。
-- batch 固定 8、seed 固定 7；batch>1 的批成员共享声音身份，改一句按第 9 步重配它的窗口。改批量要先问用户。
-- 双讲员：每个 speaker 各跑一次，加 `--only-speaker <key>` 和该讲员自己的 `--checkpoint`／`--expect-checkpoint-sha256`；不要用一份 checkpoint 配两位讲员。
-- checkpoint 只从 Registry 取哈希核对，路径或哈希不符就停。本机已备 Eric（`artifacts/model-routing/macbook-tts/checkpoint-75d28`，`75d28ce6…`）与 Steve（`artifacts/model-routing/macbook-tts/checkpoint-b480bc6a`，`b480bc6a…`）；换讲员只改 `CKPT`/`SHA` 两行。John（`3f722b17…`）尚未落地，缺就问用户，不自行下载。
-- 续跑前先 `pgrep -f tts_sentences.py` 为空；两路并发不是“更快”，只会争内存。
+- 续跑用原命令和原 `--out`，由渲染器核对清单、口播和原始音频。已剪静音或加速时，原始音频可能在 `tts-raw-before-trim/` 或 `tts-before-speed/`，保留两层备份。
+- 基础种子固定为 7，流式间隔 1.0 秒。变更前确认新一轮的音频身份。
+- 目录放在 `~/tts-runtime` 或部署检出的 `artifacts/model-routing/macbook-tts`。MLX 目录名为 `checkpoint-<原始哈希前缀>-mlx8bit`，权重校验使用转换哈希。
+- 周六新任务如需回退，在开工前设置 `local.json` 的 `ttsBackend` 为 `torch`。旧任务沿用已绑定的后端。Torch 使用原权重、`--expect-checkpoint-sha256`、batch 8、15 GiB 起跑和低于 6 GiB 停止。
 
 **Spark 回退（可选，默认不用）**：需要显式改回 Spark 时，上传 `spark_run.sh`／`tts_sentences.py`／`tts_pool.py`／`asr_check.py` 到 `SPARK:sentence-first-agent/tools/`，用 `spark_queue.py --batch-size 8` 排队，产物与 `finish_run.py --remote` 仍兼容；那是 CUDA/BF16 的另一条执行身份，同一个 run 不要混着配。队列侧（上游 2026-11-21 前已定）：`spark_session_job.py` 只认带本任务 `job=<id>` 的退出行；内存准入拒绝（`refused`）立即结束任务；连续 `--max-poll-failures`（默认 20 次，约 10 分钟）ssh 轮询失败就报错退出，队列随之标记失败，Spark 恢复后用 `--resume-job <id>` 接着等；会话一次只接一个任务，所以语言与讲员排成一条队列。
 
@@ -568,13 +558,10 @@ Qwen3-TTS 逐句 WAV 自带边缘静音：2026-11-21 第 11 周 zh 实测句首�
    `<run>/tts-before-speed/`，逐句系数写 `speed-fit.json`。两句都可 `finish_run --no-trim-silence`／
    `--no-speed-fit` 关闭。
 
-剪完、加速完再合并、看落后；
-只有「剪静音 + 逐句加速」之后仍有句子落后超阈值，才进 `lag_loop.py` 做最小删字（2026-11-21 用户定的三层顺序：
-去静音 → 逐句加速 ≤1.15 → 最小删字）。`lag_loop.py` 现在**自己检查**这条顺序：run 里没有可用的
-`tts-silence-trim.json` 也没有 `speed-fit.json` 时直接退出，要求先跑 `finish_run.py`（测试才用 `--skip-lever-check`）。
+剪完、加速完再合并。仍有句子落后超阈值时才进入 Opus 改写。实验回环 `lag_loop.py` 在精简前检查 `tts-silence-trim.json` 和 `speed-fit.json`，两者都缺少有效记录时要求先跑 `finish_run.py`（测试才用 `--skip-lever-check`）。
 
-**渲染只允许一路（锁）**：`tts_sentences.py` 起跑前在 `artifacts/.tts-render.lock` 取全局锁，另一路（含
-`repair_sentence.py` 触发的窗口重配）在跑就带 PID 退出；2026-11-21 一次窗口修复与韩语渲染重叠，把驱动峰值推到
+**渲染只允许一路（锁）**：`tts_mlx.py` 和 `tts_sentences.py` 共用 `artifacts/.tts-render.lock`。另一路（含
+`repair_sentence.py` 触发的重配）在跑就带 PID 退出。2026-11-21 一次窗口修复与韩语渲染重叠，把驱动峰值推到
 24.8 GB 并把该语拖慢约 15%，所以这条从「纪律」变成「机制」。`--allow-concurrent` 只给组件测试。
 
 **配音前先看预算**：`build_speech.py` 输出里的 `budget`（estimated/budget/ratio/超预算句数）是本轮配音的相对长度；
@@ -584,22 +571,15 @@ Qwen3-TTS 逐句 WAV 自带边缘静音：2026-11-21 第 11 周 zh 实测句首�
 
 **2026-11-25 用户决定：落后时的改写只用 Opus，先口语化、不够再精简，不再调用 DeepSeek。** 工具是 `opus_tasks.py rewrite --mode colloquial|condense --select estimate|measured`；自动流程在配音前对估计放不下的句子先口语化一次，合轨后仍不过闸门时依次对实测落后的句子口语化、精简，每次采纳后整条重配。下面 `lag_loop.py` 的 `--check-only` 仍可用来看闸门，它的 DeepSeek 精简不再是默认做法。
 
-**落后的闸门（同步 run 的固定步骤）**：`finish_run.py` 之后、发「可审」之前，必须跑一次落后回环；它按「dubSeconds − sourceSeconds」挑出推后句，交 DeepSeek 精简、重建 speech、清 `tts/` 重配，再跑 `finish_run.py`，最多 `--iterations` 轮：
+**同步任务的落后检查**：在 `finish_run.py` 之后、发「可审」之前检查本次合轨的 `schedule.json`。`--check-only` 只打印闸门结果。遇到 `lag-loop-pending-render.json` 先完成待处理的重配。
 
 ```bash
-python3 $EXP/lag_loop.py --run $RUN --locale <locale> --local \
-  --voice <speaker key>=<checkpoint> [--voice <第二位讲员>=<checkpoint>] \
-  --threshold 8 --iterations 2 --require-clean --execute
+python3 "$EXP/lag_loop.py" --run "$RUN" --locale zh-Hans --check-only --require-clean
 ```
 
-`--voice` 每个 `speech.jsonl` 里的讲员一条；旧参数 `--checkpoint` 只够单讲员（用它时从 speech 的 speaker 推出 key）。回环会重配该语全部句子（删 `tts/` 后在本机重跑，`--min-available-gib` 默认 15），双讲员两条 voice 都要给，不能只给一位。
-
-- 退出码 0 才表示 `sentencesOverLag8s == 0` 且 `maxLagSeconds ≤ 8`；非 0 就是没过闸门，不能发「可审」。
-- 只看当前音轨、不重配：`lag_loop.py ... --check-only --require-clean`（不调用 DeepSeek、不重配）。
-  **先跑一次 `--check-only` 再决定精简范围**：2026-11-07 三语各做了一轮全量重渲（22 分钟），
-  如果先看到 maxLag 只有几秒、超阈值的句子集中在少数窗口，就只重配那些句子，不做全量。
-- 闸门已干净、或一轮里没有被采纳的精简时就停，不再多跑一轮全量重配。重建 speech 后、新音轨合并前中断时，run 里留着 `lag-loop-pending-render.json`；重跑先把这次未完成的重配跑完（已配好的句子跳过），不会用旧的 `schedule.json` 再精简一次。
-- 结果写 `lag-loop-report.json`（threshold、每轮 selected/accepted/rejected、final、gate）并进 journal 的 `l3.lag-loop.<locale>`。
+- 退出码 0 表示 `sentencesOverLag8s == 0` 且 `maxLagSeconds ≤ 8`。自动流程的同步检查由周六驱动记录到 `lag-loop-report.json`。
+- 手动同步改写按上面的 Opus 顺序执行。历史实验命令 `lag_loop.py --execute` 会调用 DeepSeek，限明确选择该实验时使用。`--local` 需要按 `speech.jsonl` 的每个讲员给一个 `--voice KEY=CHECKPOINT`，单讲员也可用 `--checkpoint`。它先核对已有后端和所有讲员的权重，默认 MLX 为 8 GiB，已有 Torch 任务为 15 GiB。指定 `--backend torch` 时配合 `--python ~/tts-runtime/venv/bin/python` 和原权重。
+- 实验回环采纳精简后在 `lag-loop-render/tts/` 重配该语。所有讲员完成后，连同日志和旧备份一起切换，再跑 `finish_run.py`。中途退出时保留 `lag-loop-pending-render.json`，用同一命令续跑，先处理待完成的渲染与合轨。旧格式标记沿用原来的 `tts/` 目录。回环结果写入 `lag-loop-report.json` 和 journal。
 - 2026-10-30 实测：60 句片段 ko 29.3 s（53 句）→ 1.31 s、es 22.8 s（56 句）→ 2.34 s，各一轮；整期不精简时 zh 6.7 s / ko 14.0 s / es 26.5 s。不同步的 run 跳过这一步。
 
 ### 8 人工审核：边配边审
@@ -646,16 +626,31 @@ python3 -m http.server -d $RUN 8765
 
 ### 9 改句
 
-改 `translations.jsonl` 或 `review.json` 里那一行，重跑第 5 步，再按批窗口重配：
+听审退回时，文字有改动就先更新 `translations.jsonl` 或 `review.json`，重跑第 5 步。只换声音时直接重配。自动流程由 `l3.repair.<locale>` 分发改字、重配和复审，见[周六自动开工](../../docs/weekly-auto-production.zh.md)。
+
+手动修复沿用第 6 步对该句讲员设置的 `SPEAKER`、`CKPT` 和 `MODEL_SHA`。省略 `--apply` 可先查看计划。
 
 ```bash
-python3 $EXP/repair_sentence.py --run $RUN --id s0123 --local --locale <locale> \
-  --voice <speaker key>=<checkpoint> [--voice <第二位讲员>=<checkpoint>] [--single] --apply
+python3 "$EXP/repair_sentence.py" --run "$RUN" --id s0123 --backend mlx \
+  --voice "$SPEAKER=$CKPT" --expect-model-sha256 "$MODEL_SHA" --repair-round r1 --apply
 ```
 
-自动流程里这一步由 `tools/ops/weekly_auto.py` 的 `l3.repair.<locale>` 阶段执行：听审页提交的「要求修改」里标出的句子先交 `opus_tasks.py repair` 改字，再对每个批窗口调用一次下面的命令，然后重新合轨、重新打开听审（见[周六自动开工](../../docs/weekly-auto-production.zh.md)）。手工执行时：
+同一轮中断重试继续用 `r1`，下一次听审退回再用 `r2`。新轮次派生新的种子，即使文字相同也请求新的音频。生成或校验失败时保留原件。
 
-它从 `tts/tts-batches.jsonl` 找到该句所在的窗口（默认 8 句），删掉窗口的 wav，在本机用 `tts_sentences.py --only-ids-file` 重配整个窗口（`--remote`+`--session` 才是 Spark 回退）；`--single` 只重配这一句（batch 1，接受声音身份例外）。之后跑第 7、8 步（`finish_run.py` 与 `review_player.py`），把窗口/这一句请用户再听。没有 `tts-batches.jsonl` 时先按 §6 跑一次（本机会写它），或用 `--single`。
+原本使用 Torch 的任务按 `tts/tts-batches.jsonl` 重配整个原窗口。下面以 Eric 为例。
+
+```bash
+python3 "$EXP/repair_sentence.py" --run "$RUN" --id s0123 --backend torch \
+  --voice "eric_pilot=$HOME/tts-runtime/checkpoint-75d28" \
+  --python ~/tts-runtime/venv/bin/python --apply
+```
+
+修复成功后依次执行输出中 `next` 的两条命令。`--restore-raw` 会恢复未重配句子的原始音频，再重新去静音和计算逐句加速。下面是同步任务的示例，独立音轨省略 `--gap 0.05`。重新核对同步闸门，再请用户听审。
+
+```bash
+python3 "$EXP/finish_run.py" --run "$RUN" --restore-raw --no-video --gap 0.05
+open "$RUN/review-player.html"
+```
 
 ### 10 发布到正式页面
 
@@ -863,4 +858,4 @@ gcloud functions deploy sermon-feedback-api --project=ai-for-god-caption-dev --g
 
 ## 完成的样子
 
-每种语言的 `run.md` 能让另一个人复现：来源、窗口、模型与 checkpoint、每步的决定、改过哪些句、用户结论、每步用时。审核收据在审核目录；音频留在本机；发布了的话，报告里写明线上版本号和哪些检查没做。发布的页面要同时满足：每种语言在正式版 App 的解码规则下都能显示（固定路径、文稿时间），英文对照已上线且每一句都有英文。缺英文对照不算发布完成。整期用 batch 8；配音在本机单路（§6 的 dry run 内存准入通过、`tts-log.jsonl` 无内存下滑）；同步 run 的 `lag-loop-report.json` 必须 `gate.clean=true`；每条可审前 `finish_run.py` 一并生成 `review.mp3`/`review-player.html`；改句按窗口重配；开工用 `sfa.py start`（含 `preflight --stage setup`），发布前 `preflight.py` 通过；审核用 `review_player.py`；合并后跑 `consistency_check.py`；ASR 分诊（`asr_triage.py`）仅历史可选，不是可审或发布条件；`--pool-replicas 8` 的链路目前未打通（`spark_session_job.py` 不接受 `tts-pool`、日志名与 `finish_run` 拉取不一致），**修好前不要用**；双讲员先按每讲员一条 `--voice` 排队。
+每种语言的 `run.md` 能让另一个人复现：来源、窗口、模型与 checkpoint、每步的决定、改过哪些句、用户结论、每步用时。审核收据在审核目录；音频留在本机；发布了的话，报告里写明线上版本号和哪些检查没做。发布的页面要同时满足：每种语言在正式版 App 的解码规则下都能显示（固定路径、文稿时间），英文对照已上线且每一句都有英文。缺英文对照不算发布完成。本机配音单路执行（§6 内存准入通过、每位讲员权重核验通过，MLX 清单覆盖全部句子）。同步 run 的 `lag-loop-report.json` 必须 `gate.clean=true`；每条可审前 `finish_run.py` 一并生成 `review.mp3`/`review-player.html`；听审退回时 MLX 按句重配、Torch 按原窗口重配。开工用 `sfa.py start`（含 `preflight --stage setup`），发布前 `preflight.py` 通过；审核用 `review_player.py`；合并后跑 `consistency_check.py`；ASR 分诊（`asr_triage.py`）仅历史可选，不是可审或发布条件；`--pool-replicas 8` 的链路目前未打通（`spark_session_job.py` 不接受 `tts-pool`、日志名与 `finish_run` 拉取不一致），**修好前不要用**；双讲员先按每讲员一条 `--voice` 排队。

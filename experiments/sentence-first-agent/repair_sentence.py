@@ -1,155 +1,268 @@
 #!/usr/bin/env python3
-"""Repair one sentence by re-rendering its recorded batch window.
+"""Plan or apply a repair using the run's renderer.
 
-The 2026-10-23 full-episode run renders with ``--batch-size 8``. Batch>1 makes the sound
-identity of the batch members shared, so changing one sentence means re-rendering the
-whole window (or, with ``--single``, accepting a batch-1 exception for that sentence).
-
-``tts_sentences.py`` records every window in ``tts/tts-batches.jsonl``. This helper:
-
-1. finds the window containing ``--id``;
-2. deletes those WAVs (on this machine with ``--local``, on Spark otherwise);
-3. with ``--local`` runs ``tts_sentences.py --device mps`` on the window ids; with
-   ``--remote``/``--session`` it uploads the current ``speech.jsonl`` and the window ids
-   and runs ``spark_session_job.py`` with ``--only-ids-file`` and the window's batch size;
-4. prints the ``finish_run.py`` / ``review_player.py`` commands to rerun afterwards.
-
-2026-11-21: ``--local`` (14-inch M5 Max, single model copy, MPS/float32) is the default
-production path; Spark stays available with ``--remote``/``--session``.
-
-Without ``--apply`` it only prints the plan (dry run).
-
-Usage:
-  repair_sentence.py --run artifacts/sentence-first-agent/<run> --id s0123 --local --locale es \
-      --voice steve_bang_lee=<local checkpoint> --voice eric_pilot=<local checkpoint> \
-      [--single] [--apply]
-  repair_sentence.py --run ... --id s0123 \
-      --remote achillesjing@192.168.1.152:/home/achillesjing/sentence-first-agent/<run> \
-      --session sfa-... --voice eric_pilot=/home/achillesjing/.../checkpoint-epoch-0 [--apply]
+MLX replaces a single take. Pass the same --repair-round to resume a request.
+Torch reproduces the recorded batch window, staging every take before commit.
+Without --apply this command only prints the plan.
 """
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
+import hashlib
 import json
+from pathlib import Path
+import shlex
+import shutil
 import subprocess
 import sys
-from pathlib import Path
+import tempfile
+import wave
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import render_lock  # noqa: E402
+import tts_identity  # noqa: E402
+
+DEFAULT_PYTHON = Path.home() / "tts-runtime" / "mlx" / "venv" / "bin" / "python"
+
+
+def read_rows(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def window_for(batches: list[dict], sid: str) -> dict:
     for batch in batches:
         if sid in batch.get("ids", []):
             return batch
-    raise SystemExit(f"{sid} is not in tts/tts-batches.jsonl; run the original queue once and pull the tts directory "
-                     f"(finish_run.py), or pass --single to repair one sentence without window identity")
+    raise SystemExit(f"{sid} is not in tts/tts-batches.jsonl")
 
 
-def split_remote(value: str) -> tuple[str, str]:
-    host, sep, path = value.partition(":")
-    if not sep or not host or not path:
-        raise SystemExit("--remote must be HOST:/absolute/path/to/run")
-    return host, path
+def mlx_manifest(out: Path) -> dict:
+    path = out / "tts-mlx-manifest.json"
+    if not path.is_file():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def render_mlx(command: list[str], out: Path, sid: str, repair_round: str) -> None:
+    result = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True)
+    print(result.stdout, end="", flush=True)
+    summary = json.loads(result.stdout.strip().splitlines()[-1]) if result.stdout.strip() else {}
+    take = mlx_manifest(out).get("sentences", {}).get(sid, {})
+    wav = tts_identity.raw_wav(out, sid)
+    if (summary.get("repairedIds") != [sid] or take.get("repairRound") != repair_round
+            or not wav.is_file() or take.get("wavSha256") != tts_identity.file_sha256(wav)):
+        raise SystemExit(f"MLX did not confirm a complete repair for {sid} ({repair_round})")
+
+
+def window_paths(run: Path, ids: list[str]) -> tuple[list[Path], list[Path]]:
+    if not ids or any(not sid or Path(sid).name != sid for sid in ids):
+        raise SystemExit("invalid sentence id in Torch window")
+    wavs = [f"{sid}.wav" for sid in ids]
+    targets = [run / "tts" / name for name in [*wavs, "tts-log.jsonl", "tts-batches.jsonl"]]
+    stale = [run / folder / name for folder in ("tts-raw-before-trim", "tts-before-speed") for name in wavs]
+    return targets, stale
+
+
+def rollback_window(run: Path, staged: Path) -> None:
+    """A killed process may have replaced only part of a window. Rollback itself can resume."""
+    ids = json.loads((staged / "ids.json").read_text(encoding="utf-8"))
+    targets, stale = window_paths(run, ids)
+    for path in targets + stale:
+        saved = staged / "previous" / path.relative_to(run)
+        if saved.exists():
+            # Keep all original links until the transaction marker has been removed.
+            restoring = staged / "restoring"
+            restoring.unlink(missing_ok=True)
+            restoring.hardlink_to(saved)
+            restoring.replace(path)
+        else:
+            path.unlink(missing_ok=True)
+    (staged / "committing").unlink()
+
+
+def commit_window(run: Path, staged: Path, ids: list[str]) -> None:
+    """Validate the complete Torch window and roll back WAVs, logs and backups together on error."""
+    out = run / "tts"
+    wavs = [f"{sid}.wav" for sid in ids]
+    for name in wavs:
+        with wave.open(str(staged / name), "rb") as wav:
+            frames = wav.getnframes()
+            if (wav.getnchannels() != 1 or wav.getsampwidth() != 2 or not frames
+                    or len(wav.readframes(frames)) != frames * 2):
+                raise SystemExit(f"invalid or incomplete Torch WAV: {name}")
+
+    logs = ["tts-log.jsonl", "tts-batches.jsonl"]
+    rows = read_rows(staged / logs[0])
+    batches = read_rows(staged / logs[1])
+    if [row["id"] for row in rows] != ids or [batch["ids"] for batch in batches] != [ids]:
+        raise SystemExit("Torch repair logs do not match the requested window")
+    for name in logs:
+        previous = out / name
+        if previous.is_file():
+            data = previous.read_bytes().rstrip(b"\n")
+            (staged / name).write_bytes(data + b"\n" + (staged / name).read_bytes())
+
+    targets, stale = window_paths(run, ids)
+    # Hard links keep the old bytes accessible even after each same-volume replace.
+    old = staged / "previous"
+    for path in targets + stale:
+        if path.is_file():
+            saved = old / path.relative_to(run)
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            saved.hardlink_to(path)
+    marker = staged / "committing"
+    marker.touch()
+    try:
+        for path in targets:
+            (staged / path.name).replace(path)
+        for path in stale:
+            path.unlink(missing_ok=True)
+        marker.unlink()
+    except BaseException:
+        rollback_window(run, staged)
+        raise
+
+
+def next_steps(run: Path) -> list[str]:
+    finish = ["python3", str(HERE / "finish_run.py"), "--run", str(run), "--restore-raw", "--no-video"]
+    decisions = run / "decisions.json"
+    if decisions.is_file() and json.loads(decisions.read_text(encoding="utf-8")).get("sync"):
+        finish += ["--gap", "0.05"]
+    return [shlex.join(finish), shlex.join(["open", str(run / "review-player.html")])]
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--run", type=Path, required=True)
-    p.add_argument("--id", required=True)
-    p.add_argument("--remote", help="HOST:/absolute/path/to/run on Spark (omit with --local)")
-    p.add_argument("--voice", action="append", required=True, metavar="SPEAKER_KEY=CHECKPOINT_DIR")
-    p.add_argument("--session", help="Spark exclusive session (omit with --local)")
-    p.add_argument("--local", action="store_true",
-                   help="re-render on this machine (mbp14, MPS/float32, one model copy) instead of Spark")
-    p.add_argument("--device", default="mps", help="with --local: torch device (default mps)")
-    p.add_argument("--dtype", choices=("float32", "bfloat16"), default="float32", help="with --local")
-    p.add_argument("--seed", type=int, default=7, help="with --local: base seed (same default as the queue)")
-    p.add_argument("--min-available-gib", type=float, default=15.0,
-                   help="with --local: refuse to start below this much host memory")
-    p.add_argument("--owner", default="sentence-first-agent")
-    p.add_argument("--remote-tools", default="/home/achillesjing/sentence-first-agent/tools")
-    p.add_argument("--locale")
-    p.add_argument("--single", action="store_true", help="re-render only this sentence with batch 1 (identity exception)")
-    p.add_argument("--apply", action="store_true", help="perform the remote delete/upload/run (default: print the plan)")
-    p.add_argument("--poll", type=int, default=30)
-    a = p.parse_args(argv)
-    if a.local and (a.remote or a.session):
-        raise SystemExit("--local cannot be combined with --remote/--session")
-    if not a.local and not (a.remote and a.session):
-        raise SystemExit("pass --local to re-render on this machine, or both --remote and --session for Spark")
-    run = a.run
-    speech = [json.loads(line) for line in (run / "speech.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-    row = next((r for r in speech if r["id"] == a.id), None)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--run", type=Path, required=True)
+    parser.add_argument("--id", required=True)
+    parser.add_argument("--locale")
+    parser.add_argument("--backend", choices=("mlx", "torch"), help="defaults to the existing run's backend")
+    parser.add_argument("--voice", action="append", default=[], metavar="SPEAKER_KEY=CHECKPOINT")
+    parser.add_argument("--checkpoint", type=Path, help="use this model instead of --voice")
+    parser.add_argument("--python", help="interpreter for the selected renderer")
+    parser.add_argument("--seed", type=int, help="must match the original seed, defaults to the recorded value")
+    parser.add_argument("--min-available-gib", type=float)
+    parser.add_argument("--repair-round", help="stable request id, e.g. r1; defaults to a new manual take")
+    parser.add_argument("--expect-model-sha256", help="converted MLX weights")
+    parser.add_argument("--expect-checkpoint-sha256", help="original Torch weights")
+    parser.add_argument("--device", default="mps", help="Torch device")
+    parser.add_argument("--dtype", choices=("float32", "bfloat16"), default="float32", help="Torch dtype")
+    parser.add_argument("--apply", action="store_true", help="render and verify the repair")
+    parser.add_argument("--local", action="store_true", help="accepted for legacy local callers")
+    parser.add_argument("--single", action="store_true", help="explicit one-sentence exception for Torch")
+    args = parser.parse_args(argv)
+
+    run = args.run.resolve()
+    out = run / "tts"
+    rows = read_rows(run / "speech.jsonl")
+    row = next((item for item in rows if item["id"] == args.id), None)
     if row is None:
-        raise SystemExit(f"{a.id} is not in {run / 'speech.jsonl'}")
-    batches_path = run / "tts/tts-batches.jsonl"
-    if a.single:
-        ids, batch_size = [a.id], 1
-        window = {"batchIndex": None, "batchSize": 1, "ids": ids}
-    else:
-        if not batches_path.exists():
-            raise SystemExit(f"missing {batches_path}; pull the tts directory first (finish_run.py) or use --single")
-        batches = [json.loads(line) for line in batches_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        window = window_for(batches, a.id)
-        ids, batch_size = window["ids"], window.get("batchSize", 8)
-    voices = {}
-    for item in a.voice:
-        key, sep, path = item.partition("=")
-        if not sep or not key or not path:
-            raise SystemExit("--voice must be SPEAKER_KEY=CHECKPOINT_DIR")
-        voices[key] = path
+        raise SystemExit(f"{args.id} is not in {run / 'speech.jsonl'}")
     speaker = row["speaker"]
-    if speaker not in voices:
-        raise SystemExit(f"missing --voice {speaker}=<checkpoint> (row speaker is {speaker!r})")
-    locale = a.locale or json.loads((run / "review.json").read_text(encoding="utf-8")).get("locale")
-    ids_name = f"repair-{a.id}.json"
-    local_ids = run / ids_name
-    plan = {"id": a.id, "speaker": speaker, "window": window, "ids": ids, "batchSize": batch_size,
-            "locale": locale, "mode": "local" if a.local else "spark", "idsFile": str(local_ids)}
-    if not a.local:
-        plan["remote"] = a.remote
-    print(json.dumps(plan, ensure_ascii=False, indent=1))
-    if not a.apply:
-        print("\nplan only; rerun with --apply to delete the window WAVs and re-render.")
-        return 0
-    local_ids.write_text(json.dumps(ids, ensure_ascii=False) + "\n", encoding="utf-8")
-    if a.local:
-        removed = []
-        for sid in ids:
-            target = run / "tts" / f"{sid}.wav"
-            if target.exists():
-                target.unlink()
-                removed.append(sid)
-        command = [sys.executable, str(HERE / "tts_sentences.py"),
-                   "--speech", str(run / "speech.jsonl"), "--checkpoint", voices[speaker],
-                   "--out", str(run / "tts"), "--device", a.device, "--dtype", a.dtype,
-                   "--seed", str(a.seed), "--batch-size", str(batch_size),
-                   "--only-ids-file", str(local_ids), "--min-available-gib", str(a.min_available_gib)]
-        print("running:", " ".join(command), file=sys.stderr)
-        subprocess.run(command, check=True)
-        print(json.dumps({"repaired": a.id, "mode": "local", "window": ids, "removedWavs": removed,
-                          "next": [f"python3 {HERE / 'finish_run.py'} --run {run} --no-video",
-                                   f"python3 {HERE / 'review_player.py'} --run {run} --out <review dir>/review-player.html"]},
-                         ensure_ascii=False, indent=1))
-        return 0
-    host, remote_path = split_remote(a.remote)
-    wavs = " ".join(f"{remote_path}/tts/{sid}.wav" for sid in ids)
-    subprocess.run(["ssh", host, f"rm -f {wavs}"], check=True)
-    subprocess.run(["scp", "-q", str(run / "speech.jsonl"), f"{host}:{remote_path}/speech.jsonl"], check=True)
-    subprocess.run(["scp", "-q", str(local_ids), f"{host}:{remote_path}/{ids_name}"], check=True)
-    command = [sys.executable, str(HERE / "spark_session_job.py"),
-               "--session", a.session, "--owner", a.owner, "--remote-tools", a.remote_tools,
-               "--purpose", f"sentence-repair-{a.id}", "--poll", str(a.poll), "--",
-               "--work", remote_path, "--locale", locale, "--steps", "tts",
-               "--speaker", speaker, "--checkpoint", voices[speaker],
-               "--batch-size", str(batch_size), "--only-ids-file", f"/work/{ids_name}"]
-    print("running:", " ".join(command), file=sys.stderr)
-    subprocess.run(command, check=True)
-    print(json.dumps({"repaired": a.id, "mode": "spark", "window": ids, "next": [
-        f"python3 {HERE / 'finish_run.py'} --run {run} --remote {a.remote} --no-video",
-        f"python3 {HERE / 'review_player.py'} --run {run} --out <review dir>/review-player.html"]},
-        ensure_ascii=False, indent=1))
+    voices = {}
+    for value in args.voice:
+        key, sep, path = value.partition("=")
+        if not sep or not key or not path:
+            raise SystemExit("--voice must be SPEAKER_KEY=CHECKPOINT")
+        voices[key] = Path(path)
+    checkpoint = args.checkpoint or voices.get(speaker)
+    if checkpoint is None:
+        raise SystemExit(f"missing --voice {speaker}=<checkpoint> or --checkpoint")
+    try:
+        existing = tts_identity.detect_backend(out)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    backend = args.backend or existing or "mlx"
+    if existing and backend != existing:
+        raise SystemExit(f"cannot repair a {existing} run with {backend}")
+
+    ids = [args.id]
+    repair_round = args.repair_round
+    source_sha = tts_identity.source_sha_for_speaker(speaker)
+    recorded_seed = None
+    if backend == "mlx":
+        if args.expect_checkpoint_sha256:
+            raise SystemExit("MLX requires --expect-model-sha256 for the converted weights")
+        manifest = mlx_manifest(out)
+        recorded_seed = manifest.get("seed")
+        take = manifest.get("sentences", {}).get(args.id, {})
+        if not repair_round:
+            # The last successful take advances this value. A failed attempt keeps the same id.
+            previous = take.get("repairRound") or ""
+            repair_round = "manual-" + hashlib.sha256(previous.encode()).hexdigest()[:12]
+        options = ["--repair-round", repair_round, *tts_identity.mlx_generation_args(manifest, speaker)]
+        expected = (args.expect_model_sha256 or take.get("modelSha256")
+                    or tts_identity.mlx_model_sha256(source_sha))
+        if not expected:
+            raise SystemExit(f"missing --expect-model-sha256 for {speaker}")
+        options += ["--expect-model-sha256", expected]
+        python = args.python or str(DEFAULT_PYTHON)
+        script = "tts_mlx.py"
+    else:
+        if args.expect_model_sha256:
+            raise SystemExit("Torch requires --expect-checkpoint-sha256 for the original weights")
+        if not args.single:
+            batch = window_for(read_rows(out / "tts-batches.jsonl"), args.id)
+            ids = batch["ids"]
+            recorded_seed = batch.get("seed")
+        selected = [item for item in rows if item["id"] in ids]
+        if [item["id"] for item in selected] != ids or any(item["speaker"] != speaker for item in selected):
+            raise SystemExit("Torch batch order or speaker no longer matches speech.jsonl")
+        options = ["--device", args.device, "--dtype", args.dtype, "--batch-size", str(len(ids))]
+        expected = args.expect_checkpoint_sha256 or source_sha
+        if not expected:
+            raise SystemExit(f"missing --expect-checkpoint-sha256 for {speaker}")
+        options += ["--expect-checkpoint-sha256", expected]
+        python = args.python or sys.executable
+        script = "tts_sentences.py"
+    if args.seed is not None and recorded_seed is not None and args.seed != recorded_seed:
+        raise SystemExit("--seed differs from the original render")
+    if args.seed is None:
+        args.seed = recorded_seed if recorded_seed is not None else 7
+    if args.min_available_gib is not None:
+        options += ["--min-available-gib", str(args.min_available_gib)]
+    if any(not sid or Path(sid).name != sid for sid in ids):
+        raise SystemExit("invalid sentence id")
+
+    locale = args.locale
+    if not locale and (run / "review.json").is_file():
+        locale = json.loads((run / "review.json").read_text(encoding="utf-8")).get("locale")
+    follow_up = next_steps(run)
+    parent = out if backend == "torch" else run
+    if args.apply:
+        parent.mkdir(exist_ok=True)
+    temporary = tempfile.TemporaryDirectory(dir=parent, prefix=".tts-repair-") if args.apply else nullcontext(parent / "<temporary>")
+    with temporary as directory:
+        staged = Path(directory)
+        ids_file = staged / "ids.json"
+        command = [python, str(HERE / script), "--speech", str(run / "speech.jsonl"),
+                   "--checkpoint", str(checkpoint), "--out", str(out if backend == "mlx" else staged),
+                   "--seed", str(args.seed), "--only-ids-file", str(ids_file), *options]
+        plan = {"id": args.id, "ids": ids, "speaker": speaker, "checkpoint": str(checkpoint),
+                "locale": locale, "mode": backend, "repairRound": repair_round,
+                "seed": args.seed, "wavExists": (out / f"{args.id}.wav").exists(), "command": command}
+        print(json.dumps(plan, ensure_ascii=False), flush=True)
+        if not args.apply:
+            print("plan only; rerun with --apply to render the repair.")
+            return 0
+        ids_file.write_text(json.dumps(ids) + "\n", encoding="utf-8")
+        if backend == "mlx":
+            render_mlx(command, out, args.id, repair_round)
+        else:
+            # The parent owns the lock through validation and commit. Inherit its descriptor so an
+            # interrupted parent cannot leave a running child unprotected by the one-renderer lock.
+            with render_lock.locked(out, label="tts:torch-repair") as lock:
+                if tts_identity.detect_backend(out) not in (None, "torch"):
+                    raise SystemExit("TTS backend changed before the repair started")
+                for marker in out.glob(".tts-repair-*/committing"):
+                    rollback_window(run, marker.parent)
+                    shutil.rmtree(marker.parent)
+                subprocess.run([*command, "--allow-concurrent"], check=True, pass_fds=(lock.fileno(),))
+                commit_window(run, staged, ids)
+    print(json.dumps({"repaired": args.id, "repairedIds": ids, "mode": backend,
+                      "repairRound": repair_round, "next": follow_up}, ensure_ascii=False))
     return 0
 
 

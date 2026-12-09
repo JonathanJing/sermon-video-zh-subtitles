@@ -192,6 +192,17 @@ class DryRunTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn('"pending": 0', out)
 
+    def test_torch_refuses_even_an_interrupted_mlx_run(self):
+        units = self.dir / "tts"
+        units.mkdir()
+        for name, data in (("tts-mlx-manifest.json", "{}"), ("tts-log.jsonl", '{"modelSha256":"abc"}')):
+            evidence = units / name
+            evidence.write_text(data)
+            code, _, err = run_main(self.module, self.argv("--dry-run"))
+            self.assertEqual(code, 1)
+            self.assertIn("cannot resume an MLX render", err)
+            evidence.unlink()
+
     def test_only_ids_file_selects_and_rejects_unknown(self):
         ids = self.dir / "ids.json"
         ids.write_text(json.dumps(["s0002"]), encoding="utf-8")

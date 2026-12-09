@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 from test_weekly_auto import REVIEWER, Run, driver, kickoff_payload, start, submit  # noqa: E402,F401  (driver is a fixture)
 import weekly_auto  # noqa: E402
-from weekly_auto_helpers import write_transcript  # noqa: E402
+from weekly_auto_helpers import install_voice, write_transcript  # noqa: E402
 
 NAME = "20261121-sermon"
 READING = [
@@ -226,10 +226,8 @@ def test_confirmed_verses_reach_the_chinese_speech_rows_as_cuv_and_other_languag
     config["automation"]["through"] = "tracks"
     path = tmp_path / "config.json"
     path.write_text(json.dumps(config))
-    (tmp_path / "ckpt" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
-    # the kickoff page looks for the voice in ~/tts-runtime or here, not in ttsRuntime; put it here so the test does not depend on the home folder
-    (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
-    driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": tracks.BASE, "ttsPython": "tts-python",
+    install_voice(monkeypatch, tmp_path / "ckpt")
+    driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": tracks.BASE, "ttsMlxPython": "tts-mlx-python",
                                                                    "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable, "coherePython": sys.executable},
                                 run=ReadingTrackRun(), opener=tracks.Opener(), notifier=tracks.Notifier(), python=sys.executable,
                                 sleep=lambda seconds: None)

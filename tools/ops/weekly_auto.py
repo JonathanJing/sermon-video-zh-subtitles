@@ -67,6 +67,7 @@ import weekly_auto_publish  # noqa: E402
 sys.path.append(str(Path(__file__).resolve().parents[2] / "experiments" / "sentence-first-agent"))
 import l1_scripture  # noqa: E402
 import l2_scripture  # noqa: E402
+import tts_identity  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EXP = ROOT / "experiments" / "sentence-first-agent"
@@ -127,6 +128,60 @@ def sha256_file(path: Path) -> str:
 
 def json_sha(value) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def voice_profile(entry: dict, backend: str) -> dict:
+    """Versioned weekly settings shared by kickoff, the first render and later review rounds."""
+    sha = entry["checkpoint"]["checkpointSha256"]
+    settings = ({"streamingIntervalSeconds": 1.0} if backend == "mlx"
+                else {"device": "mps", "dtype": "float32", "batchSize": 8})
+    return {"schemaVersion": "weekly-tts-identity-v1", "backend": backend,
+            "speakerId": entry["speakerId"], "speakerKey": entry["speakerKey"], "sourceCheckpointSha256": sha,
+            "modelSha256": tts_identity.mlx_model_sha256(sha) if backend == "mlx" else sha,
+            "seed": 7, "temperature": 0.7, "repetitionPenalty": 1.05, "maxTokens": 768, **settings}
+
+
+def check_weekly_mlx(out: Path, profile: dict) -> None:
+    """A weekly sermon has one voice, including tracks completed before the driver was upgraded."""
+    manifest = read_json(out / "tts-mlx-manifest.json", {})
+    for key in ("seed", "temperature", "repetitionPenalty", "maxTokens", "streamingIntervalSeconds"):
+        if key in manifest and manifest[key] != profile[key]:
+            raise ValueError(f"{out.parent.name} 的 MLX 参数 {key} 与开工记录不同")
+    speakers = manifest.get("speakers", {})
+    if speakers and set(speakers) != {profile["speakerKey"]}:
+        raise ValueError(f"{out.parent.name} 的 MLX 讲员与开工记录不同")
+    receipts = [*speakers.values(), *manifest.get("sentences", {}).values()]
+    if "modelSha256" in manifest:
+        receipts.append(manifest)
+    log = out / "tts-log.jsonl"
+    if log.is_file():
+        receipts.extend(json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip())
+    if manifest and not receipts:
+        raise ValueError(f"{out.parent.name} 的 MLX 清单缺少权重记录")
+    if any(row.get("modelSha256") != profile["modelSha256"] or row.get("voice", profile["speakerKey"]) != profile["speakerKey"]
+           for row in receipts):
+        raise ValueError(f"{out.parent.name} 的 MLX 权重或声音与开工记录不同")
+
+
+def torch_windows(out: Path, profile: dict) -> list[list[str]]:
+    """A Torch process may stop after writing a WAV but before recording its original window."""
+    log = out / "tts-batches.jsonl"
+    windows = []
+    if log.is_file():
+        for line in log.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            batch = json.loads(line)
+            ids = batch["ids"]
+            if (not isinstance(ids, list) or not ids or not all(isinstance(unit, str) for unit in ids)
+                    or batch["seed"] != profile["seed"] or not len(ids) <= batch["batchSize"] <= profile["batchSize"]):
+                raise ValueError(f"{out.parent.name} 的 Torch 批次记录与开工配置不一致")
+            windows.append(ids)
+    recorded = {unit for window in windows for unit in window}
+    takes = {path.stem for path in out.glob("*.wav") if not path.name.endswith(".partial.wav")}
+    if recorded != takes:
+        raise ValueError(f"{out.parent.name} 的 Torch 批次记录和 WAV 不匹配")
+    return windows
 
 
 def read_json(path: Path, default=None):
@@ -484,25 +539,33 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                         "titles": {"zh-Hans": cells[5], "ko": cells[6], "es": cells[7]}, "series": series}
         return None
 
-    def speaker_options(self) -> list[dict]:
-        """A voice is ready when dubbing would find its checkpoint: both ask checkpoint_dir, so the kickoff page
-        and dubbing look in the same folders, ttsRuntime from local.json included."""
+    def available_voices(self, backend: str) -> tuple[list[dict], dict]:
+        """Use the renderer's resolver, keeping model hashes out of the reviewer-facing options."""
         registry = json.loads((ROOT / "config" / "speaker-voice-registry.json").read_text(encoding="utf-8"))
-        options = []
+        options, profiles = [], {}
         for speaker in registry["speakers"]:
             if speaker["authorization"]["status"] != "authorized" or "multilingual_dubbing" not in speaker["authorization"]["purposes"]:
                 continue
             sha = speaker["checkpoint"]["checkpointSha256"]
+            if self.checkpoint_dir(sha, backend) is not None:
+                profiles[speaker["speakerId"]] = voice_profile(speaker, backend)
             options.append({"value": speaker["speakerId"], "label": speaker["displayName"],
                             "locales": [c["targetLocale"] for c in speaker["localeCapabilities"] if c.get("status") == "human_reviewed"],
-                            "checkpointReady": self.checkpoint_dir(sha) is not None})
-        return options
+                            "checkpointReady": speaker["speakerId"] in profiles})
+        return options, profiles
 
-    def kickoff_bindings(self, record: dict) -> dict:
+    def speaker_options(self) -> list[dict]:
+        return self.available_voices(self.tts_runtime())[0]
+
+    def kickoff_bindings(self, record: dict, *, legacy: bool = False) -> dict:
         """What a kickoff decision is about: this media file and the choices the page offered. Only those
         parts of the configuration are hashed: a decision is not about the rest of the file (2026-11-25: a
         deployment that changed another setting made a reviewer's submitted approval stale)."""
-        offered = {"defaults": self.config["defaults"], "titleRow": self.title_row(record["sunday"]), "speakers": self.speaker_options()}
+        backend = "torch" if legacy else self.tts_runtime()
+        speakers, profiles = self.available_voices(backend)
+        offered = {"defaults": self.config["defaults"], "titleRow": self.title_row(record["sunday"]), "speakers": speakers}
+        if not legacy:
+            offered["tts"] = {"backend": backend, "profiles": profiles}
         return {"sourceMediaSha256": record["source"]["sha256"], "defaultsConfigSha256": json_sha(offered)}
 
     def stage_gate_decisions(self, record: dict) -> str:
@@ -1002,13 +1065,22 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return [Path(self.local.get("ttsRuntime") or Path.home() / "tts-runtime"),
                 self.work_root / "artifacts" / "model-routing" / "macbook-tts"]
 
-    def checkpoint_dir(self, sha: str) -> Path | None:
+    def checkpoint_dir(self, sha: str, backend: str | None = None) -> Path | None:
+        if (backend or self.tts_runtime()) == "mlx":
+            return tts_identity.find_mlx_checkpoint(self.checkpoint_folders(), sha)
         for folder in self.checkpoint_folders():
             for path in sorted(folder.glob("checkpoint-*")) if folder.is_dir() else []:
                 prefix = path.name.removeprefix("checkpoint-")
-                if prefix and sha.startswith(prefix):
+                if prefix and sha.startswith(prefix) and (path / "model.safetensors").is_file():
                     return path
         return None
+
+    def tts_runtime(self) -> str:
+        """MLX is the production renderer since 2026-12-08; torch stays as an explicit rollback."""
+        backend = str(self.local.get("ttsBackend") or "mlx").lower()
+        if backend not in ("mlx", "torch"):
+            raise StageError("config", f"不认识的 ttsBackend：{backend}", stageName="配音")
+        return backend
 
     def series_names(self, zh_series: str | None) -> dict:
         """The series name per language, from the newest published page config of the same series."""
@@ -1181,24 +1253,71 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         for name in ("speed-fit.json", "tts-silence-trim.json", "track.wav", "schedule.json", "review.mp3", "dub.mp4", "dub-preview-640.mp4"):
             (run / name).unlink(missing_ok=True)
 
+    def production_voice(self, record: dict) -> dict:
+        """Migrate old runs from all selected tracks, including ones already merged or approved."""
+        kickoff = self.kickoff(record)
+        decisions = kickoff["decisions"]
+        pins = [value for value in (record.get("ttsIdentity"), kickoff.get("ttsIdentity")) if value is not None]
+        try:
+            outputs = [self.locale_run(record, locale) / "tts" for locale in decisions["locales"]]
+            backends = {tts_identity.detect_backend(out) for out in outputs}
+            backends.discard(None)
+            backends.update(pin["backend"] for pin in pins)
+            if len(backends) > 1:
+                raise ValueError("本期的开工记录或各语言配音混用了 MLX 和 Torch")
+            # Only pre-migration kickoff receipts can lack both a pin and rendered audio.
+            backend = next(iter(backends), "torch")
+            if backend not in ("mlx", "torch"):
+                raise ValueError(f"开工记录中的配音后端无效：{backend}")
+            _, profiles = self.available_voices(backend)
+            profile = profiles.get(decisions["speakerId"])
+            if not profile:
+                raise ValueError(f"{decisions['speakerId']} 的 {backend} 声音文件还没有就位")
+            if any(pin != profile for pin in pins):
+                raise ValueError("本期已绑定的讲员、权重或渲染参数与当前配置不一致")
+            for out in outputs:
+                if backend == "mlx":
+                    check_weekly_mlx(out, profile)
+                else:
+                    torch_windows(out, profile)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise StageError("voice", f"无法确认本期配音身份：{exc}", stageName="配音") from exc
+        if record.get("ttsIdentity") is None:
+            record["ttsIdentity"] = profile
+            self.save(record)
+        return profile
+
     def tts_command(self, record: dict, locale: str) -> list:
-        run, speaker = self.locale_run(record, locale), self.speaker(record)
-        checkpoint = self.checkpoint_dir(speaker["sha"])
+        run, profile = self.locale_run(record, locale), self.production_voice(record)
+        checkpoint = self.checkpoint_dir(profile["sourceCheckpointSha256"], profile["backend"])
         if checkpoint is None:
-            raise StageError("voice", f"{speaker['name']} 的声音文件不在这台机器上", stageName=f"{notices.LOCALE_NAMES.get(locale, locale)}配音")
+            raise StageError("voice", f"{profile['speakerId']} 的声音文件还没有就位", stageName=f"{locale_name(locale)}配音")
+        common = ["--speech", run / "speech.jsonl", "--checkpoint", checkpoint, "--out", run / "tts", "--seed", str(profile["seed"])]
+        if profile["backend"] == "mlx":
+            python = self.local.get("ttsMlxPython") or str(Path.home() / "tts-runtime" / "mlx" / "venv" / "bin" / "python")
+            return [python, EXP / "tts_mlx.py", *common, "--expect-model-sha256", profile["modelSha256"],
+                    "--temperature", str(profile["temperature"]), "--repetition-penalty", str(profile["repetitionPenalty"]),
+                    "--max-tokens", str(profile["maxTokens"]), "--streaming-interval", str(profile["streamingIntervalSeconds"]),
+                    "--min-available-gib", "8"]
         python = self.local.get("ttsPython") or str(Path.home() / "tts-runtime" / "venv" / "bin" / "python")
-        return [python, EXP / "tts_sentences.py", "--speech", run / "speech.jsonl", "--checkpoint", checkpoint, "--out", run / "tts",
-                "--device", "mps", "--dtype", "float32", "--seed", "7", "--batch-size", "8",
-                "--expect-checkpoint-sha256", speaker["sha"], "--min-available-gib", "15"]
+        return [python, EXP / "tts_sentences.py", *common, "--expect-checkpoint-sha256", profile["modelSha256"],
+                "--device", profile["device"], "--dtype", profile["dtype"], "--batch-size", str(profile["batchSize"]),
+                "--max-new-tokens", str(profile["maxTokens"]), "--min-available-gib", "15"]
 
     def memory_admitted(self, record: dict, locale: str, base: list) -> bool:
         """The renderer's own dry run says whether the model may be loaded. Too little memory is not a failure:
         a notice goes out and the timer tries again."""
         name = locale_name(locale)
-        probe = self.run_command([str(part) for part in base] + ["--dry-run"], cwd=str(self.work_root), capture_output=True, text=True, check=False)
-        admission = next((json.loads(line)["memoryAdmission"] for line in (probe.stdout or "").splitlines()
-                          if line.startswith("{") and "memoryAdmission" in line), None)
-        if admission and not admission.get("pass"):
+        try:
+            probe = self.run_command([str(part) for part in base] + ["--dry-run"], cwd=str(self.work_root), capture_output=True, text=True, check=False)
+        except OSError as exc:
+            raise StageError("process", f"无法启动配音预检：{exc}", stageName=f"{name}配音") from exc
+        try:
+            admission = next((json.loads(line)["memoryAdmission"] for line in (probe.stdout or "").splitlines()
+                              if line.startswith("{") and "memoryAdmission" in line), None)
+        except (ValueError, KeyError) as exc:
+            raise StageError("process", "无法解析配音内存预检结果", stageName=f"{name}配音") from exc
+        if isinstance(admission, dict) and admission.get("pass") is False:
             self.notice(record, "resource.blocked", once=f"memory:{locale}:{review_gates.now_iso()[:13]}",
                         available=f"{admission.get('availableGiB', 0):.1f}", required=f"{admission.get('requiredGiB', 15):g}")
             self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), T("内存不够，等内存空出来再试", "not enough memory; it will try again when some is free"), state=T("等待", "Waiting"))
@@ -1208,15 +1327,20 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), T("这台机器上另一条配音还在跑，等它结束再开始", "another dub is still running on this machine; this one starts when it ends"), state=T("等待", "Waiting"))
             return False
         if probe.returncode != 0:
-            raise StageError("process", f"配音预检没过：{(probe.stderr or probe.stdout or '').strip().splitlines()[-1][:160]}", stageName=f"{name}配音")
+            tail = (probe.stderr or probe.stdout or "").strip().splitlines()[-1:] or [f"退出码 {probe.returncode}"]
+            raise StageError("process", f"配音预检没过：{tail[0][:160]}", stageName=f"{name}配音")
+        if not isinstance(admission, dict) or admission.get("pass") is not True:
+            raise StageError("process", "配音预检缺少可用内存读数", stageName=f"{name}配音")
         return True
 
     def stage_l3_tts(self, record: dict, locale: str) -> str:
         run, name = self.locale_run(record, locale), locale_name(locale)
-        total = sum(1 for line in (run / "speech.jsonl").read_text(encoding="utf-8").splitlines() if line.strip())
-        rendered = lambda: len([p for p in (run / "tts").glob("s*.wav") if not p.name.endswith(".partial.wav")]) if (run / "tts").is_dir() else 0
-        if total and rendered() >= total:
-            return "done"
+        units = [json.loads(line)["id"] for line in (run / "speech.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        total = len(units)
+        if not total or len(set(units)) != total:
+            raise StageError("process", "口播稿为空或句子标识重复", stageName=f"{name}配音")
+        rendered = lambda: sum((run / "tts" / f"{unit}.wav").is_file() for unit in units)
+        # The renderer checks completed takes against its manifest, even on a fully cached run.
         base = self.tts_command(record, locale)
         if not self.memory_admitted(record, locale, base):
             return "waiting"
@@ -1226,25 +1350,32 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             out = self.step(record, f"配音 {locale}", base, cwd=self.work_root)
         with (run / "tts-run.log").open("a", encoding="utf-8") as handle:
             handle.write(out)
+        missing = [unit for unit in units if not (run / "tts" / f"{unit}.wav").is_file()]
+        if missing:
+            raise StageError("process", f"配音缺少句子：{', '.join(missing[:5])}", stageName=f"{name}配音")
         return "done"
 
     def restore_raw(self, run: Path) -> None:
-        """Put every sentence back to the audio the renderer wrote, and drop what trimming and speed fitting
-        recorded, so the next merge trims and fits the whole track again. Both steps are deterministic: a
-        sentence that was not rendered again comes out as it was."""
-        for name in ("tts-raw-before-trim", "tts-before-speed"):       # the earliest copy wins
-            for backup in sorted((run / name).glob("s*.wav")) if (run / name).is_dir() else []:
-                if (run / "tts" / backup.name).is_file():
-                    shutil.copyfile(backup, run / "tts" / backup.name)
-                backup.unlink()
-                (run / "tts-before-speed" / backup.name).unlink(missing_ok=True)
-        for name in ("speed-fit.json", "tts-silence-trim.json"):
-            (run / name).unlink(missing_ok=True)
+        tts_identity.restore_raw(run)
+
+    def repair_windows(self, run: Path, profile: dict, changed: list[str]) -> list[list[str]]:
+        if profile["backend"] == "mlx":
+            return [[unit] for unit in dict.fromkeys(changed)]
+        try:
+            batches = torch_windows(run / "tts", profile)
+            windows = []
+            for unit in changed:
+                window = next((ids for ids in batches if unit in ids), None)
+                if not window:
+                    raise ValueError(f"{unit} 不在配音批次记录里")
+                if window not in windows:
+                    windows.append(window)
+            return windows
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise StageError("process", f"无法确认原配音批次：{exc}", stageName="重配") from exc
 
     def stage_l3_repair(self, record: dict, locale: str) -> str:
-        """A track review that asked for changes. Opus rewords the marked sentences the way the reviewer
-        said, the batches they sit in are rendered again, and the following stages merge the track and
-        put it in front of the reviewer again. Nothing here approves anything."""
+        """Reword the marked sentences, then verify each new MLX take or original Torch batch."""
         todo = next((item for item in (record.get("repairs") or {}).get(locale) or [] if item["state"] != "done"), None)
         if todo is None:
             return "done"
@@ -1265,31 +1396,37 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.save(record)
         changed = worded["retranslate"] + worded["rerender"]
         if changed:
-            batches = [json.loads(line) for line in (run / "tts" / "tts-batches.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-            windows = []
-            for unit in changed:                            # the batch a sentence was first rendered in, as repair_sentence.py finds it
-                window = next((batch["ids"] for batch in batches if unit in batch["ids"]), None)
-                if window is None:
-                    raise StageError("process", f"{unit} 不在配音批次记录里", stageName=f"{name}重配")
-                if window not in windows:
-                    windows.append(window)
+            profile = record["ttsIdentity"]
+            backend = profile["backend"]
+            windows = self.repair_windows(run, profile, changed)
             if not self.memory_admitted(record, locale, base):
                 return "waiting"
-            self.restore_raw(run)
-            speaker, done = self.speaker(record), todo.setdefault("rendered", [])
+            done = todo.setdefault("rendered", [])
+            checkpoint = base[base.index("--checkpoint") + 1]
+            sha_flag = "--expect-model-sha256" if backend == "mlx" else "--expect-checkpoint-sha256"
             for index, window in enumerate(windows):
-                if window[0] in done:
+                first = window[0]
+                if first in done and all((run / "tts" / f"{unit}.wav").is_file() for unit in window):
                     continue
-                self.worker(record, T(f"{name}重配", f"{name.en} re-dub"), T(f"第 {index + 1} / {len(windows)} 批，共 {sum(map(len, windows))} 句",
-                                                                            f"batch {index + 1} of {len(windows)}, {sum(map(len, windows))} sentences in all"))
-                self.step(record, f"重配 {locale} {window[0]}", [base[0], EXP / "repair_sentence.py", "--run", run, "--id", window[0], "--local",
-                                                                "--locale", locale, "--voice", f"{speaker['key']}={base[base.index('--checkpoint') + 1]}", "--apply"],
-                          cwd=self.work_root)
-                for unit in window:                         # the copies kept from before this render no longer belong to this audio
-                    for stale in ("tts-raw-before-trim", "tts-before-speed"):
-                        (run / stale / f"{unit}.wav").unlink(missing_ok=True)
-                done.append(window[0])
+                progress = (T(f"第 {index + 1} / {len(windows)} 句", f"sentence {index + 1} of {len(windows)}") if backend == "mlx"
+                            else T(f"第 {index + 1} / {len(windows)} 批", f"batch {index + 1} of {len(windows)}"))
+                self.worker(record, T(f"{name}重配", f"{name.en} re-dub"), progress)
+                command = [base[0], EXP / "repair_sentence.py", "--run", run, "--id", first, "--locale", locale,
+                           "--backend", backend, "--voice", f"{profile['speakerKey']}={checkpoint}", "--python", base[0],
+                           "--seed", str(profile["seed"]), "--repair-round", tag, sha_flag, profile["modelSha256"], "--apply"]
+                receipt = self.step(record, f"重配 {locale} {first}", command, cwd=self.work_root)
+                try:
+                    repaired = json.loads(receipt.strip().splitlines()[-1])["repairedIds"]
+                except (ValueError, KeyError, IndexError, TypeError) as exc:
+                    raise StageError("process", f"{first} 没有有效的重配收据", stageName=f"{name}重配") from exc
+                if repaired != window or not all((run / "tts" / f"{unit}.wav").is_file() for unit in window):
+                    raise StageError("process", f"{first} 的重配收据或音频与请求不一致", stageName=f"{name}重配")
+                if first not in done:
+                    done.append(first)
                 self.save(record)
+            # Only committed takes have retired their backups. Leave every other raw copy in place
+            # until the whole request has succeeded and the next merge can start from raw audio.
+            self.restore_raw(run)
             todo["rerenderedIds"] = sorted({unit for window in windows for unit in window})
         todo["state"] = "done"
         self.save(record)
@@ -1679,7 +1816,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def apply_kickoff(self, record: dict, item: dict) -> tuple[str, str]:
         decision, source = item["decision"], record["source"]
-        if decision["bindings"] != self.kickoff_bindings(record):
+        # A submission made before the switch was about the Torch voices the old page offered.
+        legacy = decision["bindings"] != self.kickoff_bindings(record)
+        if legacy and decision["bindings"] != self.kickoff_bindings(record, legacy=True):
             raise StageError("stale", T("来源文件或页面给出的默认选项在提交后变了", "The source file, or the defaults the page offered, changed after the decision was submitted"))
         payload = decision["payload"]
         chosen, window = payload["decisions"], payload["window"]
@@ -1687,7 +1826,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             raise StageError("unsupported", T("片段形态还不能自动处理，请在生产机上按 runbook 手工开工", "Clips can't be processed automatically yet; please start by hand on the production machine, following the runbook"))
         if abs(window["start"]) > 0.01 or abs(window["end"] - source["durationSeconds"]) > 0.01:
             raise StageError("unsupported", T("目前只能自动处理整段媒体；改了起止时间就要在生产机上手工处理", "Only the whole file can be processed automatically for now; a changed start or end has to be handled by hand on the production machine"))
-        speaker = next((o for o in self.speaker_options() if o["value"] == chosen.get("speakerId")), None)
+        options, profiles = self.available_voices("torch" if legacy else self.tts_runtime())
+        speaker = next((o for o in options if o["value"] == chosen.get("speakerId")), None)
         if not speaker or any(locale not in speaker["locales"] for locale in chosen["locales"]) or not speaker["checkpointReady"]:
             raise StageError("unsupported", T("所选讲员的声音不支持某种语言，或声音文件还没有就位", "The chosen speaker's voice does not support one of the languages, or the voice file is not in place"))
         passages = self.kickoff_passages(record, payload)
@@ -1695,10 +1835,11 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         review_gates.write_json(path, {
             "schemaVersion": "weekly-auto-kickoff-v1", "production": record["production"], "humanApproval": not record.get("rehearsal"),
             "rehearsal": bool(record.get("rehearsal")), "decisions": chosen, "title": payload["title"], "window": window,
-            "passages": passages,
+            "passages": passages, "ttsIdentity": profiles[speaker["value"]],
             "deliverables": payload["deliverables"], "changedFromDefaults": payload.get("changedFromDefaults", []),
             "sourceMediaSha256": source["sha256"], "decidedBy": item["reviewer"], "decidedAt": item["receivedAt"],
             "decisionId": item["decisionId"], "authority": self.config["authorizations"]["pageDecisions"]})
+        record["ttsIdentity"] = profiles[speaker["value"]]
         record["episode"].update(speaker=speaker["label"], title=payload["title"]["titles"].get("zh-Hans") or record["episode"].get("title"))
         following = {"rerun": T("按填写的经文段重做读经标记，英文表出新一版后再请批准", "the Scripture marks are redone for the passages entered, and a new version of the English transcript then comes for approval"),
                      "not_applied_english_already_approved": T("英文表已经批准，读经标记没有按新填的经文段重做", "the English transcript was already approved, so the Scripture marks were not redone for the newly entered passages"),
