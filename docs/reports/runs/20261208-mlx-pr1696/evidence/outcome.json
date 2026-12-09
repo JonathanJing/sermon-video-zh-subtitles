@@ -1,0 +1,10 @@
+{
+  "status": "passed",
+  "exitCode": 0,
+  "delivery": "test",
+  "humanApproval": false,
+  "productionEligible": false,
+  "startedAt": "2026-12-08T23:55:08.366995+00:00",
+  "finishedAt": "2026-12-08T23:55:41.956155+00:00",
+  "endedAt": "2026-12-08T23:55:41.956155+00:00"
+}
