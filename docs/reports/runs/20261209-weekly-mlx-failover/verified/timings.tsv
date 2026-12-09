@@ -1,0 +1,6 @@
+stage	seconds
+test_before_submit_really_renders_locally[before_admission]	9.391
+test_before_submit_really_renders_locally[after_sync]	9.138
+test_interrupted_render_reconciles_the_original_job[False-4]	11.146
+test_interrupted_render_reconciles_the_original_job[True-4]	18.587
+test_interrupted_return_then_real_repair	16.394
