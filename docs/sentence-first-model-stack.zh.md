@@ -8,7 +8,7 @@
 
 ## L3 本机配音（2026-12-08 起的新任务）
 
-默认运行时是 `~/tts-runtime/mlx/venv/bin/python`，使用 mlx-audio 0.6.10 和 mlx 0.32.5。每位讲员的原始权重由[讲员 Registry](../config/speaker-voice-registry.json)登记，转换后的完整 SHA-256 由 [`tts_identity.py`](../experiments/sentence-first-agent/tts_identity.py) 的 `MLX_8BIT_SHA256` 按原始 SHA-256 查询。目录名使用原始哈希前缀，加载时用 `--expect-model-sha256` 核对转换后的 `model.safetensors`。
+默认运行时是 `~/tts-runtime/mlx/venv/bin/python`，使用 mlx-audio 0.6.10 和 mlx 0.32.5；运行时和三位讲员的 8bit 权重用 `tools/ops/bootstrap_mlx_tts.py` 一次准备好（`--check` 只校验，`--from-host` 从已有转换的 Mac 拷）。周六自动周更默认把这步放到渲染机（`local.json` 的 `ttsHost`），见[周六自动开工](weekly-auto-production.zh.md#l3-在渲染机上跑默认-mbp14)。每位讲员的原始权重由[讲员 Registry](../config/speaker-voice-registry.json)登记，转换后的完整 SHA-256 由 [`tts_identity.py`](../experiments/sentence-first-agent/tts_identity.py) 的 `MLX_8BIT_SHA256` 按原始 SHA-256 查询。目录名使用原始哈希前缀，加载时用 `--expect-model-sha256` 核对转换后的 `model.safetensors`。
 
 | 讲员键 | 原权重前缀 | MLX 8bit 权重前缀 |
 |---|---|---|

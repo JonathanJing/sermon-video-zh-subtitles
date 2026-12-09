@@ -44,6 +44,7 @@
 | 云同步 | LaunchAgent `org.sermonvideo.weekly-auto.cloud-sync`，每 15 秒把本期审核任务和页面点名的媒体推到审核站；原始视频以 `source/episode.mp4` 一份上传 | 日志同目录 `cloud-sync.log` |
 | tailnet 入口 | `tailscale serve --bg --https=8444 http://127.0.0.1:8444`，仅 tailnet 内可见的 HTTPS | `tailscale serve status` |
 | 本机设置 | 产物所在的检出、端口、Python、tailnet 地址、对齐 runtime 路径与设备；不进 Git | `~/Library/Application Support/org.sermonvideo.weekly-auto/local.json` |
+| L3 渲染机（2026-12-09 起默认 mbp14） | 配音在另一台 Mac 上跑；生产机只同步脚本、口播稿和已完成的句子，跑完拉回并按清单核对 | `local.json` 的 `ttsHost`／`ttsRemoteRoot`／`ttsRemotePython`／`ttsRemoteRuntime`；渲染机上的 `~/sfa-l3`、`~/tts-runtime` |
 | Cohere runtime（默认） | 独立 Python 3.11 + `transformers` main 分支 + torch；权重约 4.3 GB | `local.json` 的 `coherePython`（或用 `COHERE_PYTHON`）、`cohereDevice`（默认 `mps`） |
 | WhisperX runtime（回退） | 独立 Python 3.11 + `whisperx==3.8.6` + torch 2.8；模型缓存约 3.3 GB | `local.json` 的 `whisperxPython`（或用 `WHISPERX_PYTHON`） |
 
@@ -60,6 +61,32 @@
 ```
 
 `agents install` 会读出本机的 tailnet 名称并写进 `local.json` 和审核服务的启动参数；`agents uninstall` 卸载两个 LaunchAgent，不动产物。更新代码：在部署 worktree 里 `git fetch origin dev && git checkout --detach origin/dev`，把 Cohere runtime 的绝对路径写进 `local.json` 的 `coherePython`（默认后端），再运行一次 `agents install`（它会重启驱动；正在做的阶段从已有产物续跑，已配好的句子不会重配）。回退到 WhisperX 时把 `transcription.timelineBackend` 改成 `whisperx` 并写 `whisperxPython`。
+
+## L3 在渲染机上跑（默认 mbp14）
+
+同一份 413 句输入，mbp14（M5 Max）的 MLX 逐句流式是 mbp16 的 3.0×，三语渲染 76.5 → 25.4 分钟（[20261208-mlx-sermon-ab](reports/runs/20261208-mlx-sermon-ab/RETROSPECTIVE.md)）。周更默认把 Layer 3 放到渲染机，生产记录、审核页和发布仍留在生产机。
+
+渲染机准备一次（在渲染机上跑；它自己也是手工逐句线的配音机）：
+
+```bash
+tools/ops/bootstrap_mlx_tts.py            # 建 ~/tts-runtime/mlx/venv，装 mlx 0.32.5 / mlx-audio 0.6.10，准备并校验三位讲员的 8bit 权重
+tools/ops/bootstrap_mlx_tts.py --check    # 只检查，不一致退出码 1
+tools/ops/bootstrap_mlx_tts.py --from-host mbp16   # 本机没有源权重时，从已有转换的 Mac 拷
+```
+
+生产机 `local.json` 加上四项（`agents install` 会保留未列出的键）：
+
+```json
+{"ttsHost": "jonathans-mbp-14", "ttsRemoteRoot": "~/sfa-l3",
+ "ttsRemotePython": "~/tts-runtime/mlx/venv/bin/python", "ttsRemoteRuntime": "~/tts-runtime"}
+```
+
+- 每个语言开跑前，驱动把渲染脚本（逐个按 SHA-256 核对）、`config/speaker-voice-registry.json`、`speech.jsonl` 和已完成的句子同步到渲染机的 `~/sfa-l3/runs/<run>/`；渲染锁和 8 GiB 内存门在渲染机上判断。
+- 跑完拉回 `tts/`，核对 manifest 的讲员、转换权重哈希、seed、temperature、maxTokens、流式间隔和每句 WAV 哈希；任一不符这一语不算完成，报 `identity`。
+- 听审退回的单句重配也在渲染机上跑，只把新句拉回。
+- 渲染机连不上时这一语以 `process` 失败，通知会写是哪台机器；叫醒后按已有产物续跑，已配好的句子跳过。
+- 回退到生产机本机：删掉 `ttsHost`，再 `agents install`；不用改代码。
+- 手工逐句 run 不受影响：不带 `ttsHost` 时行为和以前一样，`tools/ops/tts_remote.py run --run <目录> --host <机器> ...` 可以手动在渲染机上跑一次并校验。
 
 Cohere runtime 不能装进部署 worktree 的 `.venv`；用独立 Python 3.11（默认后端）：
 

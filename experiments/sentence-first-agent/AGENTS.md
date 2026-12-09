@@ -487,6 +487,8 @@ python3 $EXP/preflight.py --stage full --run $RUN --locale <locale> --english-pa
 
 本机默认用 Qwen3-TTS 12Hz 1.7B Base（Registry `fd4b254…`）各讲员微调后的 MLX 8bit 转换权重。`tts_mlx.py` 流式写入每句临时 WAV，验证后再放到 `<id>.wav`。每次只加载一位讲员的权重。双讲员对同一个 `$RUN/tts` 分别执行以下命令，每次都换成对应的 `SPEAKER` 和 `CKPT`。
 
+运行时和权重用一键脚本准备（新机器不用再手工拷权重、建 venv）：`tools/ops/bootstrap_mlx_tts.py` 建 `~/tts-runtime/mlx/venv`（Python 3.11.16 + mlx 0.32.5 + mlx-audio 0.6.10），并按 `tts_identity.MLX_8BIT_SHA256` 转换或校验三位讲员的 8bit 权重；`--check` 只检查，`--from-host mbp16` 从已有转换的 Mac 拷，`--dry-run` 只打印计划。周六自动周更默认把 Layer 3 放到渲染机（`local.json` 的 `ttsHost`，驱动负责同步脚本/口播稿、拉回并核对 manifest），见[周六自动开工](../../docs/weekly-auto-production.zh.md#l3-在渲染机上跑默认-mbp14)；下面手工命令仍在本机跑。
+
 2026-12-08 的 M1 Max 八句样本中，MLX 合成 39.04 秒音频用时 15.52 秒，加载 2.07 秒，峰值 6.59 GB。整期数据以实际运行日志为准。
 
 先用 Eric 的配置示范取出登记哈希与预检。Steve 用 `steve_bang_lee` 和 `checkpoint-b480bc6a-mlx8bit`，John 用 `john_thomas` 和 `checkpoint-3f722b17-mlx8bit`。
