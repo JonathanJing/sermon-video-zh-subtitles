@@ -86,6 +86,7 @@ tools/ops/bootstrap_mlx_tts.py --from-host mbp16   # 本机没有源权重时，
 - 听审退回的单句重配也在渲染机上跑，只把新句拉回。
 - 渲染机连不上时，这一语改在本机渲染并发通知（生产记录里记 `tts.remote.fallback`），下一轮仍默认用渲染机；叫醒它之后按已有产物续跑，已配好的句子跳过。
 - 回退到生产机本机：删掉 `ttsHost`，再 `agents install`；不用改代码。
+- **同一时间只开一路**：周更在渲染机上用的是 `~/sfa-l3/artifacts/.tts-render.lock`，在渲染机手工跑逐句渲染用的是仓库自己的锁，两边不互斥。周更正在渲染时不要在渲染机上再手工开一路 MLX；每路实测峰值约 4 GB，两路会互相拖慢。
 - 手工逐句 run 不受影响：不带 `ttsHost` 时行为和以前一样，`tools/ops/tts_remote.py run --run <目录> --host <机器> ...` 可以手动在渲染机上跑一次并校验。
 
 Cohere runtime 不能装进部署 worktree 的 `.venv`；用独立 Python 3.11（默认后端）：
