@@ -3,6 +3,7 @@
 The Claude CLI, the TTS renderer, the merge and the route's deterministic helpers are replaced; the
 driver, the gate store, translate_parts.py and opus_tasks.py run for real.
 """
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -14,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "ops"))
 import weekly_auto  # noqa: E402
 from test_weekly_auto import BASE, REVIEWER, Notifier, Opener, Run, kickoff_payload, start, submit  # noqa: E402
-from weekly_auto_helpers import missing_english  # noqa: E402
+from weekly_auto_helpers import install_voice, missing_english  # noqa: E402
 
 NAME = "20261121-sermon"
 
@@ -73,29 +74,45 @@ class TrackRun(Run):
             return done()
         if script in ("tts_sentences.py", "tts_mlx.py"):
             run = Path(arg("--speech")).parent
+            mlx = script == "tts_mlx.py"
             if "--dry-run" in command:
                 ok = self.memory.pop(0) if self.memory else True
                 if ok == "busy":                              # render_lock.py refuses before anything else is looked at
                     return subprocess.CompletedProcess(command, 1, stdout="", stderr="another TTS renderer is running (pid 4242, out /x/tts); the laptop allows one model copy.")
-                return done(0 if ok else 1, json.dumps({"memoryAdmission": {"device": "mlx", "availableGiB": 20.0 if ok else 9.5, "requiredGiB": 8.0, "pass": ok}}) + "\n")
+                return done(0 if ok else 1, json.dumps({"memoryAdmission": {"device": "mlx" if mlx else "mps", "availableGiB": 20.0 if ok else 6.5,
+                                                                            "requiredGiB": float(arg("--min-available-gib")), "pass": ok}}) + "\n")
             self.tts = command
             self.count["tts"][run.name] = self.count["tts"].get(run.name, 0) + 1
-            Path(arg("--out")).mkdir(parents=True, exist_ok=True)
+            out = Path(arg("--out"))
+            out.mkdir(parents=True, exist_ok=True)
             ids = [json.loads(line)["id"] for line in (run / "speech.jsonl").read_text().splitlines()]
-            for unit in ids:
-                (Path(arg("--out")) / f"{unit}.wav").write_bytes(b"dub")
-            with (Path(arg("--out")) / "tts-log.jsonl").open("a") as handle:
-                for unit in ids:
-                    handle.write(json.dumps({"id": unit, "seconds": 1.0, "seed": 7, "voice": "eric_pilot"}) + "\n")
+            pending = [unit for unit in ids if not (out / f"{unit}.wav").exists()]
+            with (out / "tts-log.jsonl").open("a") as handle:
+                for unit in pending:
+                    (out / f"{unit}.wav").write_bytes(b"dub")
+                    identity = {"modelSha256": arg("--expect-model-sha256"), "voice": "eric_pilot"} if mlx else {"batchSize": len(pending)}
+                    handle.write(json.dumps({"id": unit, "seconds": 1.0, "seed": 7, **identity}) + "\n")
+            if not mlx:
+                size = int(arg("--batch-size"))
+                with (out / "tts-batches.jsonl").open("a") as log:
+                    for index in range(0, len(pending), size):
+                        window = pending[index:index + size]
+                        log.write(json.dumps({"ids": window, "batchSize": len(window), "seed": 7}) + "\n")
             return done(out='{"rendered": true}\n')
         if script == "repair_sentence.py":
             run = Path(arg("--run"))
             self.repair = command
-            unit = arg("--id")
-            self.count["repair"].setdefault(run.name, []).append([unit])
+            window = [arg("--id")]
+            if arg("--backend") == "torch":
+                batches = (run / "tts" / "tts-batches.jsonl").read_text().splitlines()
+                window = next(batch["ids"] for batch in map(json.loads, batches) if arg("--id") in batch["ids"])
+            self.count["repair"].setdefault(run.name, []).append(window)
             spoken = {json.loads(line)["id"]: json.loads(line)["spokenText"] for line in (run / "speech.jsonl").read_text().splitlines()}
-            (run / "tts" / f"{unit}.wav").write_bytes(f"again {spoken[unit]}".encode())
-            return done(out='{"repaired": true}\n')
+            for unit in window:
+                (run / "tts" / f"{unit}.wav").write_bytes(f"again {spoken[unit]}".encode())
+                for folder in ("tts-raw-before-trim", "tts-before-speed"):
+                    (run / folder / f"{unit}.wav").unlink(missing_ok=True)
+            return done(out=json.dumps({"repairedIds": window}) + "\n")
         if script == "finish_run.py":
             run = Path(arg("--run"))
             n = self.count["finish"][run.name] = self.count["finish"].get(run.name, 0) + 1
@@ -128,22 +145,19 @@ def make(tmp_path, monkeypatch):
     # environment variable keeps the test from depending on what the machine has set
     monkeypatch.setenv("COHERE_PYTHON", sys.executable)
 
-    def build(**run_options):
+    def build(backend=None, **run_options):
         config = json.loads((ROOT / "config" / "weekly-sermon-auto.json").read_text(encoding="utf-8"))
         config["source"]["minBytes"] = 1000
         config["automation"]["through"] = "tracks"
         path = tmp_path / "config.json"
         path.write_text(json.dumps(config))
-        (tmp_path / "ckpt" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
-        mlx_checkpoint = tmp_path / "ckpt" / "checkpoint-75d28-mlx8bit"
-        mlx_checkpoint.mkdir(parents=True, exist_ok=True)
-        (mlx_checkpoint / "model.safetensors").write_bytes(b"mlx-weights")
-        # the kickoff page looks for the voice in ~/tts-runtime or here, not in ttsRuntime; put it here so the test does not depend on the home folder
-        (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
+        install_voice(monkeypatch, tmp_path / "ckpt", backend or "mlx")
         driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": BASE, "ttsPython": "tts-python", "ttsMlxPython": "tts-mlx-python", "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable, "coherePython": sys.executable},
                                     run=TrackRun(**run_options), opener=Opener(), notifier=Notifier(), python=sys.executable,
                                     sleep=lambda seconds: None)
         driver.code_root = tmp_path
+        if backend:
+            driver.local["ttsBackend"] = backend
         return driver
     return build
 
@@ -177,6 +191,9 @@ def test_after_the_english_table_the_run_goes_on_to_three_track_reviews(make, tm
     assert [part for part in sfa if part.startswith(("ko=", "es="))] == [f"ko={NAME}-ko", f"es={NAME}-es"]
     tts = run.tts
     assert tts[0] == "tts-mlx-python" and tts[tts.index("--checkpoint") + 1].endswith("checkpoint-75d28-mlx8bit")
+    assert tts[tts.index("--expect-model-sha256") + 1] == record["ttsIdentity"]["modelSha256"]
+    assert record["ttsIdentity"]["modelSha256"] == hashlib.sha256(b"mlx-weights").hexdigest()
+    assert record["ttsIdentity"]["sourceCheckpointSha256"].startswith("75d28ce6")
     assert "--batch-size" not in tts and "--device" not in tts and "--gap" in run.finish
     # the sync ladder: Chinese needed both rewrites, Spanish one, Korean was rewritten before its first render
     assert run.count["tts"] == {f"{NAME}-zh": 3, f"{NAME}-ko": 1, f"{NAME}-es": 2}
@@ -272,7 +289,7 @@ def test_too_little_memory_waits_and_tries_again(make):
     record = approve_layer1(driver)
     assert record["stages"]["l3.tts.zh-Hans"]["state"] == "waiting" and record["state"] == "running"
     message = driver.notifier().messages[-1]
-    assert message.title == "[同行] 配音没有开始 · 内存不够" and "9.5 GiB" in message.body and "8 GiB" in message.body
+    assert message.title == "[同行] 配音没有开始 · 内存不够" and "6.5 GiB" in message.body and "8 GiB" in message.body
     record = driver.advance(NAME)
     assert record["stages"]["l3.tts.zh-Hans"]["state"] == "done" and record["stages"]["wait.tracks"]["state"] == "waiting"
     assert driver.notifier().titles().count("[同行] 配音没有开始 · 内存不够") == 1
@@ -352,6 +369,8 @@ def test_a_track_sent_back_is_reworded_rendered_again_and_shown_again(make, tmp_
     calls = driver.run_command
     assert calls.count["repair"] == {f"{NAME}-zh": [["s0002"], ["s0006"]]}, "only the sentences the reviewer marked, one each"
     assert calls.repair[0] == "tts-mlx-python" and calls.repair[calls.repair.index("--voice") + 1].startswith("eric_") and "--apply" in calls.repair
+    assert calls.repair[calls.repair.index("--repair-round") + 1] == "r1" and calls.repair[calls.repair.index("--backend") + 1] == "mlx"
+    assert calls.repair[calls.repair.index("--expect-model-sha256") + 1] == record["ttsIdentity"]["modelSha256"]
     assert calls.count["tts"][f"{NAME}-zh"] == 1 and calls.count["finish"][f"{NAME}-zh"] == 2, "no full render; one more merge"
     # the merge starts from what the renderer wrote: nothing trimmed or sped up twice
     assert not list((run / "tts-raw-before-trim").glob("*.wav")) and not (run / "speed-fit.json").exists()
@@ -451,6 +470,125 @@ def test_a_request_for_changes_about_another_version_of_the_track_repairs_nothin
     assert "repairs" not in record and driver.run_command.count["repair"] == {}
     assert driver.store.pending(NAME) == [] and driver.notifier().titles()[-2:] == ["[同行] 决定没有生效 · 西班牙语音轨", "[同行] 可审 · 西班牙语音轨"]
     assert driver.store.descriptor(NAME, "l3.review.es", REVIEWER)["revision"] == 2, "the track as it is now is put in front of the reviewer"
+
+
+def test_torch_repair_uses_the_original_batch_even_after_local_config_changes(make, tmp_path, monkeypatch):
+    driver = to_track_reviews(make, backend="torch")
+    install_voice(monkeypatch, tmp_path / "ckpt", "mlx")
+    driver.local["ttsBackend"] = "mlx"
+    approve_track(driver, "zh-Hans", verdict="changes_requested", issueIds=["s0002", "s0006"],
+                  rows={"s0002": mark("改成 那城有神的荣耀", "translation"), "s0006": mark("有杂音", "audio")})
+    record = driver.advance(NAME)
+    calls = driver.run_command
+    ids = [f"s{i:04d}" for i in range(1, 7)]
+    assert calls.count["repair"] == {f"{NAME}-zh": [ids]}
+    assert calls.repair[0] == "tts-python" and calls.repair[calls.repair.index("--backend") + 1] == "torch"
+    assert calls.repair[calls.repair.index("--expect-checkpoint-sha256") + 1].startswith("75d28ce6")
+    assert "--expect-model-sha256" not in calls.repair
+    assert record["repairs"]["zh-Hans"][0]["rerenderedIds"] == ids
+    assert (driver.locale_run(record, "zh-Hans") / "tts/s0002.wav").read_bytes() == "again 那城有神的荣耀".encode()
+
+
+def old_production(driver):
+    record = {"production": NAME, "stages": {}}
+    folder = driver.store.production_dir(NAME)
+    weekly_auto.review_gates.write_json(folder / "kickoff.json", {"decisions": {"locales": ["zh-Hans", "ko"], "speakerId": "eric_geiger"}})
+    out = driver.locale_run(record, "zh-Hans") / "tts"
+    out.mkdir(parents=True)
+    return record, out
+
+
+def test_old_production_uses_another_completed_tracks_backend_and_rejects_mixed_runs(make, tmp_path, monkeypatch):
+    driver = make()
+    install_voice(monkeypatch, tmp_path / "ckpt", "torch")
+    record, out = old_production(driver)
+    (out / "tts-batches.jsonl").write_text('{"ids":["s0001"],"batchSize":1,"seed":7}\n')
+    (out / "s0001.wav").write_bytes(b"torch")
+    command = driver.tts_command(record, "ko")
+    assert command[1].name == "tts_sentences.py" and command[command.index("--batch-size") + 1] == "8"
+    assert driver.store.production(NAME)["ttsIdentity"]["backend"] == "torch"
+    (out / "s0002.wav").write_bytes(b"interrupted before batch log")
+    with pytest.raises(weekly_auto.StageError, match="批次记录和 WAV"):
+        driver.tts_command(record, "ko")
+    (out / "s0002.wav").unlink()
+    other = driver.locale_run(record, "ko") / "tts"
+    other.mkdir(parents=True)
+    (other / "tts-log.jsonl").write_text('{"id":"s0001","modelSha256":"other"}\n')
+    with pytest.raises(weekly_auto.StageError, match="混用"):
+        driver.tts_command(record, "ko")
+
+
+def test_resume_rejects_unbound_audio_and_different_mlx_weights_or_settings(make):
+    driver = make()
+    record, out = old_production(driver)
+    (out / "s0001.wav").write_bytes(b"orphan")
+    with pytest.raises(weekly_auto.StageError, match="配音身份"):
+        driver.tts_command(record, "ko")
+    manifest = out / "tts-mlx-manifest.json"
+    manifest.write_text(json.dumps({"modelSha256": "wrong-model"}))
+    with pytest.raises(weekly_auto.StageError, match="权重"):
+        driver.tts_command(record, "ko")
+    manifest.write_text(json.dumps({"seed": 9}))
+    with pytest.raises(weekly_auto.StageError, match="seed"):
+        driver.tts_command(record, "ko")
+    assert "ttsIdentity" not in record
+
+
+def test_extra_wav_cannot_mask_missing_sentence_on_resume(make):
+    driver = make()
+    record, out = old_production(driver)
+    voice = driver.available_voices("mlx")[1]["eric_geiger"]
+    (out / "tts-log.jsonl").write_text(json.dumps({"id": "s0001", "modelSha256": voice["modelSha256"]}) + "\n")
+    (out / "s0001.wav").write_bytes(b"keep")
+    (out / "s9999.wav").write_bytes(b"extra")
+    (out.parent / "speech.jsonl").write_text('{"id":"s0001"}\n{"id":"s0002"}\n')
+    assert driver.stage_l3_tts(record, "zh-Hans") == "done"
+    assert (out / "s0001.wav").read_bytes() == b"keep" and (out / "s0002.wav").read_bytes() == b"dub"
+
+
+def test_preflight_must_confirm_the_memory_gate_before_rendering(make):
+    driver = make()
+    record, out = old_production(driver)
+    (out.parent / "speech.jsonl").write_text('{"id":"s0001"}\n')
+    record["ttsIdentity"] = driver.available_voices("mlx")[1]["eric_geiger"]
+
+    def unknown_memory(command, **kwargs):
+        assert "--dry-run" in command and "--expect-model-sha256" in command
+        return subprocess.CompletedProcess(command, 0, stdout='{"memoryAdmission":{"pass":null,"availableGiB":null}}\n', stderr="")
+
+    driver.run_command = unknown_memory
+    with pytest.raises(weekly_auto.StageError, match="可用内存读数"):
+        driver.stage_l3_tts(record, "zh-Hans")
+
+
+def test_bad_repair_receipt_keeps_backups_and_retry_uses_same_round(make):
+    driver = make()
+    record, out = old_production(driver)
+    voice = driver.available_voices("mlx")[1]["eric_geiger"]
+    (out / "tts-log.jsonl").write_text(json.dumps({"id": "s0001", "modelSha256": voice["modelSha256"]}) + "\n")
+    (out.parent / "speech.jsonl").write_text('{"id":"s0001","spokenText":"new"}\n')
+    (out / "s0001.wav").write_bytes(b"old")
+    backup = out.parent / "tts-raw-before-trim/s0001.wav"
+    backup.parent.mkdir()
+    backup.write_bytes(b"raw")
+    repair = {"state": "queued", "round": "r3", "worded": {"retranslate": [], "rerender": ["s0001"]}}
+    record["repairs"] = {"zh-Hans": [repair]}
+    real = driver.run_command
+
+    def wrong_receipt(command, **kwargs):
+        if Path(command[1]).name == "repair_sentence.py":
+            assert command[command.index("--repair-round") + 1] == "r3"
+            return subprocess.CompletedProcess(command, 0, stdout='{"repairedIds":["s0003"]}\n', stderr="")
+        return real(command, **kwargs)
+
+    driver.run_command = wrong_receipt
+    with pytest.raises(weekly_auto.StageError, match="重配收据"):
+        driver.stage_l3_repair(record, "zh-Hans")
+    assert not repair["rendered"] and backup.read_bytes() == b"raw" and (out / "s0001.wav").read_bytes() == b"old"
+    driver.run_command = real
+    assert driver.stage_l3_repair(record, "zh-Hans") == "done"
+    assert real.repair[real.repair.index("--repair-round") + 1] == "r3"
+    assert repair["rerenderedIds"] == ["s0001"] and (out / "s0001.wav").read_bytes() == b"again new" and not backup.exists()
 
 
 def test_before_a_new_merge_every_sentence_is_the_audio_the_renderer_wrote(make, tmp_path):

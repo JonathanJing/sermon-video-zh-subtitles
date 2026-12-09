@@ -157,12 +157,19 @@ def test_review_player_embeds_rows_flags_and_audio(tmp_path):
 
 def test_repair_plans_one_sentence_on_mlx(tmp_path, capsys):
     mod = load("repair_sentence")
-    run = tmp_path / "run"
-    (run / "tts").mkdir(parents=True)
-    (run / "speech.jsonl").write_text(json.dumps({"id": "s0002", "spokenText": "x", "language": "zh-Hans",
-                                                    "speaker": "eric_pilot"}) + "\n")
-    (run / "tts" / "s0002.wav").write_bytes(b"old")
+    run, *_ = _make_run(tmp_path)
+    out = run / "tts"
+    out.mkdir()
+    (out / "s0002.wav").write_bytes(b"old")
+    take = {"modelSha256": "a" * 64, "repairRound": "r1"}
+    (out / "tts-mlx-manifest.json").write_text(json.dumps({"sentences": {"s0002": take}}))
     assert mod.main(["--run", str(run), "--id", "s0002", "--checkpoint", str(tmp_path / "mlx")]) == 0
-    plan = json.loads(capsys.readouterr().out.splitlines()[0]) if False else None
-    assert "plan only" in capsys.readouterr().out or (run / "tts" / "s0002.wav").read_bytes() == b"old"
-    assert (run / "tts" / "s0002.wav").exists(), "no --apply must not delete the take"
+    output = capsys.readouterr().out
+    plan = json.loads(output.splitlines()[0])
+    assert "plan only" in output and plan["mode"] == "mlx" and plan["ids"] == ["s0002"]
+    assert plan["locale"] == "es" and plan["repairRound"] != "r1"
+    command = plan["command"]
+    assert Path(command[1]).name == "tts_mlx.py" and "--batch-size" not in command
+    assert command[command.index("--expect-model-sha256") + 1] == take["modelSha256"]
+    assert (out / "s0002.wav").read_bytes() == b"old"
+    assert not list(run.glob(".tts-repair-*"))

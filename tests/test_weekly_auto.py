@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "ops"))
 import review_gates  # noqa: E402
 import weekly_auto  # noqa: E402
-from weekly_auto_helpers import (SENTENCES, fake_align, missing_english, write_cohere, write_text_pass,  # noqa: E402
+from weekly_auto_helpers import (SENTENCES, fake_align, install_voice, missing_english, write_cohere, write_text_pass,  # noqa: E402
                                  write_transcript, write_wav)
 
 FOLDER = "1PsAKaZhYCXsNfzYFkFBTng66N1tPw1sF"
@@ -117,15 +117,15 @@ class Run:
 
 
 @pytest.fixture
-def driver(tmp_path):
+def driver(tmp_path, monkeypatch):
     config = json.loads((ROOT / "config" / "weekly-sermon-auto.json").read_text(encoding="utf-8"))
     config["source"]["minBytes"] = 1000
     config["automation"]["through"] = "layer1"            # these tests cover the stretch up to the English table
     path = tmp_path / "config.json"
     path.write_text(json.dumps(config))
-    (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True)
+    install_voice(monkeypatch, tmp_path / "artifacts" / "model-routing" / "macbook-tts")
     return weekly_auto.Driver(tmp_path, config_path=path,
-                              local={"reviewBaseUrl": BASE, "whisperxPython": sys.executable,
+                              local={"reviewBaseUrl": BASE, "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable,
                                      "coherePython": sys.executable},
                               run=Run(), opener=Opener(),
                               notifier=Notifier(), python=sys.executable, sleep=lambda seconds: None,
@@ -643,9 +643,9 @@ def voices_only_at(driver, tmp_path, monkeypatch, *, home_voice: bool) -> Path:
     home = tmp_path / "home"
     (home / "tts-runtime").mkdir(parents=True)
     if home_voice:
-        (home / "tts-runtime" / "checkpoint-75d28").mkdir()
+        install_voice(monkeypatch, home / "tts-runtime")
     monkeypatch.setenv("HOME", str(home))
-    (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").rmdir()
+    (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28-mlx8bit" / "model.safetensors").unlink()
     runtime = tmp_path / "voices"
     runtime.mkdir()
     driver.local["ttsRuntime"] = str(runtime)
@@ -656,11 +656,11 @@ def test_a_voice_only_at_tts_runtime_is_offered_as_ready_and_the_kickoff_is_acce
     """local.json's ttsRuntime is where dubbing looks first; the kickoff page looked only in ~/tts-runtime and refused
     every kickoff on a machine whose voices live elsewhere."""
     runtime = voices_only_at(driver, tmp_path, monkeypatch, home_voice=False)
-    (runtime / "checkpoint-75d28").mkdir()
+    checkpoint = install_voice(monkeypatch, runtime)
     assert driver.checkpoint_folders() == [runtime, tmp_path / "artifacts" / "model-routing" / "macbook-tts"]
     sha = next(s for s in json.loads((ROOT / "config" / "speaker-voice-registry.json").read_text())["speakers"]
                if s["speakerId"] == "eric_geiger")["checkpoint"]["checkpointSha256"]
-    assert driver.checkpoint_dir(sha) == runtime / "checkpoint-75d28"
+    assert driver.checkpoint_dir(sha) == checkpoint
     name = start(driver)["production"]
     speaker = next(c for c in driver.store.descriptor(name, "l0.decisions", REVIEWER)["data"]["choices"] if c["key"] == "speakerId")
     assert speaker["value"] == "eric_geiger" and next(o for o in speaker["options"] if o["value"] == "eric_geiger")["checkpointReady"] is True
@@ -683,6 +683,51 @@ def test_a_voice_dubbing_would_not_find_is_not_offered_as_ready(driver, tmp_path
     outcome = driver.store.outcome(name, "l0.decisions", first["decisionId"])
     assert outcome["outcome"] == "failed" and "声音文件还没有就位" in outcome["message"]
     assert not (tmp_path / "artifacts/weekly-auto" / name / "kickoff.json").exists()
+
+
+def test_kickoff_rechecks_the_file_after_a_weight_or_precision_change(driver, tmp_path, monkeypatch):
+    runtime = voices_only_at(driver, tmp_path, monkeypatch, home_voice=False)
+    checkpoint = install_voice(monkeypatch, runtime)
+    ready = lambda: next(o["checkpointReady"] for o in driver.speaker_options() if o["value"] == "eric_geiger")
+    assert ready()
+    (checkpoint / "model.safetensors").write_bytes(b"bad-weights")
+    assert not ready()
+    install_voice(monkeypatch, runtime)
+    assert ready()
+    config = json.loads((checkpoint / "config.json").read_text())
+    config["quantization"]["group_size"] = 32
+    (checkpoint / "config.json").write_text(json.dumps(config))
+    assert not ready()
+
+
+def test_kickoff_checks_the_selected_backend_and_rejects_a_later_switch(driver, tmp_path, monkeypatch):
+    runtime = voices_only_at(driver, tmp_path, monkeypatch, home_voice=False)
+    install_voice(monkeypatch, runtime, "torch")
+    assert not next(o for o in driver.speaker_options() if o["value"] == "eric_geiger")["checkpointReady"]
+    install_voice(monkeypatch, runtime, "mlx")
+    name = start(driver)["production"]
+    submitted = submit(driver, name, "l0.decisions", kickoff_payload(driver, name))
+    driver.local["ttsBackend"] = "torch"       # both voices are present, so the ready flag stays true
+    assert next(o for o in driver.speaker_options() if o["value"] == "eric_geiger")["checkpointReady"]
+    driver.advance(name)
+    assert driver.store.outcome(name, "l0.decisions", submitted["decisionId"])["outcome"] == "rejected_stale"
+    assert driver.store.gate(name, "l0.decisions")["revision"] == 2
+
+
+def test_a_kickoff_submitted_before_migration_keeps_its_torch_voice(driver, tmp_path, monkeypatch):
+    install_voice(monkeypatch, tmp_path / "ckpt", "torch")
+    driver.local["ttsBackend"] = "torch"
+    record = start(driver)
+    name = record["production"]
+    old_choices = {"defaults": driver.config["defaults"], "titleRow": driver.title_row(record["sunday"]),
+                   "speakers": driver.speaker_options()}
+    driver.store.set_state(name, "l0.decisions", "open", bindings={
+        "sourceMediaSha256": record["source"]["sha256"], "defaultsConfigSha256": weekly_auto.json_sha(old_choices)})
+    submitted = submit(driver, name, "l0.decisions", kickoff_payload(driver, name))
+    del driver.local["ttsBackend"]
+    record = driver.advance(name)
+    assert driver.store.outcome(name, "l0.decisions", submitted["decisionId"])["outcome"] == "applied"
+    assert record["ttsIdentity"]["backend"] == "torch" and record["ttsIdentity"] == driver.kickoff(record)["ttsIdentity"]
 
 
 def test_a_production_created_before_whisperx_keeps_its_approved_l1(driver, tmp_path):

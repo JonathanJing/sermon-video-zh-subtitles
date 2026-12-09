@@ -229,11 +229,17 @@ def main() -> int:
     parser.add_argument("--expect-checkpoint-sha256",
                         help="refuse to start unless model.safetensors matches this Registry hash")
     parser.add_argument("--allow-concurrent", action="store_true",
-                        help="skip the one-renderer-at-a-time lock (component tests only; production never)")
+                        help="skip lock acquisition only in component tests or under a parent holding the lock")
     args = parser.parse_args()
     # One renderer at a time: a second MPS consumer on this 36 GiB machine slows the running
     # language and raises the driver peak (2026-11-21 measured 24.8 GB with a repair overlapping).
     lock = render_lock.acquire(args.out, label=f"tts:{args.device}", allow_concurrent=args.allow_concurrent)
+    # Also protect direct Torch/Spark invocations, including interrupted MLX v1 renders without a manifest.
+    log = args.out / "tts-log.jsonl"
+    if (args.out / "tts-mlx-manifest.json").exists() or (
+            log.is_file() and any("modelSha256" in json.loads(line)
+                                  for line in log.read_text(encoding="utf-8").splitlines() if line.strip())):
+        raise SystemExit("cannot resume an MLX render with Torch")
     rows = [json.loads(line) for line in args.speech.read_text(encoding="utf-8").splitlines() if line.strip()]
     rows = filter_by_speaker(rows, args.only_speaker)
     if args.only_ids_file:

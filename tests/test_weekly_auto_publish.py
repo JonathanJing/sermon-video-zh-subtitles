@@ -17,7 +17,7 @@ import weekly_auto  # noqa: E402
 import weekly_auto_publish as wp  # noqa: E402
 from test_weekly_auto import BASE, REVIEWER, Notifier, Opener, kickoff_payload, start, submit, trigger  # noqa: E402
 from test_weekly_auto_tracks import NAME, TrackRun, approve_track, mark  # noqa: E402
-from weekly_auto_helpers import missing_english  # noqa: E402
+from weekly_auto_helpers import install_voice, missing_english  # noqa: E402
 
 PAGE = "revelation-jesus-will-return-20261122"
 ORIGIN = "https://example.invalid"
@@ -177,10 +177,8 @@ def make(tmp_path, monkeypatch):
         config["automation"].update(through=through, poster=poster)
         path = tmp_path / "config.json"
         path.write_text(json.dumps(config))
-        (tmp_path / "ckpt" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
-        # the kickoff page looks for the voice in ~/tts-runtime or here, not in ttsRuntime; put it here so the test does not depend on the home folder
-        (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
-        driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": BASE, "ttsPython": "tts-python", "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable, "coherePython": sys.executable},
+        install_voice(monkeypatch, tmp_path / "ckpt")
+        driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": BASE, "ttsMlxPython": "tts-mlx-python", "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable, "coherePython": sys.executable},
                                     run=PublishRun(**run_options), opener=Opener(), notifier=Notifier(), python=sys.executable,
                                     sleep=lambda seconds: None)
         driver.code_root = tmp_path
