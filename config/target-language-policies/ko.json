@@ -1,91 +1,96 @@
 {
-  "schemaVersion": "sermon-target-language-policy-v1",
-  "sourceLocale": "en",
-  "translator": {
-    "model": "gpt-6.1-sol",
-    "reasoningEffort": "high",
-    "promptVersion": "sermon-target-language-translate-ko-v1"
-  },
-  "reviewer": {
-    "model": "gpt-6.1-sol",
-    "reasoningEffort": "medium",
-    "promptVersion": "sermon-target-language-review-ko-v2"
-  },
-  "batching": {
-    "batchSize": 1,
-    "workers": 1
-  },
-  "targetLocale": "ko",
-  "terminology": {
-    "seriesTableSha256": "28f57696fe90582478d26537119c5386c0bfc1ba46c6b50278deac77fba437ae",
-    "seriesNames": [
-      {
-        "source": "Revelation: The Comfort and Hope Jesus Brings",
-        "target": null,
-        "reviewStatus": "pending"
-      },
-      {
-        "source": "When Life Doesn’t Make Sense",
-        "target": null,
-        "reviewStatus": "pending"
-      },
-      {
-        "source": "A Study of the Book of Numbers",
-        "target": null,
-        "reviewStatus": "pending"
-      },
-      {
-        "source": "If I Had More Time",
-        "target": null,
-        "reviewStatus": "pending"
-      }
-    ],
-    "properNames": [
-      {
-        "source": "Eric Geiger",
-        "target": null,
-        "reviewStatus": "pending"
-      }
-    ]
-  },
-  "scripture": {
-    "editionId": "NKRV-1998",
-    "citationUseStatus": "pending",
-    "quoteCheckPolicy": "pending",
-    "referenceStyle": "Use book/chapter/verse references; exact edition text stays blocked until the citation rights and quote policy are resolved."
-  },
-  "languageReview": {
-    "pluginId": "ko-sermon-v1",
-    "implementationStatus": "pending",
-    "requiredChecks": [
-      "natural_korean",
-      "honorific_consistency",
-      "proper_name_transliteration",
-      "scripture_edition",
-      "number_reading",
-      "tts_segmentation"
-    ],
-    "registerRules": [
-      "Use a consistent natural public-sermon register.",
-      "Do not add honorifics or theological titles absent from the English source."
-    ]
-  },
-  "formatting": {
-    "speechRegister": "consistent_public_sermon_korean_pending_human_review",
-    "punctuationRules": [
-      "Use Korean punctuation for meaning and readability; do not infer speaker pauses from punctuation."
-    ],
-    "segmentationRules": [
-      "Prefer complete Korean clauses suitable for natural TTS; do not force English word-start alignment."
-    ]
-  },
-  "componentSha256": {
-    "translator": "86b7141d0d2c12ba4b5112ffcde38309fe57ee47ddb98125f129551655785e3e",
-    "reviewer": "c5b7d01195bf58ea1f5be36104afba7501ddd0a5f934f4634a611464e0a296a8",
-    "terminology": "11d113e9b41d3dc5d0b066966064497c9fd32dbd53f627087165ffdd6d6c0e26",
-    "scripture": "9227153760176d5f4a9cc8ef7359262936cc2fd6c3f3ce189c1e2cb961477486",
-    "languageReview": "48ad38e7af7047a7cfeec627fbb5f3472b6ed5fda270013e01d306edf281bc06",
-    "formatting": "3b454a12748597187fde2f165a954fb45a586236ff95ffab279e5bb531425c1e",
-    "batching": "e07870c4a83888b3266158ceee0af1e1ef1d34caf1b0f73742ad5f4d05914059"
-  }
+ "schemaVersion": "sermon-target-language-policy-v1",
+ "sourceLocale": "en",
+ "translator": {
+  "model": "gpt-6.1-sol",
+  "reasoningEffort": "high",
+  "promptVersion": "sermon-target-language-translate-ko-v1"
+ },
+ "reviewer": {
+  "model": "gpt-6.1-sol",
+  "reasoningEffort": "medium",
+  "promptVersion": "sermon-target-language-review-ko-v2"
+ },
+ "batching": {
+  "batchSize": 1,
+  "workers": 1
+ },
+ "targetLocale": "ko",
+ "terminology": {
+  "seriesTableSha256": "34abc26b21552bedf8970e06ef58b583cac631ed93c207994cf8abdb161d58b4",
+  "seriesNames": [
+   {
+    "source": "Revelation: The Comfort and Hope Jesus Brings",
+    "target": null,
+    "reviewStatus": "pending"
+   },
+   {
+    "source": "When Life Doesn’t Make Sense",
+    "target": null,
+    "reviewStatus": "pending"
+   },
+   {
+    "source": "A Study of the Book of Numbers",
+    "target": null,
+    "reviewStatus": "pending"
+   },
+   {
+    "source": "If I Had More Time",
+    "target": null,
+    "reviewStatus": "pending"
+   },
+   {
+    "source": "Shocking Christmas",
+    "target": "뜻밖의 크리스마스",
+    "reviewStatus": "project_established"
+   }
+  ],
+  "properNames": [
+   {
+    "source": "Eric Geiger",
+    "target": null,
+    "reviewStatus": "pending"
+   }
+  ]
+ },
+ "scripture": {
+  "editionId": "NKRV-1998",
+  "citationUseStatus": "pending",
+  "quoteCheckPolicy": "pending",
+  "referenceStyle": "Use book/chapter/verse references; exact edition text stays blocked until the citation rights and quote policy are resolved."
+ },
+ "languageReview": {
+  "pluginId": "ko-sermon-v1",
+  "implementationStatus": "pending",
+  "requiredChecks": [
+   "natural_korean",
+   "honorific_consistency",
+   "proper_name_transliteration",
+   "scripture_edition",
+   "number_reading",
+   "tts_segmentation"
+  ],
+  "registerRules": [
+   "Use a consistent natural public-sermon register.",
+   "Do not add honorifics or theological titles absent from the English source."
+  ]
+ },
+ "formatting": {
+  "speechRegister": "consistent_public_sermon_korean_pending_human_review",
+  "punctuationRules": [
+   "Use Korean punctuation for meaning and readability; do not infer speaker pauses from punctuation."
+  ],
+  "segmentationRules": [
+   "Prefer complete Korean clauses suitable for natural TTS; do not force English word-start alignment."
+  ]
+ },
+ "componentSha256": {
+  "translator": "86b7141d0d2c12ba4b5112ffcde38309fe57ee47ddb98125f129551655785e3e",
+  "reviewer": "c5b7d01195bf58ea1f5be36104afba7501ddd0a5f934f4634a611464e0a296a8",
+  "terminology": "d4407bc0aa1a942cb9f73295e2623ab0836f5f22fc4c56697a2ee4a9cdac4d43",
+  "scripture": "9227153760176d5f4a9cc8ef7359262936cc2fd6c3f3ce189c1e2cb961477486",
+  "languageReview": "48ad38e7af7047a7cfeec627fbb5f3472b6ed5fda270013e01d306edf281bc06",
+  "formatting": "3b454a12748597187fde2f165a954fb45a586236ff95ffab279e5bb531425c1e",
+  "batching": "e07870c4a83888b3266158ceee0af1e1ef1d34caf1b0f73742ad5f4d05914059"
+ }
 }
