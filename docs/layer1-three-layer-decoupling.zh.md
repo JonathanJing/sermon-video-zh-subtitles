@@ -170,11 +170,13 @@ PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisper
 - 不用 Cohere 的文本进 T 层（WER 5.8–7.4%，且 clean 模式黏句）。
 - 不用任何 ASR 自带分段当 B 层（模型间断句不一致）。
 - 不用静音检测单独切句（只有 24% 的句界有静音支撑）。
+- 不用 Gemini Transcribe 1 的词尾当句尾：它的词时间几乎连续，词尾会填到下一个词起点，11-08 句尾 P95 0.99 秒（见 [实测](gemini-transcribe1-layer1-ab.zh.md)）。
 - 不在既有的旧 run 上就地改时间。
 
 ## 相关
 
 - [Cohere Transcribe 2 实测与三方定标](../experiments/cohere-transcribe2-ab/README.zh.md)
+- [Gemini Transcribe 1 实测（文本与词时间）](gemini-transcribe1-layer1-ab.zh.md)
 - [WhisperX Layer 1 时间轴生产手册](whisperx-layer1-timeline-production.zh.md)
 - [四层合同](multilingual-production-interfaces.zh.md)
 - [逐句优先生产路线](sentence-first-agent-production.zh.md)

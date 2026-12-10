@@ -1,0 +1,189 @@
+# Gemini Transcribe 1 在 Layer 1 的实测：文本 WER 与词级时间戳
+
+状态：`experiment_only_no_production_change`。机器对比完成；未改任何生产默认值，没有发布、HTTP 或设备证据，本轮有付费 API 调用。
+
+## 结论
+
+在 2026-12-02 双人播客（2,318.164 秒，582 单元 / 7,544 词）与 2026-11-08 单口证道（2,147.051 秒，460 单元 / 6,136 词）上，用同一份已人工批准的英文表对打：
+
+1. **能用、快、便宜，但不是时间轴或文本的升级。**
+   - 词中点对 MFA（11-08，5,080 可比较词）：Gemini P50/P95 **0.050 / 0.225 秒**，与现行生产 `whisper-1` 时间轴的 0.055 / 0.235 秒同级且略好；落后 WhisperX（0.033 / 0.103）与 Cohere 强制对齐（0.010 / 0.055）。
+   - 对 WhisperX（12-02，7,597 词）：Gemini 0.026 / **0.365** 秒，生产时间轴 0.040 / 0.306 秒。中位数更好，尾部更差。
+2. **句尾会被填到下一个词，不能直接当句级时间轴。** 它的词时间几乎连续：相邻词间隙 97.7% 小于 5 毫秒，整片词时长覆盖 2,218 / 2,318 秒（95.7%），所以每个词的结尾都吃掉后面的静音（最长约 1.6 秒）。结果是句首很好、句尾很差：11-08 句首 0.030 / 0.180 秒（96.6% 在 0.2 秒内），句尾 0.190 / **0.993** 秒（只有 51.5% 在 0.2 秒内）；12-02 句首 77.5% 在 0.2 秒内，句尾 58.2%（生产时间轴 85.9%）。要拿它的时间轴，必须补一个结尾裁剪。
+3. **文本落后于现行链路。** 对人工批准的英文表，12-02 的 WER（严格 / 生产归一化）：`gpt-transcribe` 0.895% / 0.895%，`whisper-1` 4.765% / 4.752%，Cohere verbatim 7.437% / **5.818%**，Gemini 9.083% / 7.621%。11-08 单口证道：Gemini 3.105% / 2.709%，同期 `gpt-4o-transcribe` 原始文本 0.455%（该期参考文本就是在它的输出上改的，有锚定偏置）。
+   机理：它确实是逐字的。12-02 它比参考多出 493 个 token（Cohere 425、`whisper-1` 90、`gpt-transcribe` 34），主要是语气词和被人工作者删掉的现场插话；生产归一化只能去掉语气词。
+4. **语言参数不值得依赖。** 不固定语言时自动识别在短段上很吵：12-02 出现 `en/ko/pt/ga/sq`，11-08 出现 11 种（把 “So this is Aaron O'Pag and his wife Krista.” 标成 `hi`）。固定 `languageCodes=["en-US"]` 后：时间戳不变（0.050 / 0.225），文本 11-08 略好（2.942% 对 3.105%）、12-02 略差（9.543% 对 9.083%），且不再返回逐段 `languageCode`。两边都不能拿语言标签当路由依据。
+5. **速度与成本是它唯一明显领先的地方。** 整期一次请求：2,318 秒音频 19.1 秒（121× 实时），2,147 秒 16.1 秒（133×）；Files API 上传 2.3–2.8 秒。实测付费 $0.1497 / 2318 秒（$0.0039/分钟）与 $0.1256 / 2147 秒（$0.0035/分钟），四个整期调用合计 **$0.55**；无本地权重、无显存、无分块接缝。
+
+## 建议
+
+- **不进 Layer 1 主链路。** 文本和时间轴都不如现行组合（`gpt-transcribe` 文本 + Cohere 强制对齐时间轴），句尾还需要额外的裁剪层。
+- **保留为备援与交叉核对候选。** 没有本地算力、或在别的机器上要快速拿到带词时间的英文稿时，它是目前测过的唯一“单请求 + 自带词时间 + 121–133× 实时”的选项；单请求上限 8 小时，不必像现行链路那样按 240 秒切块。
+- **要句级时间轴就必须裁剪结尾。** 用它的下一个词起点、或独立能量 VAD 收尾；不能把词尾直接当句尾。
+- **值得再测（未做）：** SMART 模式（去语气词、解自纠，可能缩小与人工稿的差距）；`gemini-transcribe-live-1` 流式（周日常播字幕）；远场、音乐/合唱、多堂点场景；说话人区分（文档写实验性、≤15 分钟）。
+
+## 输入
+
+| 项 | 2026-12-02 双人播客 | 2026-11-08 单口证道 |
+|---|---|---|
+| 来源 | `artifacts/podcasts/if-i-had-more-time-jesus-will-begin-a-better-beginning` | `artifacts/sentence-first-agent/20261108-sermon-source` |
+| 本次音频 | `artifacts/cohere-transcribe2-ab/audio/episode-16k.wav`，16 kHz 单声道 | `artifacts/sentence-first-agent/20261108-sermon-source/media/sermon-16k.wav`，16 kHz 单声道 |
+| 时长 / SHA-256 | 2,318.164 秒 / `1a61790511258f3a…` | 2,147.051 秒 / `27946c1ffe33387c…` |
+| Layer 1 清单 | `layer1/anchor-manifest.json`：582 单元 / 7,544 词 / 7,597 token | `layer1/anchor-manifest.json`：460 单元 / 6,136 词 / 6,152 token |
+| 参考文本 | `sourceUnits[].english`（人工批准） | 同左 |
+
+两期的音频与参考文本都和 Cohere 实测所用的一致，所以可以直接接到已公布的 Cohere 数字上。
+
+## 臂
+
+| 期 | 臂 | 文本来源 | 时间戳来源 |
+|---|---|---|---|
+| 12-02 | `openai_gpt_transcribe_raw` / `openai_whisper_1_raw` | 两个 OpenAI 原始文本 | — |
+| 12-02 | `parent_whisper1` | 人工批准英文 | 生产清单里的 `whisper-1` 词时间 |
+| 12-02 | `whisperx_reference` | 同一份批准英文 | WhisperX 3.8.6 强制对齐（时间参照） |
+| 12-02 | `cohere_fa` | 同一份批准英文 | Cohere Transcribe 2 强制对齐 |
+| 12-02 | `cohere_asr_verbatim` / `_clean` | Cohere 自己的转写 | Cohere 自己的词时间 |
+| 12-02 | `gemini_asr` | Gemini 自己的转写（自动语言） | Gemini 自己的强制对齐词时间 |
+| 12-02 | `gemini_asr_pinned` | 同上，`languageCodes=["en-US"]` | 同上 |
+| 11-08 | A `production_whisper1` | 批准英文 | 生产清单 `whisper-1` |
+| 11-08 | B `whisperx` | 批准英文 | WhisperX 强制对齐 |
+| 11-08 | C `cohere_fa` | 批准英文 | Cohere 强制对齐 |
+| 11-08 | D `gemini_asr` / pinned | Gemini 自己的转写 | Gemini 自己的词时间 |
+| 11-08 | MFA 3.4.2 | — | 第三方对齐参照（0.75 秒分块边缘保护，5,080 可比较词） |
+
+没有人工词级 Gold：时间戳误差是相对 WhisperX / MFA 的模型参照。
+
+## 环境与模型身份
+
+| 组件 | 身份 |
+|---|---|
+| 模型 | `gemini-transcribe-1`（displayName “Gemini Transcribe 1”，version `gemini-transcribe-1`） |
+| 接口 | `v1beta/models/gemini-transcribe-1:generateContent`，Files API 原始上传 |
+| 输入上限 | 1,048,576 input token / 262,144 output token（模型元数据） |
+| 请求配置 | `temperature=0`，`generationConfig.audioTranscriptionConfig.wordTimestamp=true`；pinned 臂加 `languageCodes=["en-US"]`；请求只含音频、无文本 prompt |
+| 付费层 | 响应 `serviceTier: standard`；输入 $1.25/1M audio token，输出 $7.50/1M text token |
+| 客户端 | 本仓库 `gemini_asr.py`（urllib，无 SDK 依赖） |
+| 凭据 | `.env` 的 `GOOGLE_API_KEY`，只从环境文件读入，不写入任何产物 |
+| 运行日期 | 2026-12-10，America/Los_Angeles |
+
+## 结果
+
+### 文本：对人工批准英文的 WER
+
+2026-12-02（7,597 token）：
+
+| 臂 | 严格 | 生产归一化 | 编辑距离 |
+|---|---:|---:|---:|
+| OpenAI `gpt-transcribe` 原始 | 0.895% | 0.895% | 68 |
+| OpenAI `whisper-1` 原始 | 4.765% | 4.752% | 362 |
+| Cohere Transcribe 2 verbatim | 7.437% | **5.818%** | 565 |
+| Cohere Transcribe 2 clean | 6.187% | 6.147% | 470 |
+| **Gemini Transcribe 1（自动语言）** | 9.083% | 7.621% | 690 |
+| Gemini Transcribe 1（en-US 固定） | 9.543% | 8.135% | 725 |
+
+2026-11-08（6,152 token）：`gpt-4o-transcribe` 原始 0.455%，Gemini 3.105% / 2.709%，Gemini pinned 2.942% / 2.547%。
+
+生产归一化 = 展开 `gonna/wanna/…`、从两侧剔除 `um/uh/…`（沿用 Cohere 实测的 `variants.py` 口径）。
+
+### 时间戳：对 WhisperX 的词中点误差（12-02，7,597 词）
+
+| 臂 | 匹配词 | P50 | P90 | P95 | 最大 | ≤0.1 秒 | ≤0.2 秒 | 相邻重叠 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `parent_whisper1` | 7,597 | 0.040 | 0.203 | 0.306 | 3.263 | 75.3% | 89.8% | 420 |
+| `cohere_fa` | 7,597 | 0.031 | 0.080 | **0.144** | 1.978 | 92.3% | 96.6% | 163 |
+| `cohere_asr_verbatim` | 7,456 | 0.034 | 0.084 | 0.189 | 3.266 | 91.7% | 95.2% | 2 |
+| **`gemini_asr`** | 7,400 | **0.026** | 0.227 | 0.365 | 3.241 | 81.5% | 88.6% | 1 |
+| `gemini_asr_pinned` | 7,391 | 0.026 | 0.231 | 0.389 | 3.422 | 81.4% | 88.3% | 1 |
+
+### 句级边界（12-02，对 WhisperX）
+
+| 臂 | 单元 | 句首 P50 / P95 / ≤0.2 秒 | 句尾 P50 / P95 / ≤0.2 秒 |
+|---|---:|---|---|
+| `parent_whisper1` | 582 | 0.149 / 0.392 / 61.7% | 0.051 / 0.360 / 85.9% |
+| `cohere_fa` | 582 | 0.060 / 0.410 / 80.2% | 0.037 / 0.426 / 87.6% |
+| **`gemini_asr`** | 538 | 0.051 / 0.661 / 77.5% | **0.148 / 0.963 / 58.2%** |
+
+### 四方定标：对 MFA 的词中点误差（11-08，5,080 可比较词）
+
+| 臂 | 词数 | P50 | P90 | P95 | 最大 | ≤0.1 秒 | ≤0.2 秒 | 有符号均值（正=晚） |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A 生产 `whisper-1` | 5,080 | 0.055 | 0.190 | 0.235 | 2.581 | 72.3% | 91.4% | +0.036 |
+| B WhisperX | 5,080 | 0.033 | 0.073 | 0.103 | 1.408 | 94.6% | 98.1% | +0.026 |
+| **C Cohere 强制对齐** | 5,080 | **0.010** | **0.030** | **0.055** | 1.385 | **97.9%** | **99.3%** | +0.005 |
+| **D Gemini（自动）** | 4,998 | 0.050 | 0.155 | 0.225 | 1.455 | 79.8% | 94.0% | **+0.066 / 词尾 +0.087** |
+| D Gemini（en-US） | 5,004 | 0.050 | 0.150 | 0.225 | 1.455 | 79.8% | 94.1% | +0.065 / 词尾 +0.086 |
+
+同一批词上 Gemini 与各基线逐词比较（更接近 MFA 的次数）：对生产时间轴 mid 2,498 对 2,133（Gemini 略胜）、对 WhisperX 1,705 对 3,269、对 Cohere 561 对 4,210。
+
+句级（11-08，206 个双端可比单元）：句首 0.030 / 0.180 秒、96.6% 在 0.2 秒内；句尾 0.190 / 0.993 秒、**51.5%** 在 0.2 秒内（Cohere 句尾 0.010 / 0.160 秒、95.8%）。
+
+## 机制：为什么会这样
+
+- **词尾 = 下一个词起点。** 相邻词间隙 P50 = 0.000 秒、97.7% 小于 5 毫秒（WhisperX 是 40 毫秒中位数、仅 0.2% 小于 5 毫秒）；整片词时长合计 2,218 秒，占 2,318 秒音频的 95.7%（WhisperX 62.1%，生产 `whisper-1` 85.7%）。词被拉长到填满停顿，句尾自然被推后。
+- **起点仍然准。** 11-08 的句首 96.6% 在 0.2 秒内，说明错的是“结束”而不是“开始”。
+- **逐字转写放大 WER。** 493 个多出来的 token 里，最多的是语气词（115 个 `um/uh/…`）和现场插话（例如 “I'm going to get a tear in my eye, yeah.”、“I didn't want to distract you, come on.”），这些在人工作者删掉的批准稿里本来就不存在。
+- **自动语言识别在短段上不可靠**，但文本本身仍是英文（12-02 的 11 个非 `en` 段合计只占 66 个词）。
+
+## 口径与局限
+
+- **WER 参照有偏。** 批准稿是在 `gpt-transcribe` 输出上改的（12-02 仅 0.9% token 变化），所以 0.895% 不是跨系统公平分数；同时批准稿是“编辑过的口语”，任何逐字系统都会被插入罚分。12-02 的可比基线是 `whisper-1` 的 4.765%，Gemini 落后约 2.9 个百分点（生产归一化约 2.9 个百分点）；11-08 的可比基线只有 `gpt-4o-transcribe` 的 0.455%，同样有锚定偏置。
+- **时间参照是模型，不是真值。** WhisperX 自身对 MFA 的 P95 是 0.103 秒，MFA 也是第三方估计；排序稳定，绝对误差不可当准确率。
+- **只有两期音频**（一期双人播客、一期单口证道），都来自同一系列、同一批录音条件；未覆盖音乐/合唱、远场、多堂点 PA 回声。
+- **词-句映射靠 token 序列匹配。** 12-02 有 197 个批准 token、11-08 有 120 个 token 在 Gemini 转写里没有对应，未参与时间统计；匹配机制会让“漏词”表现为“时间缺失”而不是“时间错误”。
+- **未测** SMART 模式、`gemini-transcribe-live-1`、说话人区分、`custom_vocabulary`、异步 Interactions API。
+- **响应 `serviceTier: standard`** 不能证明项目在付费层；免费层条款会用数据改进产品。若要把证道音频长期送进这个 key，需要先确认 AI Studio 项目的计费设置。
+
+## 复现
+
+```bash
+# 1) 依赖：rapidfuzz 只用于把 WER 的 DP 从分钟级降到秒级，装在忽略目录
+.venv/bin/python -m pip install --target artifacts/gemini-transcribe1-ab/pydeps rapidfuzz
+
+# 2) 2026-12-02：整期转写（自动语言 / 固定 en-US）
+.venv/bin/python experiments/gemini-transcribe1-ab/gemini_asr.py \
+  --audio artifacts/cohere-transcribe2-ab/audio/episode-16k.wav \
+  --out artifacts/gemini-transcribe1-ab/episode-12-02/result.json
+.venv/bin/python experiments/gemini-transcribe1-ab/gemini_asr.py \
+  --audio artifacts/cohere-transcribe2-ab/audio/episode-16k.wav --language-codes en-US \
+  --out artifacts/gemini-transcribe1-ab/episode-12-02-pinned/result.json
+
+# 3) 2026-11-08：整期转写
+.venv/bin/python experiments/gemini-transcribe1-ab/gemini_asr.py \
+  --audio artifacts/sentence-first-agent/20261108-sermon-source/media/sermon-16k.wav \
+  --out artifacts/gemini-transcribe1-ab/episode-11-08/result.json
+
+# 4) 打分：12-02 文本 + 时间轴（可加 --wer off 只算时间轴）
+.venv/bin/python experiments/gemini-transcribe1-ab/score_gemini.py \
+  --manifest artifacts/podcasts/if-i-had-more-time-jesus-will-begin-a-better-beginning/layer1/anchor-manifest.json \
+  --layer1 artifacts/podcasts/if-i-had-more-time-jesus-will-begin-a-better-beginning/layer1 \
+  --whisperx artifacts/cohere-transcribe2-ab/whisperx/full-result.json \
+  --cohere-fa artifacts/cohere-transcribe2-ab/fa/full.json \
+  --cohere-asr artifacts/cohere-transcribe2-ab/asr/full-verbatim-mps.json \
+  --gemini artifacts/gemini-transcribe1-ab/episode-12-02/result.json \
+  --out artifacts/gemini-transcribe1-ab/episode-12-02/score.json
+
+# 5) 打分：11-08 对齐 MFA 的四方定标
+.venv/bin/python experiments/gemini-transcribe1-ab/three_way_gemini.py \
+  --manifest artifacts/sentence-first-agent/20261108-sermon-source/layer1/anchor-manifest.json \
+  --whisperx artifacts/cohere-transcribe2-ab/calib-1108/whisperx-result.json \
+  --cohere artifacts/cohere-transcribe2-ab/calib-1108/cohere-fa.json \
+  --gemini artifacts/gemini-transcribe1-ab/episode-11-08/result.json \
+  --mfa artifacts/whisperx-timeline-ab/mfa-all-v3/mfa-aligned.json \
+  --out artifacts/gemini-transcribe1-ab/episode-11-08/four-way.json
+```
+
+## 产物与脚本
+
+| 文件 | 内容 |
+|---|---|
+| `experiments/gemini-transcribe1-ab/gemini_asr.py` | Files API 上传 + 单次 `generateContent` + 词时间解析 |
+| `experiments/gemini-transcribe1-ab/score_gemini.py` | 12-02 文本 WER、对 WhisperX 的词/句时间误差 |
+| `experiments/gemini-transcribe1-ab/three_way_gemini.py` | Cohere 三方定标脚本 + Gemini 臂（对 MFA） |
+| `experiments/gemini-transcribe1-ab/wer_text.py` | 通用文本 WER（两档归一化） |
+| `experiments/gemini-transcribe1-ab/fastwer.py` | rapidfuzz 后端的同一 Levenshtein 定义 |
+| `artifacts/gemini-transcribe1-ab/episode-12-02/` | `result.json` 与原始响应、`score.json`/`score.md` |
+| `artifacts/gemini-transcribe1-ab/episode-12-02-pinned/` | pinned 臂结果、`score-timing.md`、`wer.md` |
+| `artifacts/gemini-transcribe1-ab/episode-11-08/` | 结果、`four-way.md`、`wer.md` |
+| `artifacts/gemini-transcribe1-ab/episode-11-08-pinned/` | pinned 臂结果与 `four-way.md` |
+
+产物绑定在 `result.json` 的 `audio.sha256` 与请求配置上；原始响应（`.raw.json`）保留以便复核。运行记录见[2026-12-10 运行报告](../../docs/reports/runs/20261210-gemini-transcribe1-ab/INDEX.md)。
