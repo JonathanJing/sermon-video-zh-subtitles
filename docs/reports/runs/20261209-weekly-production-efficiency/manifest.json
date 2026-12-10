@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261209-weekly-production-efficiency",
+  "runs": [
+    {
+      "label": "mlx-sync",
+      "source": "~/.codex/worktrees/weekly-production-efficiency-20261209/sermon-video-zh-subtitles/artifacts/weekly-efficiency-evidence/mlx-sync",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "hosting-stage2",
+      "source": "~/.codex/worktrees/weekly-production-efficiency-20261209/sermon-video-zh-subtitles/artifacts/weekly-efficiency-evidence/hosting-stage2",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "regression",
+      "source": "~/.codex/worktrees/weekly-production-efficiency-20261209/sermon-video-zh-subtitles/artifacts/weekly-efficiency-evidence/regression",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "mlx-sync",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 178,
+      "truncated": false,
+      "sha256": "09e1bb3d9c2022f8d656d30ea2727a0bc480b92756d30cc30624d1b21ef61be5",
+      "redactions": {}
+    },
+    {
+      "run": "mlx-sync",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 11534,
+      "truncated": false,
+      "sha256": "5b066e5008339603d6845dbc94487aaad582fdcdcddbcbe13e56c03ebc363938",
+      "redactions": {}
+    },
+    {
+      "run": "mlx-sync",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 456,
+      "truncated": false,
+      "sha256": "64baefd7ac594871b2682c78e66a45e18d1a24950ce6fc8efb467e9ed2fe52c5",
+      "redactions": {}
+    },
+    {
+      "run": "hosting-stage2",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 178,
+      "truncated": false,
+      "sha256": "09e1bb3d9c2022f8d656d30ea2727a0bc480b92756d30cc30624d1b21ef61be5",
+      "redactions": {}
+    },
+    {
+      "run": "hosting-stage2",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1133,
+      "truncated": false,
+      "sha256": "6ec8c79a99589dd36444a7a709bbb4bb3869a46defee3290db8561b22e9d524d",
+      "redactions": {}
+    },
+    {
+      "run": "hosting-stage2",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 419,
+      "truncated": false,
+      "sha256": "dc730a434aca594296be4a753b5a114ff0724006a8f6bb3c04a2d9d27791dc3d",
+      "redactions": {}
+    },
+    {
+      "run": "regression",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 576,
+      "truncated": false,
+      "sha256": "775a80af7d7c96426ad0523317e54f515728876e474b86884dd23778c3acec6d",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

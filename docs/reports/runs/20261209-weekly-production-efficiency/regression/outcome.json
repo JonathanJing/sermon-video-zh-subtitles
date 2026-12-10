@@ -1,0 +1,22 @@
+{
+  "status": "pass",
+  "delivery": "test",
+  "verifiedCommit": "cafdc252bf3d3af799f7959d64c25b4959ea8942",
+  "passed": 306,
+  "skipped": 6,
+  "subtestsPassed": 2,
+  "wallSeconds": 105.14,
+  "skipReasons": {
+    "requiresTwoConfiguredMacs": 5,
+    "requiresExistingLocalArtifacts": 1
+  },
+  "firstTargetedSuite": {
+    "passed": 121,
+    "failed": 1,
+    "reason": "missing separator in successive remote renderer summaries"
+  },
+  "finalTargetedSuite": {
+    "passed": 31
+  },
+  "ciRun": "https://github.com/JonathanJing/sermon-video-zh-subtitles/actions/runs/48444334940"
+}
