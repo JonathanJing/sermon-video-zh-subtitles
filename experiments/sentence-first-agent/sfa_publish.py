@@ -31,6 +31,7 @@ per-page drivers.
 from __future__ import annotations
 
 import argparse
+from contextlib import suppress
 import copy
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -43,6 +44,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from urllib.request import Request, urlopen
 
 HERE = Path(__file__).resolve().parent
@@ -171,6 +173,90 @@ def _export_reading_pdf(cfg, page_id: str | None = None) -> dict | None:
         print(f"sfa_publish: reading PDF not archived ({exc}); run "
               "tools/ops/run.py workflows.dual_pdf.content_json_pdf by hand", file=sys.stderr)
         return None
+
+
+def _weekly_reading_pdf(cfg, snapshot: Path, phase: str) -> dict:
+    """A local renderer or a private archive job started outside the weekly release driver."""
+    ops = str(WT / "tools" / "ops")
+    if ops not in sys.path:
+        sys.path.insert(0, ops)
+    import weekly_auto_publish as weekly
+
+    def now():
+        return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    if "zh-Hans" not in cfg.locales:
+        return {"status": "not_selected"}
+    if phase == "prepare":
+        return weekly.prepare_weekly_reading_pdf(snapshot, cfg.page_id, python=sys.executable, work_root=Path.cwd(),
+                                                 run=subprocess.run, now=now)
+    if cfg.environment != "production" or os.environ.get("SFA_READING_PDF", "1") == "0":
+        return {"status": "skipped"}
+
+    folder = snapshot.parent
+    result_path = folder / weekly.READING_PDF_ARCHIVE
+    base = {"schemaVersion": "weekly-auto-reading-pdf-archive-v1", "at": now()}
+    with weekly.reading_pdf_lock(folder, "archive") as acquired:
+        if not acquired:
+            return weekly._pdf_receipt(result_path) or {"status": "archiving"}
+        try:
+            result = _archive_verified_weekly_pdf(cfg, snapshot, weekly)
+        except (Exception, SystemExit) as exc:  # the private archive is independent of the release
+            result = {"status": "failed", "message": str(exc)[-240:]}
+        weekly._write(result_path, {**base, **result})
+        return result
+
+
+def _archive_verified_weekly_pdf(cfg, snapshot: Path, weekly) -> dict:
+    from tongxing_production.workflows.dual_pdf.content_json_pdf import publish_reading_pdf
+
+    readback = bl.read(snapshot.parent / "readback.json")
+    attempt = bl.read(snapshot / "deployment-attempt-v2.json")
+    paths = weekly.reading_pdf_paths(cfg.page_id)
+    seal_sha = sha_file(snapshot / "seal-report.json")
+    checks = (readback.get("readingPdf") or {}).get("checks") or {}
+    contract.require(readback.get("ok") is True and readback.get("snapshot") == snapshot.name
+                     and readback.get("sealSha256") == seal_sha
+                     and attempt.get("status") == "deployed" and bool(attempt.get("newVersion"))
+                     and readback.get("deploymentVersion") == attempt["newVersion"]
+                     and all(checks.get(rel.lstrip("/")) is True for rel in paths),
+                     "The selected deployment has no matching online PDF readback")
+    bound = bl.read(snapshot / "pdf-overlay.json")
+    qa_path = snapshot / "pdf-qa.json"
+    contract.require(bound.get("qaSha256") == sha_file(qa_path), "The selected reading PDF QA changed")
+    qa = bl.read(qa_path)
+    public, files = snapshot / "public", bound["files"]
+    weekly.verify_reading_pdf(snapshot, public, qa, cfg.page_id, files)
+    published_pdf = public / paths[0].lstrip("/")
+    receipt = {"pdfSha256": files[paths[0]], "sealSha256": seal_sha, "deploymentVersion": attempt["newVersion"]}
+    previous = weekly._pdf_receipt(snapshot.parent / weekly.READING_PDF_ARCHIVE)
+    if previous.get("status") == "archived" and all(previous.get(key) == value for key, value in receipt.items()):
+        return previous
+    # Archive only the exact public PDF. Refresh the source byte evidence in this background
+    # job as well, so the QA copy can name the stable URLs rather than a machine-local path.
+    content, english = weekly.reading_pdf_sources(snapshot, cfg.page_id)
+    for key, source, sha_key in (("contentSource", content, "contentSha256"),
+                                 ("englishReferenceSource", english, "englishReferenceSha256")):
+        url = cfg.origin() + "/" + source.relative_to(public).as_posix()
+        status, raw = reader(url)
+        contract.require(status == 200 and hashlib.sha256(raw).hexdigest() == qa[sha_key],
+                         "Live reading PDF source changed before archival")
+        qa[key] = url
+    destination = _reading_pdf_destination(cfg)
+    contract.require(destination is not None, "Reading PDF archive destination is missing")
+    local, uri = destination
+    local.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".archive-", dir=local.parent) as directory:
+        pdf = Path(directory) / local.name
+        qa_file = pdf.with_suffix(".qa.json")
+        shutil.copyfile(published_pdf, pdf)
+        contract.require(sha_file(pdf) == receipt["pdfSha256"], "Reading PDF changed before archival")
+        upload = publish_reading_pdf(pdf, qa, qa_file, uri=uri)
+        contract.require(all((upload.get(key) or {}).get("verified") is True for key in ("pdf", "qa")),
+                         "Reading PDF archive objects were not verified")
+        pdf.replace(local)
+        qa_file.replace(local.with_suffix(".qa.json"))
+    return {"status": "archived", **receipt, "gcs": upload}
 
 
 def sha_file(path: Path) -> str:
@@ -1126,8 +1212,18 @@ def source_window_block(window_start: float, window_end: float, media_sha256: st
 
 # --- staging and deployment ----------------------------------------------------
 
-def stage(cfg: PageConfig, base: Path, out: Path, add_public: Path | None,
-          files: dict[str, bytes] | None = None, replace: frozenset[str] = frozenset()) -> None:
+def _overlay_files(public: Path, files: dict[str, bytes], replace: frozenset[str]) -> list[str]:
+    for rel, data in files.items():
+        target = public / rel
+        contract.require(not target.exists() or rel in contract.CATALOG_FILES.values() or rel in replace,
+                         "Refusing to overwrite: " + rel)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    return ["/" + rel for rel in files]
+
+
+def _stage_public(base: Path, out: Path, add_public: Path | None,
+                  files: dict[str, bytes], replace: frozenset[str]) -> list[str]:
     contract.require(not out.exists(), "Use a new snapshot directory")
     out.mkdir(parents=True)
     snapshot_clone.clone_tree(base / "public", out / "public")
@@ -1144,19 +1240,22 @@ def stage(cfg: PageConfig, base: Path, out: Path, add_public: Path | None,
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, target)
             added.append("/" + str(rel))
-    for rel, data in (files or {}).items():
-        target = out / "public" / rel
-        contract.require(not target.exists() or rel in contract.CATALOG_FILES.values() or rel in replace,
-                         "Refusing to overwrite: " + rel)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-        added.append("/" + rel)
+    return added + _overlay_files(out / "public", files, replace)
+
+
+def _seal_stage(cfg: PageConfig, base: Path, out: Path, changed: list[str], *, destination: Path) -> None:
     report = {**bl.catalog_report(out / "public"), "files": bl.files_report(out / "public")}
     bl.write(out / "seal-report.json", report)
     contract.validate_catalog_snapshot(out)
-    bl.write(out / "publish-config.json", bl.publication_config(base, out, environment=cfg.environment))
+    bl.write(out / "publish-config.json", bl.publication_config(base, destination, environment=cfg.environment))
     write_json(out / "staged-changes.json", {"pageId": cfg.page_id, "environment": cfg.environment,
-                                            "changedPaths": added, "base": str(base)})
+                                            "changedPaths": changed, "base": str(base)})
+
+
+def stage(cfg: PageConfig, base: Path, out: Path, add_public: Path | None,
+          files: dict[str, bytes] | None = None, replace: frozenset[str] = frozenset()) -> None:
+    changed = _stage_public(base, out, add_public, files or {}, replace)
+    _seal_stage(cfg, base, out, changed, destination=out)
 
 
 def cmd_stage1(cfg: PageConfig, baseline_dir: Path, assets: Path, out: Path) -> dict:
@@ -1304,24 +1403,33 @@ def cmd_stage2(cfg: PageConfig, stage1: Path, assets: Path, evidence_path: Path,
     for name, value in ((contract.CATALOG_V5, v5), (contract.CATALOG_V4, v4), (contract.CATALOG_V3, v3)):
         files[contract.CATALOG_FILES[name]] = (
             json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
-    replace = frozenset()
     reference = None
-    if with_english:
-        # The reference binds the new release, content and captions hashes, so it is built from
-        # a probe snapshot that already carries them. It then goes into the final snapshot through
-        # `files`, so seal-report.json covers it and the guarded publisher accepts the snapshot.
-        contract.require(not out.exists(), "Use a new snapshot directory")
-        probe = out.with_name(out.name + ".english-probe")
-        contract.require(not probe.exists(), "Remove the leftover probe snapshot: " + str(probe))
+    contract.require(not out.exists() and not out.is_symlink(), "Use a new snapshot directory")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{out.name}-", dir=out.parent) as temp:
+        candidate = Path(temp) / "snapshot"
+        changed = _stage_public(stage1, candidate, None, files, frozenset())
+        if with_english:
+            # The reference binds the release, content and captions in this candidate.
+            # Seal the complete tree only after those reference bytes have been written.
+            reference = build_reference(cfg, candidate / "public")
+            rel = f"english-reference/{cfg.page_id}.json"
+            data = (json.dumps(reference, ensure_ascii=False, indent=2) + "\n").encode()
+            changed += _overlay_files(candidate / "public", {rel: data}, frozenset([rel]))
+            files[rel] = data
+        _seal_stage(cfg, stage1, candidate, changed, destination=out)
+        # Reserve the name exclusively after verification so a directory created
+        # by another process during staging cannot be replaced by rename().
         try:
-            stage(cfg, stage1, probe, None, files)
-            reference = build_reference(cfg, probe / "public")
-        finally:
-            shutil.rmtree(probe, ignore_errors=True)
-        rel = f"english-reference/{cfg.page_id}.json"
-        files[rel] = (json.dumps(reference, ensure_ascii=False, indent=2) + "\n").encode()
-        replace = frozenset([rel])
-    stage(cfg, stage1, out, None, files, replace=replace)
+            out.mkdir()
+        except FileExistsError as exc:
+            raise ValueError("Use a new snapshot directory") from exc
+        try:
+            candidate.rename(out)
+        except BaseException:
+            with suppress(OSError):
+                out.rmdir()
+            raise
     result = {"staged": str(out), "changed": sorted(files), "defaultPageId": v3["defaultPageId"]}
     if reference is not None:
         rel = f"english-reference/{cfg.page_id}.json"
@@ -1546,6 +1654,9 @@ def build_parser() -> argparse.ArgumentParser:
     stage2.add_argument("--with-english", action="store_true",
                         help="build and stage the English reference in this same deploy")
     readback = sub.add_parser("readback"); readback.add_argument("--stage2", type=Path, required=True)
+    weekly_pdf = sub.add_parser("weekly-reading-pdf", help="prepare or archive a reading PDF outside the release driver")
+    weekly_pdf.add_argument("--phase", choices=("prepare", "archive"), required=True)
+    weekly_pdf.add_argument("--stage2", type=Path, required=True)
     english = sub.add_parser("stage-english-reference")
     english.add_argument("--base", type=Path, required=True); english.add_argument("--out", type=Path, required=True)
     posters = sub.add_parser("stage-posters", help="stage this page's posters and announcement entries on a live baseline")
@@ -1568,6 +1679,10 @@ def main(argv=None) -> int:
     cfg = None
     try:
         cfg = load_config(config_path)
+        if args.cmd == "weekly-reading-pdf":
+            result = _weekly_reading_pdf(cfg, args.stage2, args.phase)
+            print(json.dumps(result, ensure_ascii=False))
+            return int(result["status"] == "failed")
         _mark_publish(cfg, args.cmd, "started")
         if args.cmd == "validate":
             result = cmd_validate(cfg)

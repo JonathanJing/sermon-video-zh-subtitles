@@ -7,10 +7,9 @@ processes, and the operator saw the "out of application memory" dialog; the same
 had already killed the 11-14 deploy. Cloning the live version and uploading only the files
 whose gzip-encoded hash changed moves 163 MB instead of 2.9 GB for the same page.
 
-The API hashes the *gzip-encoded* body the CLI uploads, not the raw file, so every digest here
-is taken from ``gzip.compress`` with the same fixed mtime. Files are gzipped one at a time and
-the payload is dropped after hashing: a ``dict`` of every payload would hold the whole site in
-memory and bring the blow-up back.
+The API hashes the *gzip-encoded* body the CLI uploads. A verified raw-to-gzip binding from
+baseline acquisition can be reused only when the candidate's raw bytes and the current remote
+entry both agree. Other files are gzipped one at a time with fixed mtime.
 
 ``plan`` is read-only; ``deploy`` performs the clone, populate, upload, finalize and release and
 returns the receipt the caller persists. Anything the snapshot cannot express incrementally
@@ -32,6 +31,7 @@ from urllib.parse import quote
 API = 'https://firebasehosting.googleapis.com/v1beta1'
 METHOD = 'hosting_incremental_v1'
 RECEIPT_SCHEMA = 'sermon-hosting-incremental-publish-v1'
+FILE_HASH_BINDING = 'hosting-raw-and-gzip-sha256-v1'
 SKIP_NAMES = {'.firebase', '.DS_Store'}
 UPLOAD_TIMEOUT = 600
 OPERATION_TIMEOUT = 600
@@ -96,6 +96,36 @@ def encoded_payload(path):
     return gzip.compress(Path(path).read_bytes(), mtime=0)
 
 
+def _raw_sha256(path):
+    sha = hashlib.sha256()
+    with path.open('rb') as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b''):
+            sha.update(chunk)
+    return sha.hexdigest()
+
+
+def _verified_rows(receipt, site):
+    if (not isinstance(receipt, dict) or receipt.get('site') != site
+            or receipt.get('status') != 'complete_verified_not_deployed'
+            or receipt.get('fileHashBinding') != FILE_HASH_BINDING):
+        return {}
+    rows = receipt.get('rows')
+    if not isinstance(rows, list):
+        return {}
+    eligible = {}
+    for row in rows:
+        if (not isinstance(row, dict) or row.get('managed') is not False
+                or not isinstance(row.get('path'), str)
+                or not all(re.fullmatch(r'[0-9a-f]{64}', str(row.get(key) or ''))
+                           for key in ('rawSha256', 'liveGzipSha256'))
+                or type(row.get('rawBytes')) is not int or row['rawBytes'] < 0):
+            continue
+        if row['path'] in eligible:
+            return {}
+        eligible[row['path']] = row
+    return eligible
+
+
 def remote_files(request, site, version):
     """The path -> hash listing of a version, read page by page.
 
@@ -116,7 +146,7 @@ def remote_files(request, site, version):
             return files
 
 
-def plan(request, *, site, public, baseline_version, ignore=()):
+def plan(request, *, site, public, baseline_version, ignore=(), verified_baseline=None):
     """Read-only plan: the baseline version, the changed files and their bytes.
 
     Raises ``NotIncremental`` when the snapshot cannot be published by cloning: no baseline
@@ -133,7 +163,17 @@ def plan(request, *, site, public, baseline_version, ignore=()):
         raise NotIncremental(f'the live version cannot be listed: {error}') from error
     if not remote:
         raise NotIncremental('the live version lists no files to clone')
-    digests = {path: digest(file) for path, file in local.items()}
+    verified = _verified_rows(verified_baseline, site)
+    digests, reused, reused_bytes = {}, 0, 0
+    for path, file in local.items():
+        row = verified.get(path)
+        if (row and remote.get(path) == row['liveGzipSha256'] and not file.is_symlink()
+                and file.stat().st_size == row['rawBytes'] and _raw_sha256(file) == row['rawSha256']):
+            digests[path] = row['liveGzipSha256']
+            reused += 1
+            reused_bytes += row['rawBytes']
+        else:
+            digests[path] = digest(file)
     changed = sorted(path for path, value in digests.items() if remote.get(path) != value)
     removed = sorted(path for path in remote if path not in digests and not path.startswith('/__/'))
     if removed:
@@ -141,7 +181,8 @@ def plan(request, *, site, public, baseline_version, ignore=()):
     return {'site': site, 'baselineVersion': baseline_version, 'localFiles': len(local),
             'remoteFiles': len(remote), 'changed': changed,
             'changedBytes': sum(local[path].stat().st_size for path in changed),
-            'digests': digests, 'paths': local, 'startedAt': now()}
+            'digests': digests, 'paths': local, 'startedAt': now(), 'reusedDigests': reused,
+            'reusedDigestBytes': reused_bytes}
 
 
 def _poll(request, name, timeout=OPERATION_TIMEOUT):
@@ -170,7 +211,8 @@ def deploy(request, *, plan, out, release=True):
     site = plan['site']
     receipt = {'schemaVersion': RECEIPT_SCHEMA, 'site': site, 'baselineVersion': plan['baselineVersion'],
                'method': METHOD, 'localFiles': plan['localFiles'], 'remoteFiles': plan['remoteFiles'],
-               'changed': plan['changed'], 'changedBytes': plan['changedBytes'], 'startedAt': now()}
+               'changed': plan['changed'], 'changedBytes': plan['changedBytes'], 'startedAt': now(),
+               'reusedDigests': plan.get('reusedDigests', 0), 'reusedDigestBytes': plan.get('reusedDigestBytes', 0)}
     operation = request('POST', f'{API}/sites/{quote(site, safe="")}/versions:clone',
                         data=_json_body({'sourceVersion': plan['baselineVersion'], 'finalize': False}),
                         headers={'Content-Type': 'application/json'})

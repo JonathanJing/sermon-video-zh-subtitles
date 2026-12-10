@@ -265,8 +265,14 @@ def _plan_deployment(snapshot, request, intent, baseline_version, method, ignore
     if method == 'cli':
         return None, 'cli requested'
     try:
+        cached = json.loads((Path(snapshot) / 'baseline-receipt.json').read_text())
+    except (OSError, ValueError):
+        cached = None
+    if not isinstance(cached, dict) or any(cached.get(key) != intent.get(key) for key in ('project', 'site', 'origin')):
+        cached = None
+    try:
         return hosting_incremental.plan(request, site=intent['site'], public=Path(snapshot) / 'public',
-                                        baseline_version=baseline_version, ignore=ignore), None
+                                        baseline_version=baseline_version, ignore=ignore, verified_baseline=cached), None
     except hosting_incremental.NotIncremental as reason:
         contract.require(method == 'auto', 'Incremental publication refused: ' + str(reason))
         return None, str(reason)

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENTS = ROOT / "experiments" / "sentence-first-agent"
@@ -556,6 +557,156 @@ def make_publish_snapshot(root: Path, *, page_id: str = "test-page", locale: str
          "releaseSHA256": announcement_release_sha or release_sha, "sourceIdentitySHA256": english_sha}]}
     (public / "weekly-announcements-v1.json").write_text(json.dumps(announcements), encoding="utf-8")
     return root
+
+
+def make_stage2_inputs(root: Path, publish):
+    source_path, _ = minimal_inputs(root)
+    source = json.loads(source_path.read_bytes())
+    cfg = publish.load_config(minimal_config(root), root=root)
+    cfg = dataclasses.replace(cfg, category={
+        "schemaVersion": "sermon-page-display-category-v1", "labels": {"en": "Sunday sermon"},
+    })
+
+    def evidence(name, value):
+        path = root / name
+        publish.write_json(path, value)
+        return {"path": str(path), "sha256": publish.sha_file(path), "jsonSha256": canonical_json_sha(value)}
+
+    transcript = evidence("segments.json", {"segments": []})
+    anchors = evidence("anchors.json", {"input": {"mfaSegmentsSha256": transcript["sha256"]},
+        "sourceUnits": [{"sourceUnitId": "u1", "english": "Grace to you."}]})
+    checks = dict.fromkeys(("sourceIdentity", "transcriptCompleteness", "wordAlignment", "sentenceAndPauseBoundaries"), "approved")
+    approval = {"humanApproval": True, "checks": checks, "reviewedSourceUnitIds": ["u1"]}
+    receipt = evidence("approval.json", {**approval, "anchorManifestJsonSha256": anchors["jsonSha256"],
+                                         "alignedSegmentsSha256": transcript["sha256"]})
+    source["source"]["approvedWindow"]["evidence"] = evidence("window.json", {"approved": True})
+    source.update(transcript={"artifact": transcript}, anchors={"artifact": anchors, "sourceUnitCount": 1},
+                  review={**approval, "evidence": receipt})
+    publish.write_json(source_path, source)
+    source_sha = canonical_json_sha(source)
+
+    def release_fixture(snapshot, page_id, *, already_live):
+        public = make_publish_snapshot(snapshot, page_id=page_id, english_sha=source_sha, english_reference=False) / "public"
+        locale = cfg.default_target_locale
+        content_path = public / f"content/{page_id}/{locale}.json"
+        content = json.loads(content_path.read_bytes())
+        publish.write_json(content_path, {**content, "sourceMediaSha256": source["source"]["media"]["sha256"]})
+        release_path = public / f"releases-v2/{page_id}/{locale}.json"
+        release = json.loads(release_path.read_bytes())
+        next(row for row in release["assets"] if row["role"] == "content")["sha256"] = publish.sha_file(content_path)
+        pending = {"status": "not_run", "evidenceSha256": None}
+        release.update(schemaVersion="sermon-target-language-release-package-v2", packageId=page_id + "-release",
+                       sourceLocale="en", audioLocale=locale, contentLocale=locale, interfaceLocale=locale,
+                       contentStatus="human_reviewed", audioStatus="human_reviewed", issues=[],
+                       spokenTargetLanguageCandidateJsonSha256=release["targetLanguageCandidateJsonSha256"],
+                       status="published_http_verified" if already_live else "candidate",
+                       httpVerification={"status": "pass", "evidenceSha256": "f" * 64} if already_live else pending,
+                       deviceAcceptance=pending, venueAcceptance=pending)
+        publish.write_json(release_path, release)
+        return release_path
+
+    baseline = root / "baseline"
+    previous = dataclasses.replace(cfg, page_id="previous-page", date="2026-10-24")
+    previous_release = release_fixture(baseline, previous.page_id, already_live=True)
+    historical = publish._page_entry(previous, source, source_sha, {cfg.default_target_locale: {
+        "releasePackageUrl": "/" + previous_release.relative_to(baseline / "public").as_posix(),
+        "releasePackageJsonSha256": publish.sha_file(previous_release), "capabilities": ["text", "captions", "audio"],
+        "contentStatus": "human_reviewed", "audioStatus": "human_reviewed",
+    }})
+    c = publish.contract
+    v5 = {"schemaVersion": c.CATALOG_V5, "defaultPageId": previous.page_id,
+          "generatedAt": "2026-10-24T00:00:00Z", "pages": [historical]}
+    v4 = c.project_legacy_catalog_v4(v5)
+    for version, catalog in [(c.CATALOG_V5, v5), (c.CATALOG_V4, v4), (c.CATALOG_V3, c.project_human_catalog(v4))]:
+        publish.write_json(baseline / "public" / c.CATALOG_FILES[version], catalog)
+    # A pre-existing reference at this page's fixed URL is an allowed replacement.
+    publish.write_json(baseline / f"public/english-reference/{cfg.page_id}.json", {"previous": True})
+    target = publish.bl.hosting_target(cfg.environment)
+    version = f"sites/{target['site']}/versions/baseline"
+    publish.write_json(baseline / "firebase.json", {"hosting": {"public": "public"}})
+    publish.write_json(baseline / "baseline-receipt.json", {**target, "baselineVersion": version})
+
+    assets = root / "assets"
+    candidate_release = release_fixture(assets, cfg.page_id, already_live=False)
+    (assets / "releases").mkdir()
+    candidate_release.rename(assets / f"releases/{cfg.default_target_locale}.json")
+    for rel in ("multilingual-v3.json", "weekly-announcements-v1.json"):
+        (assets / "public" / rel).unlink()
+    stage1 = root / "stage1"
+    publish.cmd_stage1(cfg, baseline, assets, stage1)
+    publish.write_json(stage1 / "deployment-attempt-v2.json", {
+        "intent": {**target, "environment": cfg.environment},
+        "status": "deployed", "baselineVersion": version, "newVersion": f"sites/{target['site']}/versions/stage1",
+        "catalogSha256": publish.sha_file(stage1 / "public/multilingual-v3.json"),
+    })
+    http_evidence = root / "http-verification.json"
+    publish.write_json(http_evidence, {"status": "pass"})
+    return cfg, stage1, assets, http_evidence
+
+
+class StageTwoSnapshotTest(unittest.TestCase):
+    def setUp(self):
+        self.publish = load("sfa_publish")
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.cfg, self.stage1, self.assets, self.evidence = make_stage2_inputs(self.root, self.publish)
+        self.out = self.root / "stage2"
+
+    def stage2(self, *, with_english=True):
+        return self.publish.cmd_stage2(self.cfg, self.stage1, self.assets, self.evidence, self.out,
+                                       with_english=with_english)
+
+    def test_stage2_builds_and_seals_one_complete_snapshot(self):
+        p = self.publish
+        before = tree_hashes(self.stage1)
+        with (mock.patch.object(p.snapshot_clone, "clone_tree", wraps=p.snapshot_clone.clone_tree) as clone,
+              mock.patch.object(p.bl, "files_report", wraps=p.bl.files_report) as scan,
+              mock.patch.object(p.contract, "validate_catalog_snapshot", wraps=p.contract.validate_catalog_snapshot) as validate):
+            result = self.stage2()
+        self.assertEqual((clone.call_count, scan.call_count, validate.call_count), (1, 1, 1))
+        self.assertEqual(tree_hashes(self.stage1), before)
+        reference_url = f"/english-reference/{self.cfg.page_id}.json"
+        reference = self.out / "public" / reference_url.lstrip("/")
+        seal = json.loads((self.out / "seal-report.json").read_bytes())
+        reference_sha = p.sha_file(reference)
+        self.assertIn({"path": reference_url, "sha256": reference_sha, "bytes": reference.stat().st_size}, seal["files"])
+        self.assertIn(reference_url.lstrip("/"), result["changed"])
+        self.assertEqual(result["englishReference"], {"path": reference_url, "sha256": reference_sha,
+                                                     "blocks": {"zh-Hans": 1}})
+        catalog = p.contract.validate_catalog_snapshot(self.out)
+        target = next(page for page in catalog["pages"] if page["id"] == self.cfg.page_id)["targets"]["zh-Hans"]
+        binding = json.loads(reference.read_bytes())["targets"]["zh-Hans"]
+        self.assertEqual(binding["releasePackageJsonSha256"], target["releasePackageJsonSha256"])
+        self.assertEqual(binding["blocks"][0]["english"], "Grace to you.")
+        self.assertTrue(p.cmd_publish_check(self.cfg, self.out, require_english_reference=True)["ok"])
+        config = json.loads((self.out / "publish-config.json").read_bytes())
+        self.assertEqual(config["snapshot"], str(self.out))
+        self.assertTrue(config["baseline_version"].endswith("/versions/stage1"))
+        self.assertFalse(list(self.root.glob(".stage2-*")))
+
+    def test_unbound_english_evidence_does_not_publish_a_candidate(self):
+        (self.root / "approval.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "Byte hash mismatch"):
+            self.stage2()
+        self.assertFalse(self.out.exists())
+        self.assertFalse(list(self.root.glob(".stage2-*")))
+
+    def test_final_seal_rejects_corrupted_assets_and_cleans_up(self):
+        (self.stage1 / f"public/media/{self.cfg.page_id}/zh-Hans.mp3").write_bytes(b"different audio")
+        with self.assertRaisesRegex(ValueError, "Missing baseline release asset"):
+            self.stage2()
+        self.assertFalse(self.out.exists())
+        self.assertFalse(list(self.root.glob(".stage2-*")))
+
+    def test_stage2_leaves_an_existing_output_directory_untouched(self):
+        self.out.mkdir()
+        sentinel = self.out / "operator-file"
+        sentinel.write_text("keep")
+        with self.assertRaisesRegex(ValueError, "Use a new snapshot directory"):
+            self.stage2()
+        self.assertEqual(list(self.out.iterdir()), [sentinel])
+        self.assertEqual(sentinel.read_text(), "keep")
 
 
 class PublishGateTest(unittest.TestCase):

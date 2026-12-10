@@ -1,8 +1,12 @@
 """experiments/sentence-first-agent/opus_tasks.py with a stand-in for the Claude CLI (no model call)."""
+import fcntl
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -158,6 +162,135 @@ def test_nothing_to_rewrite_calls_nothing(run, tmp_path):
     before = len(calls(tmp_path))
     assert go("rewrite", "--run", run, "--locale", "zh-Hans", "--mode", "colloquial", "--select", "estimate") == 0
     assert len(calls(tmp_path)) == before and json.loads((run / "sync" / "colloquial-estimate-report.json").read_text())["selected"] == 0
+
+
+def guarded_cli(tmp_path, monkeypatch, exit_code):
+    binary = tmp_path / "guarded-opus-fixture"
+    binary.write_text(f"""#!{sys.executable}
+import json
+import os
+from pathlib import Path
+import time
+
+marker = Path(os.environ["WEEKLY_OPUS_UNKNOWN_PATH"])
+active = marker.with_name(marker.name + ".inflight")
+assert any(json.loads(path.read_text())["ownerPid"] == os.getppid() for path in active.glob("*.json"))
+with Path(os.environ["GUARDED_FIXTURE_CALLS"]).open("a", encoding="utf-8") as log:
+    log.write("started\\n")
+if {exit_code} is None:
+    time.sleep(30)
+else:
+    raise SystemExit({exit_code})
+""")
+    binary.chmod(0o700)
+    marker, log = tmp_path / "unknown.json", tmp_path / "guarded-calls.log"
+    monkeypatch.setenv("SFA_CLAUDE_BIN", str(binary))
+    monkeypatch.setenv("GUARDED_FIXTURE_CALLS", str(log))
+    monkeypatch.setenv("WEEKLY_OPUS_GUARDED", "1")
+    monkeypatch.setenv("WEEKLY_OPUS_UNKNOWN_PATH", str(marker))
+    return marker, log
+
+
+def test_weekly_timeout_stops_queued_rewrites_and_preserves_all_inflight_unknowns(run, tmp_path, monkeypatch):
+    prepare_review(run, tmp_path)
+    write_speech(run, over={f"s{i:04d}" for i in range(1, 6)})
+    review = (run / "review.json").read_bytes()
+    marker, log = guarded_cli(tmp_path, monkeypatch, None)
+    candidate = run / "candidate.json"
+    argv = ["rewrite", "--run", run, "--locale", "zh-Hans", "--mode", "colloquial", "--select", "estimate",
+            "--timeout", 1, "--chunk", 1, "--workers", 2, "--stage-review", candidate]
+    assert go(*argv) == opus_tasks.WEEKLY_OPUS_UNRESOLVED
+    receipt = json.loads(marker.read_text())
+    assert receipt["schemaVersion"] == "weekly-opus-unknown-v1" and receipt["state"] == "unknown"
+    assert len(receipt["requests"]) == len(log.read_text().splitlines()) == 2
+    assert len({request["requestSha256"] for request in receipt["requests"]}) == 2
+    assert all(set(request) == {"requestSha256", "startedAt", "at", "reason"} for request in receipt["requests"])
+    assert (run / "review.json").read_bytes() == review and not candidate.exists()
+    assert go(*argv) == opus_tasks.WEEKLY_OPUS_UNRESOLVED
+    assert len(log.read_text().splitlines()) == 2
+
+
+@pytest.mark.parametrize("exit_code, result, calls_expected", [(1, 1, 4), (124, 75, 1)])
+def test_weekly_translation_distinguishes_content_failure_from_unknown(run, tmp_path, monkeypatch, exit_code, result, calls_expected):
+    marker, log = guarded_cli(tmp_path, monkeypatch, exit_code)
+    assert go("translate", "--run", run, "--locale", "zh-Hans", "--episode", tmp_path / "episode.json",
+              "--workers", 1) == result
+    assert len(log.read_text().splitlines()) == calls_expected
+    assert marker.exists() is (exit_code == 124)
+    assert not list(marker.with_name(marker.name + ".inflight").glob("*.json"))
+
+
+def test_abandoned_weekly_intent_is_promoted_before_a_new_request(run, tmp_path, monkeypatch):
+    marker, log = guarded_cli(tmp_path, monkeypatch, 1)
+    active = marker.with_name(marker.name + ".inflight")
+    active.mkdir()
+    intent = active / "abandoned.json"
+    with intent.open("w", encoding="utf-8") as owner:
+        fcntl.flock(owner, fcntl.LOCK_EX)
+        json.dump({"ownerPid": 1, "requestSha256": "f" * 64, "startedAt": "2026-12-09T02:00:00Z"}, owner)
+        owner.flush()
+        assert opus_tasks.sync_weekly_unknown(marker) is False
+    assert go("translate", "--run", run, "--locale", "zh-Hans", "--episode", tmp_path / "episode.json") == 75
+    receipt = json.loads(marker.read_text())
+    assert [(item["requestSha256"], item["reason"]) for item in receipt["requests"]] == [("f" * 64, "orphaned_intent")]
+    assert not intent.exists() and not log.exists()
+
+
+def test_restarted_coordinator_cannot_reenter_a_live_weekly_opus_run(run, tmp_path, monkeypatch):
+    marker, _ = guarded_cli(tmp_path, monkeypatch, 1)
+    entered, release = tmp_path / "opus-entered", tmp_path / "opus-release"
+    binary = tmp_path / "hold-first-opus-child"
+    binary.write_text(f"""#!{sys.executable}
+import os
+from pathlib import Path
+import sys
+import time
+
+if os.environ.get("GUARDED_FIXTURE_HOLD") == "1":
+    Path({str(entered)!r}).touch()
+    while not Path({str(release)!r}).exists():
+        time.sleep(0.01)
+os.execv(sys.executable, [sys.executable, {str(ROOT / "tests" / "fake_claude.py")!r}, *sys.argv[1:]])
+""")
+    binary.chmod(0o700)
+    monkeypatch.setenv("SFA_CLAUDE_BIN", str(binary))
+    argv = ["translate", "--run", str(run), "--locale", "zh-Hans", "--episode", str(tmp_path / "episode.json"), "--workers", "1"]
+    first = subprocess.Popen([sys.executable, str(EXP / "opus_tasks.py"), *argv],
+                             env={**os.environ, "GUARDED_FIXTURE_HOLD": "1"},
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        deadline = time.monotonic() + 10
+        while not entered.exists() and first.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert entered.exists() and first.poll() is None
+
+        output = run / "translate" / "output-1.jsonl"
+        sentinel = b"work by the live command\n"
+        output.write_bytes(sentinel)
+        alias = tmp_path / "same-run"
+        alias.symlink_to(run, target_is_directory=True)
+        duplicate = [str(alias) if part == str(run) else part for part in argv]
+        busy = subprocess.run([sys.executable, str(EXP / "opus_tasks.py"), *duplicate, "--force"],
+                              capture_output=True, text=True, timeout=5)
+        assert busy.returncode == opus_tasks.WEEKLY_OPUS_BUSY
+        assert json.loads(busy.stderr)["state"] == "busy"
+        assert output.read_bytes() == sentinel and not calls(tmp_path)
+        assert not (run / "translate-dispatch.json").exists() and not marker.exists()
+
+        other = tmp_path / "other-locale"
+        (other / "translate").mkdir(parents=True)
+        for source in (run / "translate").glob("input-*.jsonl"):
+            shutil.copy2(source, other / "translate" / source.name)
+        assert go("translate", "--run", other, "--locale", "ko", "--episode", tmp_path / "episode.json", "--workers", 1) == 0
+        assert first.poll() is None and (other / "translate-dispatch.json").is_file()
+    finally:
+        release.touch()
+        _, errors = first.communicate(timeout=10)
+    assert first.returncode == 0, errors
+    assert output.read_bytes() != sentinel
+    before = len(calls(tmp_path))
+    assert go(*argv) == 0
+    assert len(calls(tmp_path)) == before and not marker.exists()
 
 
 @pytest.mark.parametrize("mode, before, after, why", [

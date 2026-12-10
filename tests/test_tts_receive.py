@@ -90,6 +90,92 @@ def first(tmp_path):
 
 
 @pytest.fixture
+def sync_rewrite(first):
+    local, remote = first
+    assert rx.receive(remote, local, PROFILE, IDS) == IDS
+    for n, sid in enumerate(IDS, 10):
+        for folder, sample in zip(rx.BACKUPS, (n, n + 100)):
+            backup = local / folder / f"{sid}.wav"
+            backup.parent.mkdir(exist_ok=True)
+            backup.write_bytes(pcm(sample))
+        (local / "tts" / f"{sid}.wav").write_bytes(pcm(n + 200))
+    rows = TTS.read_rows(local / "speech.jsonl")
+    rows[0]["hint"] = "바뀐 읽기"
+    (local / "speech.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return local
+
+
+def test_sync_rewrite_reuses_raw_audio_only_when_render_input_matches(sync_rewrite, tmp_path):
+    local = sync_rewrite
+    old_log = (local / "tts" / rx.LOG).read_bytes()
+    assert rx.keep_unchanged_takes(local, PROFILE)
+    assert rx.verified_ids(local, PROFILE, IDS) == IDS[1:]
+    assert (local / "tts" / "s0002.wav").read_bytes() == pcm(11)
+    assert not (local / "tts" / "s0001.wav").exists()
+    assert all(not list((local / folder).glob("*.wav")) for folder in rx.BACKUPS)
+    assert (local / "tts" / rx.LOG).read_bytes() == old_log
+    before = snapshot(local)
+    assert rx.keep_unchanged_takes(local, PROFILE) and snapshot(local) == before
+
+    remote = tmp_path / "rerender"
+    shutil.copytree(local, remote)
+    render(remote, TTS.read_rows(remote / "speech.jsonl")[0], 33)
+    assert rx.receive(remote, local, PROFILE, IDS) == IDS
+    assert rx.verified_ids(local, PROFILE, IDS) == IDS
+    assert (local / "tts" / "s0001.wav").read_bytes() == pcm(33)
+    assert (local / "tts" / "s0002.wav").read_bytes() == pcm(11)
+
+
+def test_sync_rewrite_does_not_claim_reusable_takes_from_legacy_manifest(sync_rewrite):
+    local = sync_rewrite
+    change(local, lambda m: m.update(schemaVersion="sentence-first-tts-mlx-v1"))
+    before = snapshot(local)
+    assert not rx.keep_unchanged_takes(local, PROFILE)
+    assert snapshot(local) == before
+
+
+@pytest.mark.parametrize("invalid", ["raw WAV", "model", "pending"])
+def test_sync_rewrite_rejects_inconsistent_cache_without_changing_files(sync_rewrite, invalid):
+    local = sync_rewrite
+    if invalid == "raw WAV":
+        (local / "tts-raw-before-trim" / "s0002.wav").write_bytes(pcm(212))
+    elif invalid == "model":
+        change(local, lambda m: m["speakers"][SPEAKER].update(modelSha256="different"))
+    else:
+        change(local, lambda m: m.update(pending={"id": "s0002"}))
+    before = snapshot(local)
+    with pytest.raises(rx.ValidationError):
+        rx.keep_unchanged_takes(local, PROFILE)
+    assert snapshot(local) == before
+
+
+def test_sync_rewrite_recovers_after_interrupted_cache_update(sync_rewrite):
+    local = sync_rewrite
+    script = """
+import json, os, sys
+from pathlib import Path
+import tts_receive as rx
+run, profile = Path(sys.argv[1]), json.loads(sys.argv[2])
+unlink = Path.unlink
+def interrupt(path, *args, **kwargs):
+    if path == run / 'tts-raw-before-trim' / 's0001.wav':
+        os._exit(61)
+    return unlink(path, *args, **kwargs)
+Path.unlink = interrupt
+rx.keep_unchanged_takes(run, profile)
+"""
+    result = subprocess.run([sys.executable, "-c", script, str(local), json.dumps(PROFILE)],
+                            cwd=ROOT / "tools" / "ops", check=False)
+    assert result.returncode == 61
+    assert (local / rx.TRANSACTION / "committing.json").is_file()
+    assert not (local / "tts/s0001.wav").exists()
+    assert rx.keep_unchanged_takes(local, PROFILE)
+    assert rx.verified_ids(local, PROFILE, IDS) == IDS[1:]
+    assert (local / "tts/s0002.wav").read_bytes() == pcm(11)
+    assert not (local / rx.TRANSACTION).exists()
+
+
+@pytest.fixture
 def repair(first):
     local, remote = first
     assert rx.receive(remote, local, PROFILE, IDS) == IDS

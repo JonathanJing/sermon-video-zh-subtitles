@@ -302,6 +302,55 @@ def test_driver_renders_on_the_remote_mac_and_pulls_verified_takes(box, tmp_path
     assert str(box.home / f"sfa-l3/jobs/{jid}/run/speech.jsonl") in box.renders[0]
 
 
+def test_sync_retry_renders_only_changed_speech_on_remote_mac(both_macs, box, monkeypatch):
+    driver, record, run = both_macs
+    locale = "zh-Hans"
+    assert driver.stage_l3_tts(record, locale) == "done"
+    first_job, = box.submits
+    out = run / "tts"
+    unchanged = (out / "s0002.wav").read_bytes()
+    raw = run / "tts-raw-before-trim"
+    raw.mkdir()
+    (out / "s0002.wav").replace(raw / "s0002.wav")
+    (out / "s0002.wav").write_bytes(b"processed audio")
+    review = run / "review.json"
+    review.write_text("{}")
+    (run / "schedule.json").write_text('{"summary":{"sentencesOverLag8s":1,"maxLagSeconds":9}}')
+    old_outputs = [run / name for name in ("track.wav", "review.mp3", "dub-preview-640.mp4")]
+    for artifact in old_outputs:
+        artifact.touch()
+    rows = tts_mlx.read_rows(run / "speech.jsonl")
+    rows[0]["spokenText"] = "更简短的一句"
+    monkeypatch.setattr(driver, "synced", lambda record: True)
+
+    def rewrite(record, run, locale, mode, select, flag, candidate):
+        assert (mode, select, flag) == ("colloquial", "measured", "--stage-review")
+        candidate.parent.mkdir()
+        candidate.write_text(json.dumps({
+            "schemaVersion": "sentence-first-sync-review-candidate-v1", "locale": locale, "mode": mode,
+            "baseReviewSha256": sha(review.read_bytes()), "accepted": 1, "review": {"revisions": {"s0001": {}}},
+        }))
+        return 1
+
+    def build_speech(record, run, locale):
+        (run / "speech.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    monkeypatch.setattr(driver, "rewrite", rewrite)
+    monkeypatch.setattr(driver, "build_speech", build_speech)
+    assert driver.stage_l3_sync(record, locale) == "redo"
+    assert not (run / "schedule.json").exists()
+    assert all(not artifact.exists() for artifact in old_outputs)
+    assert not (out / "s0001.wav").exists()
+    assert (out / "s0002.wav").read_bytes() == unchanged
+
+    assert driver.stage_l3_tts(record, locale) == "done"
+    first, second = box.submits
+    assert first == first_job and second != first_job
+    log = (run / "tts-run.log").read_text().splitlines()
+    assert [json.loads(line) for line in log] == [{"rendered": 2, "skipped": 0}, {"rendered": 1, "skipped": 1}]
+    assert (out / "s0002.wav").read_bytes() == unchanged
+
+
 def test_driver_rejects_takes_that_do_not_match_the_frozen_profile(box, tmp_path):
     install_remote_voice(box)
     driver = make_driver(tmp_path, box)
@@ -552,7 +601,7 @@ def test_explicit_retry_reuses_verified_takes_after_confirmed_terminal_renderer_
         both_macs, box, monkeypatch, offline_during_retry):
     driver, record, run = both_macs
     stage = "l3.tts.zh-Hans"
-    monkeypatch.setattr(driver, "stage_list", lambda record: [stage])
+    monkeypatch.setattr(driver, "ready_stages", lambda record: [stage])
     monkeypatch.setattr(driver, "notice", lambda *args, **kwargs: None)
     submit = driver.remote.submit_job
 
@@ -630,10 +679,41 @@ def test_unsettled_legacy_ssh_render_is_not_resubmitted_on_retry(both_macs, box,
     driver.log(NAME, "step.finished", step="配音 zh-Hans", exit=255)
     driver.save(record)
     driver = make_driver(driver.work_root, box, ttsHost=configured_host)
-    monkeypatch.setattr(driver, "stage_list", lambda _: [stage])
+    monkeypatch.setattr(driver, "ready_stages", lambda _: [stage])
     updated = driver.advance(NAME, retry=True)
     assert updated["stages"][stage]["errorClass"] == "legacy_remote"
     assert not box.submits and not box.renders
+
+
+def test_legacy_render_uncertainty_reserves_the_slot_during_a_regular_tick(both_macs, monkeypatch):
+    driver, record, _ = both_macs
+    prior, other, merge = "l3.tts.zh-Hans", "l3.tts.es", "l3.finish.ko"
+    record["stages"][prior] = {"state": "failed", "errorClass": "process", "message": "渲染机回传中断"}
+    driver.save(record)
+    calls = []
+    monkeypatch.setattr(driver, "ready_stages", lambda _: [prior, other, merge])
+
+    def run_stage(record, stage):
+        calls.append(stage)
+        return "done"
+
+    monkeypatch.setattr(driver, "run_stage", run_stage)
+    updated = driver.advance(record["production"])
+    assert calls == [merge]
+    assert updated["stages"][prior]["state"] == "failed"
+    assert other not in updated["stages"]
+
+
+def test_fallback_can_yield_before_starting_the_local_renderer(both_macs, box, monkeypatch):
+    driver, record, _ = both_macs
+    monkeypatch.setattr(driver.remote, "find_checkpoint", lambda _: None)
+    driver.defer_local_render = True
+    with pytest.raises(weekly_auto.LocalRenderDeferred):
+        driver.run_stage(record, "l3.tts.zh-Hans")
+    assert not box.renders and not box.submits
+    driver.defer_local_render = False
+    assert driver.run_stage(record, "l3.tts.zh-Hans") == "done"
+    assert len(box.renders) == 1 and not was_remote(box.renders[0], box)
 
 
 def test_repair_fallback_stays_local_for_every_sentence_in_that_round(both_macs, box, monkeypatch):
