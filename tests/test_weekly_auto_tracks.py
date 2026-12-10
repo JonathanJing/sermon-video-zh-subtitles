@@ -249,8 +249,8 @@ def test_sync_rebuild_survives_interruption_without_resubmitting_rewrite(make, m
         else:
             original = driver.clear_render
 
-            def interrupted(target):
-                original(target)
+            def interrupted(target, **kwargs):
+                original(target, **kwargs)
                 raise KeyboardInterrupt
 
         patch.setattr(driver, fault, interrupted)

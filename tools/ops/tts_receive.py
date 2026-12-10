@@ -1,4 +1,4 @@
-"""Verify a stopped remote MLX job in its download directory before promoting any takes."""
+"""Verify MLX takes before retaining them for sync or receiving them from a remote job."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -50,12 +50,13 @@ def _file(root: Path, relative: Path) -> Path:
     return path
 
 
-def _rows(run: Path, ids: list[str]) -> dict:
+def _rows(run: Path, ids: list[str] | None = None) -> dict:
     speech = tts_mlx.read_rows(_file(run, Path("speech.jsonl")))
     rows = {row["id"]: row for row in speech}
-    if (not ids or len(set(ids)) != len(ids) or len(rows) != len(speech)
+    if (not rows or len(rows) != len(speech)
             or any(not isinstance(sid, str) or not sid or Path(sid).name != sid or sid in (".", "..")
-                   for sid in rows) or not set(ids) <= rows.keys()):
+                   for sid in rows)
+            or (ids is not None and (not ids or len(set(ids)) != len(ids) or not set(ids) <= rows.keys()))):
         raise ValidationError("expected unique sentence IDs selected from the local speech.jsonl")
     return rows
 
@@ -225,6 +226,64 @@ def verified_ids(run: Path, profile: dict, ids: list[str], *, repair_round: str 
             _wav(_raw(run, sid), entry.get("wavSha256"))
             verified.append(sid)
         return verified
+
+
+@_validate
+def keep_unchanged_takes(run: Path, profile: dict) -> bool:
+    """Prepare a sync rerender from verified original WAVs and the rebuilt speech."""
+    with _locked(run) as work:
+        relative_manifest = Path("tts", MANIFEST)
+        path = _file(run, relative_manifest)
+        if not path.exists() or json.loads(path.read_text(encoding="utf-8")).get("schemaVersion") == "sentence-first-tts-mlx-v1":
+            return False  # Legacy takes have no recorded speech hash.
+        manifest = _manifest(run, profile)
+        if "pending" in manifest:
+            raise ValidationError("reconcile the uncommitted MLX take before rewriting the track")
+        rows = _rows(run)
+        entries = manifest["sentences"]
+        if entries.keys() - rows.keys():
+            raise ValidationError("rewritten speech dropped previously rendered sentence IDs")
+        replacements, stale = [], []
+        changed = False
+        try:
+            for sid, row in rows.items():
+                relative = Path("tts", f"{sid}.wav")
+                playable, original = _file(run, relative), _raw(run, sid)
+                if sid not in entries:
+                    if original.exists():
+                        raise ValidationError(f"{sid}: existing WAV has no manifest entry")
+                    continue
+                entry = entries[sid]
+                _identity(entry, row, profile, entry["repairRound"], current_input=False)
+                if entry["repairRound"] is not None or entry.get("inputSha256") != tts_mlx.input_hash(row):
+                    del entries[sid]
+                    stale.append(relative)
+                    changed = True
+                else:
+                    if not playable.is_file():
+                        raise ValidationError(f"{sid}: playable WAV missing")
+                    _wav(original, entry["wavSha256"])
+                    if original != playable:
+                        restored = work / "new" / relative
+                        restored.parent.mkdir(parents=True, exist_ok=True)
+                        restored.hardlink_to(original)
+                        replacements.append(relative)
+                for folder in BACKUPS:
+                    backup = Path(folder, relative.name)
+                    if _file(run, backup).exists():
+                        stale.append(backup)
+            if changed:
+                manifest["sentencesRendered"] = len(entries)
+                manifest.pop("finishedAt", None)
+                draft = work / "new" / relative_manifest
+                draft.parent.mkdir(parents=True, exist_ok=True)
+                draft.write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+                replacements.insert(0, relative_manifest)
+            if replacements or stale:
+                _commit(run, work, replacements, stale)
+        finally:
+            _rollback(run, work)
+        return True
 
 
 @_validate

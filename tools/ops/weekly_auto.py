@@ -1417,13 +1417,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             review_gates.write_json(run / "speech-ready.json", {"at": review_gates.now_iso(), "colloquialBeforeRender": accepted})
         return "done"
 
-    def clear_render(self, run: Path) -> None:
-        """Everything a render and its merge produce, so a changed script is rendered and merged from nothing."""
-        for name in ("tts", "tts-before-speed", "tts-raw-before-trim"):
-            try:
-                shutil.rmtree(run / name)
-            except FileNotFoundError:
-                pass
+    def clear_render(self, run: Path, *, keep_takes: bool = False) -> None:
+        """Discard the previous merge and, when it cannot be reused, the render cache."""
+        if not keep_takes:
+            for name in ("tts", "tts-before-speed", "tts-raw-before-trim"):
+                try:
+                    shutil.rmtree(run / name)
+                except FileNotFoundError:
+                    pass
         for name in ("speed-fit.json", "tts-silence-trim.json", "track.wav", "schedule.json", "review.mp3", "dub.mp4", "dub-preview-640.mp4"):
             (run / name).unlink(missing_ok=True)
 
@@ -1748,7 +1749,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if out is None:
             return "waiting"
         with (run / "tts-run.log").open("a", encoding="utf-8") as handle:
-            handle.write(out)
+            handle.write(out if not out or out.endswith("\n") else out + "\n")
         missing = [unit for unit in units if not (run / "tts" / f"{unit}.wav").is_file()]
         if missing:
             raise StageError("process", f"配音缺少句子：{', '.join(missing[:5])}", stageName=f"{name}配音")
@@ -1860,7 +1861,11 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 self.save_submit_intent(record)
             if sha256_file(run / "speech.jsonl") != pending["speechSha256"]:
                 raise StageError("identity", "待重配的口播稿发生变化")
-            self.clear_render(run)
+            profile = self.production_voice(record)
+            keep_takes = profile["backend"] == "mlx" and tts_receive.keep_unchanged_takes(run, profile)
+            self.clear_render(run, keep_takes=keep_takes)
+        except tts_receive.ValidationError as exc:
+            raise StageError("identity", f"无法核验同步重配前的逐句音频：{exc}", stageName=f"{locale_name(locale)}同步") from exc
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise StageError("process", f"同步重配无法恢复：{exc}", stageName=f"{locale_name(locale)}同步") from exc
         for prefix in ("l3.tts.", "l3.finish."):
@@ -1872,7 +1877,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def stage_l3_sync(self, record: dict, locale: str) -> str:
         """Silence trim and per-sentence speed-up are in finish_run. If the track still lags: Opus says it
-        more colloquially, and only then Opus condenses. Each accepted rewrite means a full new render."""
+        more colloquially, and only then Opus condenses. MLX can keep verified takes with unchanged speech."""
         run, name = self.locale_run(record, locale), locale_name(locale)
         pending = (record.get("syncRebuild") or {}).get(locale)
         if pending:

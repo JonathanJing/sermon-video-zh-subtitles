@@ -302,6 +302,55 @@ def test_driver_renders_on_the_remote_mac_and_pulls_verified_takes(box, tmp_path
     assert str(box.home / f"sfa-l3/jobs/{jid}/run/speech.jsonl") in box.renders[0]
 
 
+def test_sync_retry_renders_only_changed_speech_on_remote_mac(both_macs, box, monkeypatch):
+    driver, record, run = both_macs
+    locale = "zh-Hans"
+    assert driver.stage_l3_tts(record, locale) == "done"
+    first_job, = box.submits
+    out = run / "tts"
+    unchanged = (out / "s0002.wav").read_bytes()
+    raw = run / "tts-raw-before-trim"
+    raw.mkdir()
+    (out / "s0002.wav").replace(raw / "s0002.wav")
+    (out / "s0002.wav").write_bytes(b"processed audio")
+    review = run / "review.json"
+    review.write_text("{}")
+    (run / "schedule.json").write_text('{"summary":{"sentencesOverLag8s":1,"maxLagSeconds":9}}')
+    old_outputs = [run / name for name in ("track.wav", "review.mp3", "dub-preview-640.mp4")]
+    for artifact in old_outputs:
+        artifact.touch()
+    rows = tts_mlx.read_rows(run / "speech.jsonl")
+    rows[0]["spokenText"] = "更简短的一句"
+    monkeypatch.setattr(driver, "synced", lambda record: True)
+
+    def rewrite(record, run, locale, mode, select, flag, candidate):
+        assert (mode, select, flag) == ("colloquial", "measured", "--stage-review")
+        candidate.parent.mkdir()
+        candidate.write_text(json.dumps({
+            "schemaVersion": "sentence-first-sync-review-candidate-v1", "locale": locale, "mode": mode,
+            "baseReviewSha256": sha(review.read_bytes()), "accepted": 1, "review": {"revisions": {"s0001": {}}},
+        }))
+        return 1
+
+    def build_speech(record, run, locale):
+        (run / "speech.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    monkeypatch.setattr(driver, "rewrite", rewrite)
+    monkeypatch.setattr(driver, "build_speech", build_speech)
+    assert driver.stage_l3_sync(record, locale) == "redo"
+    assert not (run / "schedule.json").exists()
+    assert all(not artifact.exists() for artifact in old_outputs)
+    assert not (out / "s0001.wav").exists()
+    assert (out / "s0002.wav").read_bytes() == unchanged
+
+    assert driver.stage_l3_tts(record, locale) == "done"
+    first, second = box.submits
+    assert first == first_job and second != first_job
+    log = (run / "tts-run.log").read_text().splitlines()
+    assert [json.loads(line) for line in log] == [{"rendered": 2, "skipped": 0}, {"rendered": 1, "skipped": 1}]
+    assert (out / "s0002.wav").read_bytes() == unchanged
+
+
 def test_driver_rejects_takes_that_do_not_match_the_frozen_profile(box, tmp_path):
     install_remote_voice(box)
     driver = make_driver(tmp_path, box)
