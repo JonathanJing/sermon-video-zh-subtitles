@@ -1,0 +1,27 @@
+{
+  "status": "pass",
+  "timingCalibration": {
+    "synthetic": true,
+    "trainingSentences": 96,
+    "heldOutSentences": 48,
+    "beforeMeanAbsoluteErrorSeconds": 0.827,
+    "afterMeanAbsoluteErrorSeconds": 0.0086,
+    "measuredMaximumLagSeconds": 12.003,
+    "estimatedMaximumLagSeconds": 11.986,
+    "realMlxDistinctInputsValidated": 21,
+    "realMlxFitApplied": false
+  },
+  "videoPreview": {
+    "synthetic": true,
+    "durationSeconds": 12,
+    "pairedTrials": 3,
+    "streamsVerified": [
+      "video",
+      "audio"
+    ],
+    "previewWidth": 640,
+    "previewHeight": 360,
+    "mode": "fast",
+    "verifier": "ffprobe"
+  }
+}

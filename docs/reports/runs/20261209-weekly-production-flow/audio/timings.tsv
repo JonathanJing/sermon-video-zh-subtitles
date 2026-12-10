@@ -1,0 +1,5 @@
+stage	seconds	statistic
+combined finish and preview	0.831	median
+audio only	0.299	median
+preview only	0.650	median
+verified preview reuse	0.061	median
