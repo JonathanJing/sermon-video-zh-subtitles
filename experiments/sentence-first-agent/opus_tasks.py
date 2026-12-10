@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import fcntl
 import hashlib
 import json
 import os
@@ -496,6 +497,19 @@ def check_rewrite(mode: str, before: dict, row: dict) -> str | None:
 
 
 def cmd_rewrite(args) -> int:
+    if not args.stage_review:
+        return rewrite(args)
+    args.stage_review.parent.mkdir(parents=True, exist_ok=True)
+    with args.stage_review.with_suffix(".lock").open("a+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if args.stage_review.is_file():
+            candidate = json.loads(args.stage_review.read_text(encoding="utf-8"))
+            print(json.dumps({"accepted": len(candidate["accepted"])}))
+            return 0
+        return rewrite(args)
+
+
+def rewrite(args) -> int:
     spec = LOCALES[args.locale]
     folder = args.run / "sync"
     folder.mkdir(exist_ok=True)
@@ -504,6 +518,9 @@ def cmd_rewrite(args) -> int:
     tag = f"{args.mode}-{args.select}"
     report = {"schemaVersion": "sentence-first-sync-rewrite-v1", "locale": args.locale, "mode": args.mode, "select": args.select,
               "selected": len(selected), "accepted": [], "rejected": [], "unchanged": 0, "attempts": []}
+    review_path = args.run / "review.json"
+    review_bytes = review_path.read_bytes() if args.stage_review else None
+    review = json.loads(review_bytes) if review_bytes is not None else None
     if selected:
         chunks = [selected[i:i + args.chunk] for i in range(0, len(selected), args.chunk)]
         by_id = {row["id"]: row for row in selected}
@@ -521,8 +538,8 @@ def cmd_rewrite(args) -> int:
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
             results = list(pool.map(dispatch, range(len(chunks))))
-        review_path = args.run / "review.json"
-        review = json.loads(review_path.read_text(encoding="utf-8"))
+        if review is None:
+            review = json.loads(review_path.read_text(encoding="utf-8"))
         revisions = review.setdefault("revisions", {})
         for result in results:
             report["attempts"].append({key: result[key] for key in ("chunk", "exit", "seconds", "tail", "stderr")})
@@ -541,12 +558,18 @@ def cmd_rewrite(args) -> int:
                     note = f"sync {args.mode}: {str(row.get('note') or '').strip()[:80]}"
                     revisions[row["id"]] = {"target": row["target"].strip(), "note": f"{earlier}; {note}" if earlier else note}
                     report["accepted"].append(row["id"])
-        write_json(review_path, review)
+        if not args.stage_review:
+            write_json(review_path, review)
         if any(result["exit"] != 0 for result in results) and not report["accepted"]:
             write_json(folder / f"{tag}-report.json", report)
             print(json.dumps({key: report[key] if key not in ("accepted", "rejected") else len(report[key]) for key in report}, ensure_ascii=False))
             return 1
     write_json(folder / f"{tag}-report.json", report)
+    if args.stage_review:
+        write_json(args.stage_review, {"schemaVersion": "sentence-first-sync-review-candidate-v1",
+                                      "locale": args.locale, "mode": args.mode,
+                                      "baseReviewSha256": hashlib.sha256(review_bytes).hexdigest(),
+                                      "accepted": report["accepted"], "review": review})
     print(json.dumps({"locale": args.locale, "mode": args.mode, "select": args.select, "selected": report["selected"],
                       "accepted": len(report["accepted"]), "rejected": len(report["rejected"]), "unchanged": report["unchanged"]}, ensure_ascii=False))
     return 0
@@ -682,6 +705,7 @@ def build_parser() -> argparse.ArgumentParser:
     rewrite.add_argument("--chunk", type=int, default=60)
     rewrite.add_argument("--workers", type=int, default=3)
     rewrite.add_argument("--timeout", type=int, default=3600)
+    rewrite.add_argument("--stage-review", type=Path, help="write a candidate and leave review.json unchanged")
     repair = commands.add_parser("repair", help="the sentences a track reviewer sent back: a new wording, or render again")
     repair.add_argument("--run", type=Path, required=True)
     repair.add_argument("--locale", choices=sorted(LOCALES), required=True)

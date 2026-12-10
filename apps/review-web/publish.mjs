@@ -80,7 +80,7 @@ async function main() {
   $("other-pages-check").hidden = !data.deployments.some(d => d.touchesOtherPages);
 
   const draft = createDraft(gate), saved = draft.load();
-  decision = setupDecision(gate, { collect, onChange: () => decision && draft.save({ decision: decision.state() }) });
+  decision = setupDecision(gate, { collect, draft, onChange: () => decision && draft.save({ decision: decision.state() }) });
   if (saved) decision.restore(saved.decision);
 }
 

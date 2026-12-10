@@ -174,7 +174,7 @@ async function main() {
     h("span", {}, t(`${step.label}：${step.when}`, `${sent(step, "label")}: ${sent(step, "when")}`), h("small", { text: sent(step, "effort") })))));
   $("window-tools").replaceChildren(playButton(data.window.head, t("▶ 开头 15 秒", "▶ First 15 s")), playButton(data.window.tail, t("▶ 结尾 15 秒", "▶ Last 15 s")));
 
-  decision = setupDecision(gate, { collect, onChange: () => decision && save() });
+  decision = setupDecision(gate, { collect, draft, onChange: () => decision && save() });
   if (saved) decision.restore(saved.decision);
   const rerender = () => { renderChoices(); renderTitles(); renderPassages(); renderWindow(); renderDeliverables(); decision.refresh(); };
   rerender();

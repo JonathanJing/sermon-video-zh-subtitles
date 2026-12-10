@@ -4,10 +4,12 @@ ffmpeg, ffprobe, the Drive download and the paid transcription are replaced; the
 and the gate store run for real, so the test covers what the files on disk end up saying.
 """
 import datetime as dt
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
 import sys
+from threading import Barrier
 
 import pytest
 
@@ -208,7 +210,7 @@ def test_a_new_file_runs_by_itself_up_to_the_two_review_steps(driver, tmp_path):
 
 def test_transcription_is_reserved_settled_and_goes_through_the_launcher(driver, tmp_path):
     start(driver)
-    ledgers = sorted(path.name for path in (tmp_path / "artifacts/weekly-auto/budget").iterdir())
+    ledgers = sorted(path.name for path in (tmp_path / "artifacts/weekly-auto/budget").glob("openai-*.json"))
     assert ledgers == ["openai-2026-W48.json"], "the week the money is spent in (2026-11-25), not the sermon's week (W47)"
     ledger = json.loads((tmp_path / "artifacts/weekly-auto/budget/openai-2026-W48.json").read_text())
     entry = ledger["entries"][0]
@@ -474,6 +476,53 @@ def test_an_unclear_paid_result_stops_paid_work_until_it_is_reconciled(driver, t
     assert states == ["released", "settled"]
 
 
+def test_previous_week_unknown_blocks_dispatch_and_reconciles_in_its_original_ledger(driver):
+    sunday = dt.date(2026, 11, 29)
+    driver.today = lambda: sunday
+    driver.run_command.transcribe_exit = 1
+    record = start(driver)
+    name = record["production"]
+    previous = driver.budget(record)
+    assert previous.unknown()[0]["production"] == name
+    driver.today = lambda: sunday + dt.timedelta(days=1)
+    driver.run_command.transcribe_exit = 0
+
+    assert driver.advance(name, retry=True)["stages"]["l1.transcribe"]["errorClass"] == "unknown_outcome"
+    assert driver.run_command.calls.count("transcribe") == 1
+    current = driver.budget(record)
+    assert not current.path.exists()
+    assert current.reconcile(name, charged=False) == 1
+    assert json.loads(previous.path.read_text())["entries"][0]["state"] == "released"
+
+    assert driver.advance(name, retry=True)["stages"]["l1.transcribe"]["state"] == "done"
+    assert driver.run_command.calls.count("transcribe") == 2
+    assert json.loads(current.path.read_text())["entries"][0]["state"] == "settled"
+
+
+def test_weekly_budget_reserves_and_settles_atomically_between_productions(tmp_path):
+    day = dt.date(2026, 11, 25)
+    budget = weekly_auto.Budget(tmp_path, 50, day)
+    ready = Barrier(2)
+
+    def reserve(production):
+        ledger = weekly_auto.Budget(tmp_path, 50, day)
+        ready.wait(timeout=5)
+        try:
+            return ledger.reserve(production, "l1.transcribe", 40)
+        except weekly_auto.StageError as error:
+            assert error.error_class == "unknown_outcome"
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        outcomes = list(workers.map(reserve, ("first", "second")))
+    accepted = [entry for entry in outcomes if entry is not None]
+    assert len(accepted) == 1 and budget.committed() == 40 and len(budget.unknown()) == 1
+    budget.close(accepted[0], "settled", 40)
+    with pytest.raises(weekly_auto.StageError) as error:
+        budget.reserve("next", "l1.transcribe", 40)
+    assert error.value.error_class == "budget" and budget.committed() == 40
+
+
 def test_download_resumes_and_refuses_a_page_or_a_short_file(driver, tmp_path):
     record = driver.start(trigger())
     target = tmp_path / "episode.mp4"
@@ -594,6 +643,44 @@ def test_pending_starts_each_trigger_once(driver, tmp_path, capsys):
     args = weekly_auto.build_parser().parse_args(["pending", "--triggers", str(folder)])
     assert weekly_auto.cmd_pending(driver, args) == 0 and weekly_auto.cmd_pending(driver, args) == 0
     assert driver.store.productions() == ["20261121-sermon"] and driver.opener.requests and len(driver.opener.requests) == 1
+    assert driver.run_command.calls.count("transcribe") == 1
+
+
+def test_pending_rejects_invalid_source_without_claiming_week_and_records_source_selection(driver, tmp_path):
+    folder = tmp_path / "triggers"
+    folder.mkdir()
+    (folder / "000-malformed.json").write_text("{")
+    for marker, mime, seen in [("a", "application/pdf", "19:20"), ("b", "video/mp4", "19:25"), ("z", "video/mp4", "19:22")]:
+        file_id = marker * 30
+        value = trigger(mime=mime, file_id=file_id)
+        value["firstSeenPT"] = f"2026-11-21T{seen}:00-08:00"
+        (folder / f"{file_id}.json").write_text(json.dumps(value))
+    args = weekly_auto.build_parser().parse_args(["pending", "--triggers", str(folder)])
+    assert weekly_auto.cmd_pending(driver, args) == 0 and weekly_auto.cmd_pending(driver, args) == 0
+
+    name = "20261121-sermon"
+    assert driver.store.productions() == [name]
+    assert driver.store.production(name)["source"]["fileId"] == "z" * 30
+    assert driver.run_command.calls.count("transcribe") == 1
+    receipts = {row["fileId"]: row for row in (json.loads(path.read_text()) for path in
+                (driver.store.root / "drive-intake").glob("*.json"))}
+    assert receipts["a" * 30]["status"] == "rejected"
+    assert receipts["z" * 30]["status"] == "accepted"
+    assert receipts["b" * 30]["status"] == "week_claimed" and receipts["b" * 30]["boundFileId"] == "z" * 30
+    assert driver.notifier().titles().count("[同行] 新文件没有开工") == 1
+
+
+def test_pending_can_recover_week_with_preexisting_rejected_production(driver, tmp_path):
+    blocked = start(driver, mime="application/pdf")
+    folder = tmp_path / "triggers"
+    folder.mkdir()
+    file_id = "v" * 30
+    (folder / "video.json").write_text(json.dumps(trigger(file_id=file_id)))
+    args = weekly_auto.build_parser().parse_args(["pending", "--triggers", str(folder)])
+    assert weekly_auto.cmd_pending(driver, args) == 0 and weekly_auto.cmd_pending(driver, args) == 0
+    assert driver.store.production(blocked["production"])["source"]["mime"] == "application/pdf"
+    rec = driver.store.production(blocked["production"] + "-source-recovery")
+    assert rec["source"]["fileId"] == file_id and rec["stages"]["l1.transcribe"]["state"] == "done"
     assert driver.run_command.calls.count("transcribe") == 1
 
 

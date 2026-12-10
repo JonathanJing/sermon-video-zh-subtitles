@@ -207,7 +207,7 @@ async function main() {
   track.src = mediaUrl(gate, data.track.audio, { seconds: data.track.seconds, hz: 330 });
   if (data.track.video && !demo) { $("video-card").hidden = false; $("video").src = mediaUrl(gate, data.track.video); }
 
-  decision = setupDecision(gate, { collect, onChange: () => decision && save(true) });
+  decision = setupDecision(gate, { collect, draft, onChange: () => decision && save(true) });
   if (saved) decision.restore(saved.decision);
   render(); renderCoverage();
 

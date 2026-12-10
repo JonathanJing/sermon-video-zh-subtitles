@@ -547,6 +547,58 @@ def test_failed_remote_identity_does_not_dispatch_locally(both_macs, box, monkey
     assert problem.value.error_class == "identity" and not box.renders and not list(run.glob("tts/*.wav"))
 
 
+@pytest.mark.parametrize("offline_during_retry", [False, True])
+def test_explicit_retry_reuses_verified_takes_after_confirmed_terminal_renderer_failure(
+        both_macs, box, monkeypatch, offline_during_retry):
+    driver, record, run = both_macs
+    stage = "l3.tts.zh-Hans"
+    monkeypatch.setattr(driver, "stage_list", lambda record: [stage])
+    monkeypatch.setattr(driver, "notice", lambda *args, **kwargs: None)
+    submit = driver.remote.submit_job
+
+    def fail_after_first_committed_take(identifier):
+        status = submit(identifier)
+        folder = Path(driver.remote.job_dir(identifier))
+        output = folder / "run" / "tts"
+        (output / "s0002.wav").unlink()
+        manifest_path = output / tts_remote.MANIFEST
+        manifest = json.loads(manifest_path.read_text())
+        del manifest["sentences"]["s0002"]
+        manifest_path.write_text(json.dumps(manifest))
+        status.update(state="failed", failureKind="renderer", exitCode=1, stderr="fixture dependency unavailable")
+        tts_remote_worker.write_state(folder, status)
+        return status
+
+    with monkeypatch.context() as patch:
+        patch.setattr(driver.remote, "submit_job", fail_after_first_committed_take)
+        failed = driver.advance(record["production"])
+    assert failed["stages"][stage]["errorClass"] == "process"
+    assert len(box.submits) == 1 and not list(run.glob("tts/*.wav"))
+    previous = box.submits[0]
+    assert driver.advance(record["production"])["stages"][stage]["state"] == "failed"
+    assert box.submits == [previous]
+
+    if offline_during_retry:
+        def unavailable(_identifier):
+            raise tts_remote.RemoteUnavailable("fixture connection unavailable")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(driver.remote, "poll_job", unavailable)
+            waiting = driver.advance(record["production"], retry=True)
+        assert waiting["stages"][stage]["state"] == "waiting" and box.submits == [previous]
+        recovered = driver.advance(record["production"])
+    else:
+        recovered = driver.advance(record["production"], retry=True)
+
+    assert recovered["stages"][stage]["state"] == "done"
+    job = recovered["ttsDispatch"]["zh-Hans:render"]["jobs"]["render"]
+    assert len(box.submits) == 2 and box.submits[1] != previous and job["jobId"] == box.submits[1]
+    assert job["attempt"] == 2 and job["history"][0]["jobId"] == previous
+    assert job["history"][0]["receivedIds"] == ["s0001"]
+    assert json.loads((run / "tts-run.log").read_text()) == {"rendered": 1, "skipped": 1}
+    assert tts_remote_worker.read_state(Path(driver.remote.job_dir(previous)))["state"] == "failed"
+
+
 def test_confirmed_stopped_job_uses_verified_partial_and_renders_missing_locally(both_macs, box, monkeypatch):
     driver, record, run = both_macs
     submit = driver.remote.submit_job

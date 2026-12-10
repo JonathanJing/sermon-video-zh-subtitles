@@ -58,7 +58,7 @@ WINDOW_END = dt.time(22, 0)
 POLL_SECONDS = 60
 JITTER_SECONDS = 5
 ERROR_THRESHOLD = 3  # consecutive failed reads before one error push
-STATE_VERSION = 1
+STATE_VERSION = 2
 KEEP_WINDOWS_DAYS = 120
 TRIGGER_SCHEMA = "sermon-drive-upload-trigger-v1"
 FILE_ID = re.compile(r"[A-Za-z0-9_-]{10,}")
@@ -185,13 +185,30 @@ def next_window(now: dt.datetime) -> Window:
 
 # ---------------------------------------------------------------- state
 
-def load_state(path: Path) -> dict:
+def trigger_record(file: dict, window: Window, first_seen: str) -> dict:
+    return {"schemaVersion": TRIGGER_SCHEMA, "folderId": FOLDER_ID, "folderUrl": FOLDER_URL,
+            "file": file, "window": window.day.isoformat(), "sunday": window.sunday.isoformat(),
+            "firstSeenPT": first_seen}
+
+
+def load_state(path: Path, window: Optional[Window] = None) -> dict:
     if path.exists():
         state = json.loads(path.read_text(encoding="utf-8"))
+        if state.get("version") == 1:
+            pending = {}
+            if window:
+                # The legacy watcher may have sent the active week's notice without writing its trigger.
+                # Older weeks may have been archived on purpose.
+                for file_id, entry in state["notified"].items():
+                    if (entry.get("window") == window.day.isoformat() and FILE_ID.fullmatch(file_id)
+                            and entry.get("id") == file_id and isinstance(entry.get("firstSeenPT"), str)):
+                        file = {key: value for key, value in entry.items() if key not in ("window", "firstSeenPT")}
+                        pending[file_id] = trigger_record(file, window, entry["firstSeenPT"])
+            state.update(version=STATE_VERSION, pendingTriggers=pending)
         if state.get("version") != STATE_VERSION:
             raise SystemExit(f"{path}: unsupported state version {state.get('version')!r}")
         return state
-    return {"version": STATE_VERSION, "notified": {}, "baseline": {}, "windows": {}}
+    return {"version": STATE_VERSION, "notified": {}, "baseline": {}, "windows": {}, "pendingTriggers": {}}
 
 
 def save_state(path: Path, state: dict, today: dt.date) -> None:
@@ -385,7 +402,7 @@ class Watcher:
         self.poll_seconds, self.jitter_seconds = poll_seconds, jitter_seconds
         self.observations = state_path.with_name("observations.ndjson")
         self.triggers = state_path.with_name("triggers")
-        self.state = load_state(state_path)
+        self.state = load_state(state_path, window_on(self.clock()))
         self.failures = 0
         self.last_names: list = []
 
@@ -401,11 +418,13 @@ class Watcher:
         now = self.clock()
         window = window_on(now)
         if window is None or now < window.start:
+            self.retry_triggers()
             log(f"outside the window; next {next_window(now).start:%Y-%m-%d %H:%M %Z}")
             return 0
         slot = self.slot(window)
         if now >= window.end:
             if slot["summarySent"]:
+                self.retry_triggers()
                 log("window already closed and summarised")
                 return 0
             log("started after the window closed: one catch-up read, then the summary")
@@ -422,6 +441,7 @@ class Watcher:
                 self.sleep(max(1.0, min(interval - (time.monotonic() - started), remaining)))
                 if self.clock() >= window.end:
                     break
+        self.retry_triggers()
         self.summarise(window, slot)
         return 0
 
@@ -439,6 +459,7 @@ class Watcher:
         self.save()
 
     def poll(self, window: Window) -> list:
+        self.retry_triggers()
         slot = self.slot(window)
         try:
             files = self.fetch()
@@ -468,12 +489,19 @@ class Watcher:
                 self.state["baseline"][item.id] = {**item.record(), "recordedPT": _iso(now)}
         slot["baselineDone"] = True
         for item in new:
-            self.write_trigger(item, window, now)
+            file = item.record()
+            first_seen = _iso(now)
+            if FILE_ID.fullmatch(item.id) and item.id not in self.state["pendingTriggers"]:
+                trigger = trigger_record(file, window, first_seen)
+                if not self.write_trigger(trigger):
+                    # Save the original source and week before delivery can mark this item as notified.
+                    self.state["pendingTriggers"][item.id] = trigger
+                    self.save()
             results = self.notifier.send(self.found_message(item, window))
             if not delivered(results):
                 log(f"no channel delivered the notice for {item.name}; retrying next poll")
                 continue
-            record = {**item.record(), "firstSeenPT": _iso(now), "window": window.day.isoformat()}
+            record = {**file, "firstSeenPT": first_seen, "window": window.day.isoformat()}
             self.state["notified"][item.id] = record
             slot["found"].append(item.id)
             append_observation(self.observations, {"event": "found", **record, "delivery": results})
@@ -481,26 +509,31 @@ class Watcher:
         self.save()
         return new
 
-    def write_trigger(self, item: DriveFile, window: Window, now: dt.datetime) -> bool:
-        """One trigger file per new file ID; an existing one is never rewritten."""
-        if not FILE_ID.fullmatch(item.id):
-            log(f"no trigger for {item.name}: unexpected file id")
+    def retry_triggers(self) -> None:
+        pending = self.state["pendingTriggers"]
+        written = [file_id for file_id, trigger in pending.items() if self.write_trigger(trigger)]
+        if written:
+            for file_id in written:
+                del pending[file_id]
+            self.save()
+
+    def write_trigger(self, record: dict) -> bool:
+        """Return success once this file's trigger is present. Existing triggers are immutable."""
+        file = record["file"]
+        if not FILE_ID.fullmatch(file["id"]):
             return False
-        path = self.triggers / f"{item.id}.json"
-        if path.exists():
-            return False
-        record = {"schemaVersion": TRIGGER_SCHEMA, "folderId": FOLDER_ID, "folderUrl": FOLDER_URL,
-                  "file": item.record(), "window": window.day.isoformat(),
-                  "sunday": window.sunday.isoformat(), "firstSeenPT": _iso(now)}
+        path = self.triggers / f"{file['id']}.json"
+        if path.is_file():
+            return True
         try:
             self.triggers.mkdir(parents=True, exist_ok=True)
             temporary = path.with_suffix(".tmp")
             temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             os.replace(temporary, path)
         except OSError as exc:  # a full disk must not stop the notice
-            log(f"trigger for {item.name} not written: {type(exc).__name__}")
+            log(f"trigger for {file['name']} not written: {type(exc).__name__}")
             return False
-        log(f"trigger written for {item.name}")
+        log(f"trigger written for {file['name']}")
         return True
 
     def found_message(self, item: DriveFile, window: Window) -> Message:

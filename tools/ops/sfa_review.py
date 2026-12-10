@@ -768,8 +768,8 @@ def apply_speakers(work_root: Path, production: str, item: dict, *, dry_run: boo
     labels = labels_doc.get("labels") or {}
     if not labels:
         raise Failed(T("找不到逐句标签证据", "the per-sentence label evidence is missing"))
-    gate = store.gate(production, decision["gateId"])
-    data = read_json(store.gate_dir(production, decision["gateId"]) / "data.json")
+    gate = store.descriptor(production, decision["gateId"], item["reviewer"])
+    data = gate["data"]
     if not isinstance(data, dict) or not data.get("labels") or not data.get("speakers"):
         raise Failed(T("审核任务的数据不完整", "The gate has no page data"))
     run = Path(record["runs"][record.get("primaryLocale") or "zh-Hans"])

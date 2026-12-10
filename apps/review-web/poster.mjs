@@ -84,7 +84,7 @@ async function main() {
   $("upload-note").textContent = sent(data.upload, "note");
   $("upload-files").replaceChildren(...sent(data.upload, "files").map(path => h("li", {}, h("span", { class: "mark", text: "·" }), h("span", { class: "small mono", text: path }))));
   const save = () => draft.save({ ...state, decision: decision ? decision.state() : null });
-  decision = setupDecision(gate, { collect, onChange: () => decision && save() });
+  decision = setupDecision(gate, { collect, draft, onChange: () => decision && save() });
   if (saved) decision.restore(saved.decision);
   render(); decision.refresh();
   $("candidates").addEventListener("click", event => {

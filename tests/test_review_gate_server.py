@@ -1,9 +1,11 @@
 """tools/ops/review_gates.py and review_gate_server.py: gates on disk, and the service that accepts decisions."""
 import http.client
 import json
+import multiprocessing
 from pathlib import Path
 import sys
 import threading
+import time
 
 import pytest
 
@@ -121,8 +123,13 @@ def test_a_decision_is_stored_once_and_the_same_key_returns_the_first_record(ser
     record = json.loads(files[0].read_text())
     assert record["reviewer"] == {"login": "me@example.com", "name": "Me", "source": "tailscale"}
     assert store.gate(PRODUCTION, "l1.english-review")["state"] == "submitted"
-    again, payload = request("POST", "/api/decisions", decision())
-    assert again.status == 202 and json.loads(payload)["decisionId"] == reply["decisionId"]
+    again, payload = request("POST", "/api/decisions", decision(), {"Tailscale-User-Login": "me@example.com"})
+    assert again.status == 202 and json.loads(payload) == reply
+    wrong_actor, payload = request("POST", "/api/decisions", decision())
+    assert wrong_actor.status == 409 and json.loads(payload)["code"] == "idempotency_conflict"
+    different_body, payload = request("POST", "/api/decisions", decision(verdict="changes_requested", note="改字"),
+                                      {"Tailscale-User-Login": "me@example.com"})
+    assert different_body.status == 409 and json.loads(payload)["code"] == "idempotency_conflict"
     other, payload = request("POST", "/api/decisions", decision(idempotencyKey="ffffffffffffffffffff"))
     assert other.status == 409 and json.loads(payload)["code"] == "not_open"
     assert len(list(files[0].parent.glob("*.json"))) == 1
@@ -151,7 +158,11 @@ def test_requests_from_another_site_or_in_another_format_are_refused(service):
     request, called = service
     assert request("POST", "/api/decisions", decision(), host="evil.example")[0].status == 403
     assert request("POST", "/api/decisions", decision(), {"Origin": "https://evil.example"})[0].status == 403
-    assert request("POST", "/api/decisions", decision(), {"Origin": "https://mac.tailnet.ts.net:8444"}, host="mac.tailnet.ts.net:8444")[0].status == 202
+    origin = "https://mac.tailnet.ts.net:8444"
+    profile = {"login": "me@example.com", "source": "tailscale"}
+    verified = decision(client={**decision()["client"], "viewer": profile})
+    headers = {"Origin": origin, "Tailscale-User-Login": profile["login"]}
+    assert request("POST", "/api/decisions", verified, headers, host="mac.tailnet.ts.net:8444")[0].status == 202
     assert request("POST", "/api/decisions", b"x=1", {"Content-Type": "application/x-www-form-urlencoded"})[0].status == 415
     assert request("POST", "/api/decisions", b"{not json")[0].status == 400
     assert request("POST", "/api/other", decision())[0].status == 404
@@ -275,3 +286,145 @@ def test_a_request_for_changes_is_applied_as_changes_requested(store):
 def test_the_service_refuses_to_listen_beyond_loopback():
     with pytest.raises(SystemExit):
         server_module.main(["serve", "--bind", "0.0.0.0", "--port", "0"])
+
+
+
+def test_browser_checks_current_reviewer_and_reads_the_old_receipt_by_id(service, store):
+    request, _ = service
+    gate_id = "l1.english-review"
+    base = f"production={PRODUCTION}&gate={gate_id}"
+    headers = {"Origin": "http://127.0.0.1", "Tailscale-User-Login": "me@example.com"}
+    status, body = request("POST", "/api/decisions", decision(), headers)
+    assert status.status == 409 and json.loads(body)["code"] == "reviewer_required"
+    page_viewer = {"login": "other@example.com", "source": "tailscale"}
+    body = decision(client={**decision()["client"], "viewer": page_viewer})
+    status, error = request("POST", "/api/decisions", body, headers)
+    assert status.status == 409 and json.loads(error)["code"] == "reviewer_changed"
+    assert store.pending(PRODUCTION) == []
+
+    page_viewer["login"] = "ME@example.com"
+    full = request("GET", f"/api/gate?{base}")[1]
+    status, summary = request("GET", f"/api/gate?{base}&statusOnly=1")
+    expected = {k: v for k, v in json.loads(full).items() if k != "data"}
+    expected["schemaVersion"] = "sermon-review-gate-status-v1"
+    assert status.status == 200 and json.loads(summary) == expected
+    status, payload = request("POST", "/api/decisions", body, headers)
+    assert status.status == 202
+    accepted = json.loads(payload)
+    assert (accepted["outcome"], accepted["revision"], accepted["verdict"]) == ("queued", 1, "approved")
+    old_url = f"/api/decision?{base}&decisionId={accepted['decisionId']}"
+    store.record_outcome(PRODUCTION, gate_id, accepted["decisionId"], "applied", receipt_sha256="9" * 64)
+    store.open_gate(PRODUCTION, gate_id=gate_id, kind="english", title="new", bindings={"changed": "b"}, data=ROWS)
+    status, payload = request("GET", old_url)
+    old = json.loads(payload)
+    assert status.status == 200 and old["revision"] == 1 and old["decisionId"] == accepted["decisionId"]
+    assert old["outcome"] == "applied" and old["receiptSha256"] == "9" * 64
+    assert request("GET", old_url.replace(gate_id, "l0.decisions"))[0].status == 404
+
+
+def submit_in_other_process(root, ready, result, verdict, key):
+    validate = review_gates.validate_decision
+
+    def delayed_validate(gate, body):
+        validate(gate, body)
+        time.sleep(0.2)  # widen the former gap between observing open and writing the claim
+
+    review_gates.validate_decision = delayed_validate
+    ready.wait(timeout=10)
+    try:
+        accepted = review_gates.Store(root).record_decision(
+            decision(verdict=verdict, idempotencyKey=key), {"login": key, "source": "local"})
+    except review_gates.GateError as error:
+        result.put(error.code)
+    else:
+        result.put(accepted["decision"]["verdict"])
+    finally:
+        review_gates.validate_decision = validate
+
+
+def test_two_processes_cannot_accept_different_decisions_for_one_revision(store):
+    ctx = multiprocessing.get_context("spawn")
+    ready, results = ctx.Barrier(2), ctx.Queue()
+    workers = [ctx.Process(target=submit_in_other_process,
+                           args=(store.work_root, ready, results, verdict, "reviewer-" + verdict * 2))
+               for verdict in ("approved", "changes_requested")]
+    try:
+        for worker in workers:
+            worker.start()
+        statuses = {results.get(timeout=15) for worker in workers}
+        for worker in workers:
+            worker.join(timeout=10)
+            assert worker.exitcode == 0
+    finally:
+        for worker in workers:
+            if worker.is_alive():
+                worker.terminate()
+                worker.join(timeout=5)
+        results.close()
+    assert "not_open" in statuses and len(statuses & {"approved", "changes_requested"}) == 1
+    assert len(store.pending(PRODUCTION)) == 1
+
+
+def test_interrupted_record_or_outcome_write_recovers_from_the_durable_record(store, monkeypatch):
+    gate_id = "l1.english-review"
+    reviewer = {"login": "r@example.com", "source": "local"}
+    original = review_gates.write_json
+
+    def fail_gate_update(path, value):
+        if path.name == "gate.json":
+            raise OSError("fixture interruption between two files")
+        return original(path, value)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(review_gates, "write_json", fail_gate_update)
+        with pytest.raises(OSError):
+            store.record_decision(decision(), reviewer)
+    [record] = store.pending(PRODUCTION)
+    assert store.gate(PRODUCTION, gate_id)["state"] == "submitted"
+    assert store.record_decision(decision(), reviewer) == record
+    with pytest.raises(review_gates.GateError) as error:
+        store.record_decision(decision(idempotencyKey="different-idempotency-key"), reviewer)
+    assert error.value.code == "not_open"
+
+    with monkeypatch.context() as patch:
+        patch.setattr(review_gates, "write_json", fail_gate_update)
+        with pytest.raises(OSError):
+            store.record_outcome(PRODUCTION, gate_id, record["decisionId"], "applied")
+    assert store.gate(PRODUCTION, gate_id)["state"] == "applied" and store.pending(PRODUCTION) == []
+
+
+def test_a_revision_is_read_from_its_own_data_after_interrupted_reopen(store, monkeypatch):
+    gate_id = "l1.english-review"
+    folder = store.gate_dir(PRODUCTION, gate_id)
+    # Also exercise an on-disk gate created by the older deployment.
+    old = review_gates.read_json(folder / "gate.json")
+    old["schemaVersion"] = "sermon-review-gate-record-v1"
+    review_gates.write_json(folder / "gate.json", old)
+    original = review_gates.write_json
+
+    def fail_revision_switch(path, value):
+        if path.name == "gate.json":
+            raise OSError("fixture interruption")
+        return original(path, value)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(review_gates, "write_json", fail_revision_switch)
+        with pytest.raises(OSError):
+            store.open_gate(PRODUCTION, gate_id=gate_id, kind="english", title="new", bindings={"new": "id"}, data={"new": True})
+    observed = store.descriptor(PRODUCTION, gate_id, {})
+    assert observed["revision"] == 1 and observed["data"] == ROWS
+    store.open_gate(PRODUCTION, gate_id=gate_id, kind="english", title="new", bindings={"new": "id"}, data={"new": True})
+    observed = store.descriptor(PRODUCTION, gate_id, {})
+    assert observed["revision"] == 2 and observed["data"] == {"new": True}
+
+
+@pytest.mark.parametrize("retryable,can_retry", [(True, True), (False, False), (None, True)])
+def test_only_current_retryable_failed_decisions_can_be_retried(store, retryable, can_retry):
+    gate_id = "l1.english-review"
+    record = store.record_decision(decision(), {"login": "r@example.com", "source": "local"})
+    store.record_outcome(PRODUCTION, gate_id, record["decisionId"], "failed", retryable=retryable)
+    assert store.pending(PRODUCTION) == []
+    assert store.pending(PRODUCTION, retry_failed=True) == ([record] if can_retry else [])
+    store.open_gate(PRODUCTION, gate_id=gate_id, kind="english", title="new", bindings={"new": "id"}, data=ROWS)
+    assert store.pending(PRODUCTION, retry_failed=True) == []
+    assert store.decision_receipt(PRODUCTION, gate_id, record["decisionId"])["outcome"] == "failed"

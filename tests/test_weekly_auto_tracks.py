@@ -42,10 +42,12 @@ class TrackRun(Run):
             self.sfa = command
             anchor = json.loads(Path(arg("--anchor")).read_text())
             last = int(arg("--units").split(":")[1])
-            names = [arg("--run")] + [command[i + 1].split("=")[1] for i, part in enumerate(command) if part == "--share-to"]
+            shares = [command[i + 1].split("=") for i, part in enumerate(command) if part == "--share-to"]
+            locales = [arg("--locale"), *[locale for locale, _ in shares]]
+            names = [arg("--run"), *[name for _, name in shares]]
             for name in names:
                 run = Path(kwargs["cwd"]) / "artifacts" / "sentence-first-agent" / name
-                (run / "slices").mkdir(parents=True)
+                (run / "slices").mkdir(parents=True, exist_ok=True)
                 units = anchor["sourceUnits"][: last + 1]
                 rows = [{"id": f"s{i + 1:04d}", "english": u["english"], "start": u["start"], "end": u["end"], "sourceUnitId": u["sourceUnitId"]}
                         for i, u in enumerate(units)]
@@ -54,7 +56,18 @@ class TrackRun(Run):
                 for r in rows:
                     (run / "slices" / f"{r['id']}.wav").write_bytes(b"src")
                 (run / "clip.json").write_text("{}")
-            (Path(kwargs["cwd"]) / "artifacts" / "sentence-first-agent" / names[0] / "setup.json").write_text("{}")
+                (run / "decisions.json").write_text(json.dumps({
+                    "run": f"artifacts/sentence-first-agent/{name}", "primaryLocale": locales[0],
+                    "locales": locales, "units": arg("--units"),
+                }))
+            setup = {
+                "schemaVersion": "sentence-first-setup-v1", "ok": True, "primaryLocale": locales[0],
+                "run": f"artifacts/sentence-first-agent/{names[0]}", "locales": locales,
+                "inputs": {"anchor": arg("--anchor"), "media": arg("--media"), "windowStart": float(arg("--window-start")),
+                           "units": arg("--units"), "englishPackage": arg("--english-package") if "--english-package" in command else None},
+                "gates": {"preflight": {locale: {"status": "pass"} for locale in locales}},
+            }
+            (Path(kwargs["cwd"]) / "artifacts" / "sentence-first-agent" / names[0] / "setup.json").write_text(json.dumps(setup))
             return done()
         if script in ("consistency_check.py", "spoken_forms.py", "preflight.py"):
             self.calls.append(script)
@@ -179,6 +192,82 @@ def approve_track(driver, locale, name=NAME, verdict="approved", mode="whole_tra
     return driver.store.record_decision(decision, REVIEWER)
 
 
+def test_retry_reruns_failed_setup_and_checks_every_locale_before_paid_work(make, monkeypatch):
+    driver = make()
+    record = start(driver)
+    run = driver.locale_run(record, "zh-Hans")
+    original = driver.script
+
+    def fail_korean_preflight(record, label, script, *args):
+        output = original(record, label, script, *args)
+        if script == "sfa.py":
+            receipt = json.loads((run / "setup.json").read_text())
+            receipt["ok"] = False
+            receipt["gates"]["preflight"]["ko"]["status"] = "fail"
+            (run / "setup.json").write_text(json.dumps(receipt))
+            raise weekly_auto.StageError("process", "fixture Korean preflight failure")
+        return output
+
+    with monkeypatch.context() as patch:
+        patch.setattr(driver, "script", fail_korean_preflight)
+        failed = approve_layer1(driver)
+    assert failed["stages"]["l2.start"]["state"] == "failed"
+    assert not driver.run_command.opus
+    done = driver.advance(NAME, retry=True)
+    assert done["stages"]["l2.start"]["state"] == "done"
+    assert driver.run_command.calls.count("sfa.py") == 2
+    assert driver.stage_l2_start(done) == "done"
+    assert driver.run_command.calls.count("sfa.py") == 2
+
+    # A successful receipt cannot stand in for a missing shared locale.
+    (driver.locale_run(done, "es") / "decisions.json").unlink()
+    assert driver.stage_l2_start(done) == "done"
+    assert driver.run_command.calls.count("sfa.py") == 3
+
+
+@pytest.mark.parametrize("fault", ["rewrite", "build_speech", "clear_render"])
+def test_sync_rebuild_survives_interruption_without_resubmitting_rewrite(make, monkeypatch, fault):
+    driver = make(lags={"zh-Hans": [12.0, 2.0]})
+    initial = start(driver)
+    run = driver.locale_run(initial, "zh-Hans")
+    with monkeypatch.context() as patch:
+        if fault == "rewrite":
+            original = driver.rewrite
+
+            def interrupted(record, target, locale, mode, select, *extra):
+                result = original(record, target, locale, mode, select, *extra)
+                if select == "measured":
+                    raise KeyboardInterrupt
+                return result
+        elif fault == "build_speech":
+            original = driver.build_speech
+
+            def interrupted(record, target, locale):
+                original(record, target, locale)
+                if "syncRebuild" in record:
+                    raise KeyboardInterrupt
+        else:
+            original = driver.clear_render
+
+            def interrupted(target):
+                original(target)
+                raise KeyboardInterrupt
+
+        patch.setattr(driver, fault, interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            approve_layer1(driver)
+    pending = driver.store.production(NAME).get("syncRebuild", {}).get("zh-Hans", {})
+    assert bool(pending) == (fault != "rewrite")
+    assert ("speechSha256" in pending) == (fault == "clear_render")
+    assert (run / "schedule.json").is_file() == (fault != "clear_render")
+    done = driver.advance(NAME)
+    assert "syncRebuild" not in done
+    assert done["stages"]["gate.track.zh-Hans"]["state"] == "done"
+    assert driver.run_command.count["tts"][run.name] == 2
+    measured = [cmd for cmd in driver.run_command.opus if "measured" in cmd]
+    assert len(measured) == 1 and "colloquial" in measured[0]
+
+
 def test_after_the_english_table_the_run_goes_on_to_three_track_reviews(make, tmp_path):
     driver = make(lags={"zh-Hans": [12.0, 11.0, 2.0], "es": [12.0, 3.0]})
     start(driver)
@@ -244,7 +333,8 @@ def test_track_approvals_write_the_verdict_and_a_request_without_marked_sentence
     assert zh["trackWavSha256"] == weekly_auto.sha256_file(tmp_path / "artifacts/sentence-first-agent" / f"{NAME}-zh" / "track.wav")
     assert not (tmp_path / "artifacts/sentence-first-agent" / f"{NAME}-review").exists(), "no verdict until every language is approved"
     # a request with only a note names no sentence to repair: a person handles it and opens the step again
-    driver.store.set_state(NAME, "l3.review.es", "open")
+    assert driver.stage_gate_track(record, "es") == "done"
+    assert driver.store.gate(NAME, "l3.review.es")["revision"] == 2
     approve_track(driver, "es", mode="flagged_only", key="e" * 20)
     record = driver.advance(NAME)
     assert record["state"] == "tracks_ready" and record["stages"]["l3.verdict"]["state"] == "done"

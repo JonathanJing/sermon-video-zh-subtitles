@@ -4,6 +4,7 @@ the two guarded deployments, the gate and the confirmation.
 sfa_publish.py, the fingerprint tool, the alignment tools and the publish gate are replaced; the driver,
 the gate store and the page configuration run for real. Nothing here touches a network.
 """
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -41,7 +42,10 @@ class PublishRun(TrackRun):
             self.order.append(action)
             self.commands[action] = [str(part) for part in command]
             self.env[action] = {key: value for key, value in (kwargs.get("env") or {}).items() if key in ("SFA_RUN_REPORT", "SFA_READING_PDF")}
-            if action in self.fail:
+            pdf_candidate = action == "publish-check" and arg("--snapshot").parent.name.startswith(".stage2-pdf-")
+            second_publish = action == "publish" and arg("--snapshot").name.startswith("stage2")
+            if (action in self.fail or (pdf_candidate and "reading-pdf-snapshot" in self.fail)
+                    or (second_publish and "second-publish" in self.fail)):
                 if action == "publish":
                     (arg("--snapshot") / "deployment-attempt-v2.json").write_text(json.dumps({"status": "started"}))
                 return done(1, line({"ok": False, "error": "refused"}), f"sfa_publish: {action} refused")
@@ -63,6 +67,7 @@ class PublishRun(TrackRun):
                 (out / "public" / "multilingual-v5.json").write_text(json.dumps({"pages": [], "snapshot": out.name}))
                 (out / "seal-report.json").write_text(json.dumps({"snapshot": out.name, "sealed": action}))
                 if action == "stage2":                       # what the reading PDF is built from
+                    (out / "publish-config.json").write_text(json.dumps({"snapshot": str(out)}))
                     for relative in (f"public/content/{PAGE}/zh-Hans.json", f"public/english-reference/{PAGE}.json"):
                         path = out / relative
                         path.parent.mkdir(parents=True, exist_ok=True)
@@ -75,16 +80,24 @@ class PublishRun(TrackRun):
             if action == "stage-posters":
                 files = sorted(str(p.relative_to(arg("--overlay"))) for p in arg("--overlay").rglob("*") if p.is_file())
                 return done(out=line({"staged": str(arg("--out")), "changed": ["/" + name for name in files], "posters": 3}))
+            if action == "readback":
+                files = wp.reading_pdf_paths(config["pageId"])
+                if all((arg("--stage2") / "public" / path.lstrip("/")).is_file() for path in files):
+                    return done(out=line({"ok": True, "readingPdf": {"status": "verified"}}))
             return done(out=line({"ok": True, "action": action}))
         if script == "run.py" and str(command[2]) == "workflows.dual_pdf.content_json_pdf":
             self.order.append("reading-pdf")
             self.commands.setdefault("reading-pdf", []).append([str(part) for part in command])
+            if "reading-pdf" in self.fail:
+                return done(1, err="synthetic PDF QA failure")
             out = arg("--out")
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(b"%PDF-1.4 reading copy")
             qa = out.with_suffix(".qa.json")
-            qa.write_text(json.dumps({"status": "pass", "pageCount": 3, "contentSha256": "ee" * 32,
-                                      "englishReferenceSha256": "ff" * 32}))
+            qa.write_text(json.dumps({"status": "pass", "pageCount": 3,
+                                      "contentSha256": hashlib.sha256(arg("--content").read_bytes()).hexdigest(),
+                                      "englishReferenceSha256": hashlib.sha256(arg("--english-reference").read_bytes()).hexdigest(),
+                                      "pdfSha256": hashlib.sha256(out.read_bytes()).hexdigest()}))
             # the real producer prints one indented JSON document, not one line per object (2026-12-06 regression)
             return done(out=json.dumps({"status": "ok", "qaStatus": "pass", "out": str(out), "qa": str(qa)}, indent=2) + "\n")
         if script == "run.py" and str(command[2]).startswith("delivery.posters."):
@@ -137,7 +150,6 @@ class PublishRun(TrackRun):
             mode = command[command.index("--mode") + 1]
             out.write_text(json.dumps({"mode": mode, "argv": [str(part) for part in command[2:]]}))
             self.order.append(f"fingerprint:{mode}")
-            import hashlib
             return done(out=line({"path": str(out), "sha256": hashlib.sha256(out.read_bytes()).hexdigest(), "bytes": 10, "landmarks": 5, "mode": mode}))
         if script == "build_alignment_sidecar.py":
             self.order.append("sidecar")
@@ -249,6 +261,7 @@ def test_after_the_track_reviews_the_page_is_prepared_and_nothing_is_deployed_be
     assert data["intent"]["pageId"] == PAGE and data["intent"]["origin"] == ORIGIN and [d["n"] for d in data["deployments"]] == [1, 2]
     assert not data["deployments"][0]["touchesOtherPages"] and data["deployments"][1]["touchesOtherPages"]
     assert f"/alignment/{PAGE}.json" in data["deployments"][1]["changes"] and f"/english-reference/{PAGE}.json" in data["deployments"][1]["changes"]
+    assert set(wp.reading_pdf_paths(PAGE)) <= set(data["deployments"][1]["changes"])
     assert [item["key"] for item in data["preconditions"]] == ["english", "reviews", "preflight", "publishCheck", "devGate", "concurrency"]
     assert [item["ok"] for item in data["preconditions"]] == [True, True, True, True, None, None], "what was not checked says so"
     assert data["page"]["locales"][2]["url"] == f"{ORIGIN}/pages/{PAGE}/es/index.html"
@@ -277,7 +290,12 @@ def test_an_authorization_makes_exactly_the_two_deployments_then_the_gate_then_t
     granted = json.loads((tmp_path / "artifacts" / "weekly-auto" / NAME / "publish-authorization.json").read_text())
     assert granted["humanApproval"] is True and granted["authorizedDeployments"] == [1, 2] and granted["authorizedBy"] == REVIEWER
     intent = json.loads((pub / "publish-intent.json").read_text())
-    assert intent["deployments"]["1"]["newVersion"] == "v-stage1" and intent["deployments"]["2"]["snapshot"] == "stage2" and intent["gate"]["path"] == "publish-gate.json"
+    assert granted["readingPdfPaths"] == list(wp.reading_pdf_paths(PAGE))
+    assert intent["deployments"]["1"]["newVersion"] == "v-stage1" and intent["deployments"]["2"]["snapshot"] == "stage2-with-reading-pdf"
+    assert intent["gate"]["path"] == "publish-gate.json"
+    for path in wp.reading_pdf_paths(PAGE):
+        assert not (pub / "stage2" / "public" / path.lstrip("/")).exists()
+        assert (pub / "stage2-with-reading-pdf" / "public" / path.lstrip("/")).is_file()
     assert record["stages"]["gate.confirm"]["state"] == "done" and record["stages"]["wait.confirm"]["state"] == "waiting"
     confirm = driver.store.descriptor(NAME, "l4.device-confirm", REVIEWER)
     assert confirm["state"] == "open" and confirm["data"]["pageId"] == PAGE and len(confirm["data"]["locales"]) == 3
@@ -302,6 +320,47 @@ def test_not_now_deploys_nothing(make, tmp_path):
     record = driver.advance(NAME)
     assert publish_calls(driver) == [] and record["stages"]["wait.publish"]["state"] == "waiting"
     assert not (tmp_path / "artifacts" / "weekly-auto" / NAME / "publish-authorization.json").exists()
+
+
+@pytest.mark.parametrize("failure", ["reading-pdf", "reading-pdf-snapshot"])
+def test_pdf_failure_publishes_the_core_page_and_keeps_a_local_retry(make, tmp_path, monkeypatch, failure):
+    driver = make(fail={failure})
+    to_authorization(driver)
+    authorize(driver)
+    record = driver.advance(NAME)
+    folder = driver.publish_dir(record)
+    assert record["stages"]["l4.deploy2"]["state"] == "done"
+    assert record["stages"]["wait.confirm"]["state"] == "waiting"
+    assert json.loads((folder / wp.READING_PDF_RESULT).read_text())["status"] == "failed"
+    selection = (folder / wp.SECOND_DEPLOYMENT).read_bytes()
+    assert json.loads(selection)["snapshot"] == "stage2"
+    assert "阅读版 PDF" in driver.store.descriptor(NAME, "l4.device-confirm", REVIEWER)["data"]["notDelivered"][-1]
+
+    driver.run_command.fail.clear()
+    monkeypatch.setattr(weekly_auto, "SUPPORT", tmp_path / "support")
+    monkeypatch.setattr(weekly_auto, "Driver", lambda *args, **kwargs: driver)
+    assert weekly_auto.main(["--work-root", str(tmp_path), "retry-reading-pdf", "--production", NAME]) == 0
+    assert json.loads((folder / wp.READING_PDF_RESULT).read_text())["status"] == "ready"
+    assert (folder / wp.SECOND_DEPLOYMENT).read_bytes() == selection
+    for path in wp.reading_pdf_paths(PAGE):
+        assert (folder / "reading-pdf" / "overlay" / path.lstrip("/")).is_file()
+        assert not (folder / "stage2" / "public" / path.lstrip("/")).exists()
+    assert publish_calls(driver) == ["publish", "publish"]
+
+
+def test_unknown_second_deployment_with_pdf_does_not_fall_back_and_publish_again(make):
+    driver = make(fail={"second-publish"})
+    to_authorization(driver)
+    authorize(driver)
+    first = driver.advance(NAME)
+    assert first["stages"]["l4.deploy2"]["state"] == "failed"
+    driver.run_command.fail.clear()
+    folder = driver.publish_dir(first)
+    (folder / wp.SECOND_DEPLOYMENT).unlink()
+    (folder / wp.READING_PDF_RESULT).unlink()
+    result = driver.advance(NAME, retry=True)
+    assert result["stages"]["l4.deploy2"]["errorClass"] == "unknown_outcome"
+    assert publish_calls(driver) == ["publish", "publish"]
 
 
 def test_an_authorization_for_files_that_changed_since_is_thrown_out_and_asked_again(make, tmp_path):
