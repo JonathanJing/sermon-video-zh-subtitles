@@ -78,7 +78,7 @@ async function main() {
     h("dt", { text: t("浏览器", "Browser") }), h("dd", { class: "small", text: info.userAgent }),
     h("dt", { text: t("窗口", "Window") }), h("dd", { text: `${info.viewport}${info.standalone ? t(" · 从主屏幕打开", " · opened from the home screen") : ""}` }));
   const save = () => draft.save({ ...state, decision: decision ? decision.state() : null });
-  decision = setupDecision(gate, { collect, onChange: () => decision && save() });
+  decision = setupDecision(gate, { collect, draft, onChange: () => decision && save() });
   if (saved) decision.restore(saved.decision);
   render(); decision.refresh();
   $("locales").addEventListener("click", event => {

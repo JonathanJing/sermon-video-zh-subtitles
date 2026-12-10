@@ -10,6 +10,7 @@ adds tailnet-only HTTPS and tells this service who is asking:
 
   GET  /api/gates?production=NAME          the steps of one production (newest when NAME is absent)
   GET  /api/gate?production=NAME&gate=ID   one step: what the page shows and the hashes it binds
+  GET  /api/decision?production=NAME&gate=ID&decisionId=DECISION  one decision across revisions
   GET  /files/NAME/ID/<path>               that step's media, with Range support
   POST /api/decisions                      one decision; written once, never rewritten
 
@@ -159,7 +160,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise GateError(404, "no_production", "还没有生产")
                 return self._json(200, store.index(production))
             if path == "/api/gate":
-                return self._json(200, store.descriptor(query.get("production", ""), query.get("gate", ""), self.viewer()))
+                return self._json(200, store.descriptor(query.get("production", ""), query.get("gate", ""), self.viewer(),
+                                                        status_only=query.get("statusOnly") == "1"))
+            if path == "/api/decision":
+                return self._json(200, store.decision_receipt(query.get("production", ""), query.get("gate", ""),
+                                                             query.get("decisionId", "")))
             if path.startswith("/files/"):
                 parts = path.split("/", 4)
                 if len(parts) < 5:
@@ -179,6 +184,8 @@ class Handler(BaseHTTPRequestHandler):
             self._fail(error)
         except (BrokenPipeError, ConnectionResetError):
             pass
+        except (OSError, json.JSONDecodeError):
+            self._fail(GateError(503, "unavailable", "暂时无法访问审核记录，请稍后再试"))
 
     def do_POST(self):
         try:
@@ -204,14 +211,20 @@ class Handler(BaseHTTPRequestHandler):
                 raise GateError(403, "not_a_reviewer", "这个身份不能提交决定")
             if not isinstance(decision, dict):
                 raise GateError(400, "invalid_decision", "决定必须是一个 JSON 对象")
-            record = self.server.store.record_decision(decision, viewer)
-            self._json(202, {"decisionId": record["decisionId"], "reviewer": record["reviewer"]["name"], "outcome": "queued"})
-            if self.server.on_decision:
-                self.server.on_decision(record["decision"]["production"])
+            review_gates.validate_viewer(decision, viewer, required=bool(origin))
+            store = self.server.store
+            record = store.record_decision(decision, viewer)
+            production, gate_id = record["decision"]["production"], record["decision"]["gateId"]
+            receipt = store.decision_receipt(production, gate_id, record["decisionId"])
+            if self.server.on_decision and receipt["outcome"] == "queued":
+                self.server.on_decision(production)
+            self._json(202, receipt)
         except GateError as error:
             self._fail(error)
         except (BrokenPipeError, ConnectionResetError):
             pass
+        except (OSError, json.JSONDecodeError):
+            self._fail(GateError(503, "unavailable", "暂时无法访问审核记录，请稍后再试"))
 
 
 def make_server(work_root: Path, *, port: int, bind: str = "127.0.0.1", web_root: Path = WEB_ROOT,

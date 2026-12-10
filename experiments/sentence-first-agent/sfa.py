@@ -188,7 +188,7 @@ def parse_shares(values: list[str] | None, primary_locale: str, primary_run: Pat
 def needs_prepare(run: Path, force: bool) -> bool:
     if force:
         return True
-    return not ((run / "clip.json").exists() and (run / "sentences.jsonl").exists())
+    return not all((run / name).is_file() for name in ("clip.json", "sentences.jsonl", "slices/slices.json"))
 
 
 def count_sentences(run: Path) -> int:
@@ -414,9 +414,6 @@ def share_run(source: Path, target: Path, *, force: bool = False) -> dict:
         raise SetupError("share", f"source is missing slices/slices.json: {source}")
     source_files = sorted(path.relative_to(slices) for path in slices.rglob("*") if path.is_file())
     if target.exists():
-        if any((target / name).exists() for name in DOWNSTREAM_FILES) and not force:
-            raise SetupError("share", f"{target} already has translations/review/speech; "
-                                      "pass --force-share to overwrite the shared inputs")
         same = all((target / name).is_file() and filecmp.cmp(source / name, target / name, shallow=False)
                    for name in SHARE_FILES)
         dest_slices = target / "slices"
@@ -427,6 +424,9 @@ def share_run(source: Path, target: Path, *, force: bool = False) -> dict:
         if same:
             return {"status": "already-shared", "sentences": count_sentences(source),
                     "slices": sum(1 for name in source_files if name.suffix == ".wav")}
+        if any((target / name).exists() for name in DOWNSTREAM_FILES) and not force:
+            raise SetupError("share", f"{target} already has translations/review/speech; "
+                                      "pass --force-share to overwrite the shared inputs")
     target.mkdir(parents=True, exist_ok=True)
     for name in SHARE_FILES:
         shutil.copyfile(source / name, target / name)

@@ -197,6 +197,56 @@ def test_each_new_file_gets_one_trigger_file_even_when_no_notice_is_delivered(tm
     assert not (tmp_path / "triggers" / "old.json").exists(), "a baseline file starts nothing"
 
 
+def test_delivered_notice_keeps_an_unwritten_trigger_for_restart(tmp_path, monkeypatch):
+    clock = Clock("2026-10-31T21:59")
+    window = watch.window_on(clock.now)
+    file = drive_file(REAL_ID, "weekly.mp4", "2026-10-31T19:19:10")
+    watcher, bark, _ = make(tmp_path, clock, lambda: [file])
+    replace = watch.os.replace
+
+    def no_trigger_disk_space(source, target):
+        if target.parent == watcher.triggers:
+            raise OSError("synthetic trigger write failure")
+        return replace(source, target)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(watch.os, "replace", no_trigger_disk_space)
+        watcher.poll(window)
+    state = watch.load_state(watcher.state_path)
+    assert set(state["notified"]) == {REAL_ID}
+    assert set(state["pendingTriggers"]) == {REAL_ID}
+    assert bark.titles() == ["证道视频已上传"]
+
+    later = Clock("2026-11-02T12:00")
+    restarted, later_bark, _ = make(tmp_path, later, lambda: pytest.fail("runs without a listing"))
+    assert restarted.run() == 0
+    path = restarted.triggers / f"{REAL_ID}.json"
+    delivered = json.loads(path.read_text())
+    assert delivered == state["pendingTriggers"][REAL_ID]
+    assert delivered["window"] == "2026-10-31"
+    assert watch.load_state(watcher.state_path)["pendingTriggers"] == {}
+    assert later_bark.titles() == []
+
+
+def test_legacy_active_window_notice_is_checked_without_replaying_old_weeks(tmp_path):
+    clock = Clock("2026-10-31T20:00")
+    file = drive_file(REAL_ID, "weekly.mp4", "2026-10-31T19:19:10")
+    old_id = REAL_ID + "old"
+    old_file = drive_file(old_id, "archived.mp4", "2026-10-24T19:19:10")
+    state = {"version": 1, "notified": {
+        REAL_ID: {**file.record(), "window": "2026-10-31", "firstSeenPT": clock.now.isoformat()},
+        old_id: {**old_file.record(), "window": "2026-10-24", "firstSeenPT": "2026-10-24T20:00:00-07:00"},
+    }, "baseline": {}, "windows": {}}
+    (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+    watcher, bark, _ = make(tmp_path, clock, lambda: [])
+    watcher.poll(watch.window_on(clock.now))
+    assert [path.stem for path in watcher.triggers.iterdir()] == [REAL_ID]
+    assert bark.titles() == []
+    stored = watch.load_state(watcher.state_path)
+    assert stored["version"] == 2 and set(stored["notified"]) == {REAL_ID, old_id}
+
+
 def test_the_second_mac_gets_the_notice_and_its_absence_is_not_a_warning(tmp_path):
     assert watch.BARK_ACCOUNTS == ("bark-iphone", "bark-mac", "bark-mbp14")
     clock = Clock("2026-10-31T18:00")

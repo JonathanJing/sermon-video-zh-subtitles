@@ -62,9 +62,12 @@ def _json_hash(value) -> str:
 
 
 def job_id(production: str, locale: str, repair_round: str | None, units: list[str],
-           speech_sha256: str, profile: dict) -> str:
+           speech_sha256: str, profile: dict, *, attempt: int = 1) -> str:
     """A retry on the same frozen production, speech and round addresses the same remote job."""
-    return _json_hash(["weekly-mlx-remote-job-v1", production, locale, repair_round, units, speech_sha256, profile])
+    identity = ["weekly-mlx-remote-job-v1", production, locale, repair_round, units, speech_sha256, profile]
+    if attempt > 1:
+        identity.append(attempt)
+    return _json_hash(identity)
 
 
 def _connection_error(done, message: str) -> None:
@@ -438,10 +441,11 @@ class RemoteTts:
     def submit_job(self, identifier: str) -> dict:
         return self._receipt(self._job_action(identifier, "submit"), identifier)
 
-    def pull_job(self, identifier: str, dest: Path) -> dict:
+    def pull_job(self, identifier: str, dest: Path, *, failed_renderer: bool = False) -> dict:
         """Pull only terminal jobs. A broken transfer leaves the destination untouched and may be retried."""
         state = self.poll_job(identifier)
-        if state["state"] not in ("succeeded", "stopped"):
+        if state["state"] not in ("succeeded", "stopped") and not (
+                failed_renderer and state["state"] == "failed" and state.get("failureKind") == "renderer"):
             raise RemoteIdentityError(f"cannot collect remote job in state {state['state']}")
         folder, dest = self.job_dir(identifier), Path(dest)
         marker = ".remote-tts-receipt.json"

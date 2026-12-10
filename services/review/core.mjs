@@ -1,11 +1,11 @@
-// The hosted review site's API: the same three routes the Mac's review_gate_server.py serves
-// (GET api/gates, GET api/gate, GET files/..., POST api/decisions), plus Google sign-in.
+// The hosted site mirrors the Mac review API and adds Google sign-in.
 //
 // Nothing here approves anything. The Mac mirrors its gates into Firestore; a decision posted
 // here is stored as `queued` and the Mac's sync (tools/ops/review_cloud_sync.py) hands it to
 // the same local store and driver as a decision posted over Tailscale, which check the hashes
 // against the files again before any receipt is written.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 export const PRODUCTION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 export const GATE_ID = /^l[0-9]\.[A-Za-z0-9.-]{1,60}$/;
@@ -14,7 +14,9 @@ export const MAX_NOTE = 4000;
 export const MAX_BODY = 2 * 1024 * 1024;
 export const SESSION_DAYS = 14;
 const LOGIN_MINUTES = 10;
-const ACTIVE = ['queued', 'claimed'];
+const ACTIVE = ['queued', 'claimed', 'recorded'];
+const CLOUD_DECISION_ID = /^c-[0-9a-f]{24}$/;
+const LOCAL_DECISION_ID = /^d-[0-9]{8}T[0-9]{6}-[0-9a-f]{8,24}$/;
 
 export class ApiError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -87,25 +89,63 @@ export function validateDecision(gate, decision) {
   if (decision.revision !== gate.revision || !sameBindings(decision.bindings, gate.bindings)) bad('页面展示的版本已经过期，请刷新后重新审', 409, 'stale');
 }
 
-// What the page sees as the gate's last decision: a decision still waiting in the cloud wins over
-// the Mac's mirror (the Mac has not seen it yet); a refused one shows why; otherwise the mirror.
+function sameReviewer(a, b) {
+  return typeof a?.login === 'string' && a.login.toLowerCase() === b.login.toLowerCase() && a.source === b.source;
+}
+
+function checkExpectedReviewer(decision, viewer) {
+  const expected = decision.client?.viewer;
+  if (typeof expected?.login !== 'string' || !expected.login || typeof expected.source !== 'string' || !expected.source) {
+    fail(409, 'reviewer_required', '请重新打开审核页，核对当前审核人');
+  }
+  if (!sameReviewer(expected, viewer)) fail(409, 'reviewer_changed', '登录账号已变化，请用当前账号重新打开审核页');
+}
+
+function decisionContent(decision) {
+  const { submittedAt, userAgent, viewer, ...evidence } = decision.client;
+  return { ...decision, client: evidence };
+}
+
+function cloudReceipt(record, local = null) {
+  const base = {
+    schemaVersion: 'sermon-review-decision-status-v1',
+    decisionId: record.decisionId, revision: record.revision, verdict: record.decision.verdict,
+    submittedAt: record.receivedAt, reviewer: record.reviewer.name || record.reviewer.login,
+  };
+  if (local && local.decisionId === record.localDecisionId && (local.revision ?? record.revision) === record.revision
+      && local.verdict === base.verdict && local.reviewer === base.reviewer) {
+    return { ...local, ...base };
+  }
+  const refused = record.state === 'refused';
+  return {
+    ...base, outcome: refused ? (['stale', 'not_open'].includes(record.refusal?.code) ? 'rejected_stale' : 'failed') : 'queued',
+    message: refused ? (record.refusal?.message || '生产机没有接受这个决定') : '已存到云端，等生产机领取并核对哈希',
+    receiptSha256: null, nextStage: null,
+  };
+}
+
+function mirroredReceipt(mirror) {
+  if (!mirror?.lastDecisionJson) return null;
+  const gate = JSON.parse(mirror.gateJson);
+  return { schemaVersion: 'sermon-review-decision-status-v1', revision: gate.revision,
+    ...JSON.parse(mirror.lastDecisionJson) };
+}
+
 export function presentGate(mirror, decisions, viewer, production, gateId) {
   const gate = JSON.parse(mirror.gateJson);
-  const mine = decisions.filter((d) => d.revision === gate.revision).sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
-  const latest = mine[mine.length - 1];
-  let state = gate.state;
-  let lastDecision = mirror.lastDecisionJson ? JSON.parse(mirror.lastDecisionJson) : null;
-  if (latest && (ACTIVE.includes(latest.state) || latest.state === 'refused')) {
-    const refused = latest.state === 'refused';
-    if (!refused && state === 'open') state = 'submitted';
-    lastDecision = {
-      decisionId: latest.decisionId, verdict: latest.decision.verdict, submittedAt: latest.receivedAt,
-      reviewer: latest.reviewer.name || latest.reviewer.login,
-      outcome: refused ? (latest.refusal?.code === 'stale' || latest.refusal?.code === 'not_open' ? 'rejected_stale' : 'failed') : 'queued',
-      message: refused ? (latest.refusal?.message || '生产机没有接受这个决定') : '已存到云端，等生产机领取并核对哈希',
-      receiptSha256: null, nextStage: null,
-    };
+  const current = decisions.filter((decision) => decision.revision === gate.revision);
+  const active = current.find((decision) => decision.decisionId === mirror.activeDecision?.decisionId && ACTIVE.includes(decision.state))
+    || current.find((decision) => ACTIVE.includes(decision.state));
+  const refused = current.filter((decision) => decision.state === 'refused')
+    .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt)).at(-1);
+  // The production machine alone publishes the effective result for this revision.
+  const receipt = mirroredReceipt(mirror) || (active || refused ? cloudReceipt(active || refused) : null);
+  let lastDecision = null;
+  if (receipt) {
+    const { schemaVersion, revision, retryable, ...summary } = receipt;
+    lastDecision = summary;
   }
+  const state = active && gate.state === 'open' ? 'submitted' : gate.state;
   return {
     ...gate, state, viewer,
     assetsBase: `files/${encodeURIComponent(production)}/${encodeURIComponent(gateId)}/`,
@@ -123,7 +163,7 @@ export function createService({ store, config, secrets, verifyGoogleCode, now = 
   function viewerFrom(request) {
     const session = verifyToken(secrets.sessionKey(), readCookie(request.cookie), now());
     if (!session || session.t !== 'session' || !reviewers.has(String(session.email).toLowerCase())) return null;
-    return { login: session.email, name: session.name || session.email, source: 'google' };
+    return { login: session.email.toLowerCase(), name: session.name || session.email, source: 'google' };
   }
 
   function requireViewer(request) {
@@ -166,12 +206,41 @@ export function createService({ store, config, secrets, verifyGoogleCode, now = 
     return { status: 200, json: { ...JSON.parse(doc.indexJson), sync: { host: 'firebase', lastSyncAt: doc.syncedAt || null }, viewer } };
   }
 
+  function reviewKey(production, gateId) {
+    if (typeof production !== 'string' || !PRODUCTION.test(production)) fail(404, 'unknown_production', '没有这个生产');
+    if (typeof gateId !== 'string' || !GATE_ID.test(gateId)) fail(404, 'unknown_gate', '没有这个审核任务');
+    return gateKey(production, gateId);
+  }
+
   async function loadMirror(production, gateId) {
-    if (!PRODUCTION.test(production || '')) fail(404, 'unknown_production', '没有这个生产');
-    if (!GATE_ID.test(gateId || '')) fail(404, 'unknown_gate', '没有这个审核任务');
-    const mirror = await store.getGate(gateKey(production, gateId));
+    const mirror = await store.getGate(reviewKey(production, gateId));
     if (!mirror) fail(404, 'unknown_gate', '没有这个审核任务');
     return mirror;
+  }
+
+  async function localReceipt(key, decisionId) {
+    if (typeof decisionId !== 'string' || !LOCAL_DECISION_ID.test(decisionId)) return null;
+    const receipt = await store.getReceipt(key, decisionId);
+    if (receipt) return receipt;
+    // During rollout the old synchronizer still publishes the current local receipt.
+    const fallback = mirroredReceipt(await store.getGate(key));
+    return fallback?.decisionId === decisionId ? fallback : null;
+  }
+
+  async function decisionById(request) {
+    requireViewer(request);
+    const { production, gate: gateId, decisionId } = request.query;
+    const key = reviewKey(production, gateId);
+    if (typeof decisionId === 'string' && CLOUD_DECISION_ID.test(decisionId)) {
+      const record = await store.getDecision(decisionId);
+      if (record?.gateKey === key) {
+        return { status: 200, json: cloudReceipt(record, await localReceipt(key, record.localDecisionId)) };
+      }
+    } else {
+      const receipt = await localReceipt(key, decisionId);
+      if (receipt) return { status: 200, json: receipt };
+    }
+    return fail(404, 'unknown_decision', '没有这个决定');
   }
 
   async function gate(request) {
@@ -180,7 +249,8 @@ export function createService({ store, config, secrets, verifyGoogleCode, now = 
     const mirror = await loadMirror(production, gateId);
     const decisions = await store.listDecisions(gateKey(production, gateId));
     const presented = presentGate(mirror, decisions, viewer, production, gateId);
-    presented.data = await store.readData(mirror.dataSha256);
+    if (request.query.statusOnly === '1') presented.schemaVersion = 'sermon-review-gate-status-v1';
+    else presented.data = await store.readData(mirror.dataSha256);
     return { status: 200, json: presented };
   }
 
@@ -203,25 +273,42 @@ export function createService({ store, config, secrets, verifyGoogleCode, now = 
     if (!(request.rawBytes > 0 && request.rawBytes <= MAX_BODY)) fail(413, 'too_large', '提交内容为空或太大');
     const decision = request.body;
     if (!decision || typeof decision !== 'object' || Array.isArray(decision)) fail(400, 'invalid_decision', '决定必须是一个 JSON 对象');
-    const key = gateKey(decision.production, decision.gateId);
-    const mirror = await loadMirror(decision.production, decision.gateId);
+    checkExpectedReviewer(decision, viewer);
+    const key = reviewKey(decision.production, decision.gateId);
+    if (typeof decision.idempotencyKey !== 'string' || decision.idempotencyKey.length < 16 || decision.idempotencyKey.length > 64) {
+      fail(400, 'invalid_decision', '缺少幂等键');
+    }
     const decisionId = `c-${createHash('sha256').update(`${key}\n${decision.idempotencyKey}`).digest('hex').slice(0, 24)}`;
     const record = await store.transaction(async (tx) => {
       const existing = await tx.getDecision(decisionId);
-      if (existing) return existing;                        // the same submission retried
-      const gateNow = JSON.parse((await tx.getGate(key) || mirror).gateJson);
+      if (existing) {
+        if (!sameReviewer(existing.reviewer, viewer) || !isDeepStrictEqual(decisionContent(existing.decision), decisionContent(decision))) {
+          fail(409, 'idempotency_conflict', '这个提交编号已绑定到另一份决定');
+        }
+        return existing;
+      }
+      const mirror = await tx.getGate(key);
+      if (!mirror) fail(404, 'unknown_gate', '没有这个审核任务');
+      const gateNow = JSON.parse(mirror.gateJson);
       validateDecision(gateNow, decision);
-      const active = (await tx.listDecisions(key)).filter((d) => d.revision === gateNow.revision && ACTIVE.includes(d.state));
-      if (active.length) fail(409, 'not_open', '这一版已经有一个决定在等生产机处理');
+      const reserved = mirror.activeDecision?.revision === gateNow.revision
+        ? await tx.getDecision(mirror.activeDecision.decisionId) : null;
+      // Older open reservations predate the gate stamp. Account for them until the mirror advances.
+      if ((reserved && ACTIVE.includes(reserved.state))
+          || (await tx.listDecisions(key)).some((d) => d.revision === gateNow.revision && ACTIVE.includes(d.state))) {
+        fail(409, 'not_open', '这一版已经有一个决定在等生产机处理');
+      }
       const created = {
         schemaVersion: 'sermon-review-cloud-decision-v1', decisionId, gateKey: key, production: decision.production,
         gateId: decision.gateId, revision: gateNow.revision, state: 'queued', receivedAt: new Date(now()).toISOString(),
         reviewer: viewer, decision, expiresAt: new Date(now() + 90 * 86400000),
       };
       tx.createDecision(decisionId, created);
+      // Two transactions for different IDs still contend on the same gate document.
+      tx.claimGate(key, { revision: gateNow.revision, decisionId });
       return created;
     });
-    return { status: 202, json: { decisionId: record.decisionId, reviewer: record.reviewer.name, outcome: 'queued' } };
+    return { status: 202, json: cloudReceipt(record, await localReceipt(key, record.localDecisionId)) };
   }
 
   return async function handle(request) {
@@ -231,6 +318,7 @@ export function createService({ store, config, secrets, verifyGoogleCode, now = 
     if (method === 'GET' && path === '/auth/logout') return { status: 302, redirect: '/index.html', cookie: cookie('', 0) };
     if ((method === 'GET' || method === 'HEAD') && path === '/api/gates') return index(request);
     if ((method === 'GET' || method === 'HEAD') && path === '/api/gate') return gate(request);
+    if ((method === 'GET' || method === 'HEAD') && path === '/api/decision') return decisionById(request);
     if ((method === 'GET' || method === 'HEAD') && path.startsWith('/files/')) return file(request);
     if (method === 'POST' && path === '/api/decisions') return decide(request);
     return fail(404, 'not_found', '没有这个接口');

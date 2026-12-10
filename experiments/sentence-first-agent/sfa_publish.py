@@ -1399,7 +1399,20 @@ def cmd_readback(cfg: PageConfig, stage2: Path) -> dict:
         status, data = reader(origin + f"/english-reference/{cfg.page_id}.json")
         results[f"english-reference/{cfg.page_id}.json"] = (
             status == 200 and hashlib.sha256(data).hexdigest() == sha_file(extra))
-    return {"ok": all(results.values()), "pass": all(results.values()), "checks": results}
+    result = {"ok": all(results.values()), "pass": all(results.values()), "checks": results}
+    paths = (f"downloads/{cfg.page_id}.json", f"pdf/{cfg.page_id}/zh-hans-en-reading.pdf")
+    targets = {rel: stage2 / "public" / rel for rel in paths}
+    if any(path.is_file() for path in targets.values()):
+        pdf_checks = {}
+        for rel, file in targets.items():
+            try:
+                status, data = reader(origin + "/" + rel) if file.is_file() else (0, b"")
+                pdf_checks[rel] = status == 200 and hashlib.sha256(data).hexdigest() == sha_file(file)
+            except OSError:
+                pdf_checks[rel] = False
+        result["readingPdf"] = {"status": "verified" if all(pdf_checks.values()) else "unverified",
+                                "checks": pdf_checks}
+    return result
 
 
 def _build_clip_reference(cfg: PageConfig, public: Path) -> dict:

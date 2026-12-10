@@ -212,7 +212,7 @@ async function main() {
     state.scripture = saved.scripture || {};
   }
   for (const span of spans) if (span.carried && !(span.spanId in state.scripture)) state.scripture[span.spanId] = span.carried;
-  decision = setupDecision(gate, { collect, onChange: () => draft && decision && save() });
+  decision = setupDecision(gate, { collect, draft, onChange: () => draft && decision && save() });
   if (saved) decision.restore(saved.decision);
   render();
 
