@@ -1,6 +1,6 @@
 # Run digest 20261209-weekly-production-flow
 
-Generated 2026-12-10T01:47:21+00:00. Redacted copies only; source hashes are in manifest.json.
+Generated 2026-12-10T01:53:57+00:00. Redacted copies only; source hashes are in manifest.json.
 
 ## scheduling
 

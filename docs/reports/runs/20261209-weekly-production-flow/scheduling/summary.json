@@ -8,7 +8,8 @@
     "interrupted Opus command owns the locale lock; different locale can proceed",
     "pending Opus result blocks new provider dispatch",
     "local stage I/O fault remains scoped to that locale",
-    "device confirmation can complete before poster approval"
+    "device confirmation can complete before poster approval",
+    "local fallback yields while a previous track is ready to finish"
   ],
   "externalModelsCalled": false
 }

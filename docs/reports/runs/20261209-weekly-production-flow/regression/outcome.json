@@ -1,11 +1,11 @@
 {
   "status": "pass",
   "delivery": "test",
-  "verifiedCommit": "eb1a0e58ad4acb60037f719b9f65393233a6691e",
-  "pythonPassed": 393,
+  "verifiedCommit": "81f1cb0ba481c35e8f06efb17270a021d3241c8d",
+  "pythonPassed": 395,
   "pythonSkipped": 6,
   "subtestsPassed": 2,
-  "wallSeconds": 131.57,
+  "wallSeconds": 136.05,
   "skipReasons": {
     "requiresConfiguredTwoMacs": 5,
     "requiresExistingLocalArtifacts": 1
@@ -14,5 +14,9 @@
     "passed": 98,
     "failed": 4
   },
-  "ciRun": "https://github.com/JonathanJing/sermon-video-zh-subtitles/actions/runs/48451176536"
+  "ciRun": "https://github.com/JonathanJing/sermon-video-zh-subtitles/actions/runs/48451704549",
+  "supersededPythonCI": {
+    "runId": 48451176536,
+    "status": "cancelled by final-head CI"
+  }
 }

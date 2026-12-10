@@ -41,9 +41,9 @@
       "run": "scheduling",
       "path": "summary.json",
       "kind": "whole",
-      "bytes": 671,
+      "bytes": 742,
       "truncated": false,
-      "sha256": "8fd84aa69b77c92b64b757bd508e1963ef1c126f9d473d4ae2a47b138bcce789",
+      "sha256": "d5f14f7f13d77234e7f9125008cd38d27ab522f5e1e86b7d355cd295f95038a6",
       "redactions": {}
     },
     {
@@ -95,9 +95,9 @@
       "run": "regression",
       "path": "outcome.json",
       "kind": "whole",
-      "bytes": 462,
+      "bytes": 562,
       "truncated": false,
-      "sha256": "cd53dc1f3bc4984cada4350acc5b6af02d5f232696c1c3db964b92b3ecea851b",
+      "sha256": "8f052d2a20a70073b148551cb860000149e3de216f701dcbe636e0f94fbc4e52",
       "redactions": {}
     }
   ],
