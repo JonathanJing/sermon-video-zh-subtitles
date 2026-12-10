@@ -1,0 +1,41 @@
+{
+  "status": "findings_confirmed",
+  "revision": "762ff8ab0b249afb6f9a48f000e46a06b0786588",
+  "pythonRegression": {
+    "passed": 260,
+    "failed": 1,
+    "seconds": 102.39,
+    "failedTest": "test_an_unclear_paid_result_stops_paid_work_until_it_is_reconciled"
+  },
+  "pythonDiagnostic": {
+    "passed": 1,
+    "scope": "different fixture and CLI clocks aligned in an isolated rerun"
+  },
+  "nodeRegression": {
+    "passed": 20,
+    "failed": 0,
+    "runtime": "22.23.5",
+    "milliseconds": 67.428125
+  },
+  "syntheticScenarios": {
+    "confirmed": 17,
+    "htmlReview": 6,
+    "driveBudgetL3L4": 6,
+    "localDecisionRace": 1,
+    "cloudMirrorWindow": 1,
+    "driverRecovery": 3,
+    "meaning": "Assertions reproduce the reported behavior"
+  },
+  "liveAcceptance": "not_run",
+  "localEvidenceSha256": {
+    "pytest.log": "a63ef967f30b892e638a2cf12d4055311d173b00007c614e7792fe9550e7b1a9",
+    "node-review.log": "99e578dbe85e245980f5a4d4558e2e808697397b9eaa9adfa894e291e7b4c2b0",
+    "review-web-synthetic.log": "1557dba7592030ad44309a3fe501f806ea2574fa5e35d41b0ed806efbcae9187",
+    "automation-repro.log": "90d5ce9c96c8554900b8bfc9d538a61f0b4a05595685e38dfca2a0a8f3a7c40e",
+    "review-store-race.log": "34c47dc6b2083713a3f3df991718ecd47044de193151cd49fc8d3e9d8856115c",
+    "review-cloud-window.log": "a3877234d0974173d4e41c95af53cffa34fce51e592518a78fc46b9457905bf5",
+    "driver-recovery.log": "3ff1cdac245d0c87ea95447f75ba171fea31199d6aa9af3677efabb61a8012b5",
+    "layer2-preflight-retry.log": "1c5056ad98106b7ba6ab9c221f70e254a21e13d7ceada5ab6dc3b9840de802f1",
+    "budget-clock-check.log": "fa2024f7b1addf6135eacdcff31a6852f6b6f0275ea8d7ad40bf57f96bb7ea06"
+  }
+}

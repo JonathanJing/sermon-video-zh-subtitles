@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261209-dev-weekly-review",
+  "runs": [
+    {
+      "label": "weekly-dev-audit",
+      "source": "~/.codex/worktrees/dev-weekly-review-20261209/sermon-video-zh-subtitles/artifacts/review-20261209-dev-762ff8ab0/weekly-dev-audit",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "weekly-dev-audit",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 270,
+      "truncated": false,
+      "sha256": "cdf7b208c37f32bff8d2d0acd5d4ea5dc35c2d7abbc4fb8deb6f60848b64558b",
+      "redactions": {}
+    },
+    {
+      "run": "weekly-dev-audit",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1677,
+      "truncated": false,
+      "sha256": "06537e22ea24f8a637fd889bda7161faa510101eedf44eeb3a3b4a8a03c467ad",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}
