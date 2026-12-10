@@ -182,7 +182,7 @@ async function main() {
   $("device").replaceChildren(
     h("dt", { text: t("浏览器", "Browser") }), h("dd", { class: "small", text: info.userAgent }),
     h("dt", { text: t("窗口", "Window") }), h("dd", { text: `${info.viewport}${info.standalone ? t(" · 从主屏幕打开", " · opened from the home screen") : ""}` }));
-  decision = setupDecision(gate, { collect, onRefused, onChange: () => decision && draft.save({ decision: decision.state() }),
+  decision = setupDecision(gate, { collect, draft, onRefused, onChange: () => decision && draft.save({ decision: decision.state() }),
     onSubmitted: () => { closed = true; review.clearLocal(); } });
   if (saved) decision.restore(saved.decision);
   update();

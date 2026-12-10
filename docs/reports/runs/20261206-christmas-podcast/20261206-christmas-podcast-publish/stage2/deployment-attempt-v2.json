@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "sermon-deployment-attempt-v2",
+  "attemptId": "b462abf8-cc09-48f3-9593-466768b61957",
+  "intent": {
+    "channel": "production_web",
+    "environment": "production",
+    "origin": "https://ai-for-god-sermon-audio.web.app",
+    "project": "ai-for-god-caption-dev",
+    "schemaVersion": "sermon-release-intent-v1",
+    "site": "ai-for-god-sermon-audio"
+  },
+  "catalogSha256": "a129dfc66bfac8e13865b2f589461c7f12a3ddbb30351c2e76c91472473b3cce",
+  "assetsSha256": "6649df1d90ebda735eb904f074ea2aa52c7cebebe38b9b9d02e590f983f3715b",
+  "baselineVersion": "sites/ai-for-god-sermon-audio/versions/9ca685b907ba4227",
+  "newVersion": "sites/ai-for-god-sermon-audio/versions/f5c9f595b8bb9739",
+  "startedAt": "2026-12-08T20:13:14.533412+00:00",
+  "completedAt": "2026-12-08T20:15:11.371880+00:00",
+  "status": "deployed",
+  "leaseGeneration": "1796760794733455",
+  "leaseBucket": "ai-for-god-sermon-media-prod",
+  "deployMethod": "hosting_incremental_v1",
+  "versionPropagation": {
+    "schemaVersion": "sermon-hosting-version-propagation-v2",
+    "attemptId": "b462abf8-cc09-48f3-9593-466768b61957",
+    "baselineVersion": "sites/ai-for-god-sermon-audio/versions/9ca685b907ba4227",
+    "ownedVersion": "sites/ai-for-god-sermon-audio/versions/f5c9f595b8bb9739",
+    "deployMethod": "hosting_incremental_v1",
+    "evidenceFile": "incremental-publish.json",
+    "evidenceSha256": "c1d08a5df3e2832907d520c2c5e3d67807996ba0a298bef66f765f0e0a66ab92",
+    "ownedVersionObserved": true
+  }
+}

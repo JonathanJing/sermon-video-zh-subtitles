@@ -277,6 +277,7 @@ def test_a_page_that_does_not_know_about_review_events_cannot_approve_over_them(
     legacy = {"edits": {}, "scripture": {"spans": {"s01": "as_spoken"}}}        # what the page sent before review events
     old_page = ann.decision(key="b" * 20)
     old_page["payload"] = legacy
+    old_page["client"].pop("viewer", None)                     # the page predating reviewer identity names no viewer
     error = refused(lambda: driver.store.record_decision(old_page, BEN, check=review_events.decision_check(driver.store, BEN)))
     assert (error.status, error.code) == (409, "page_outdated") and not driver.store.pending(NAME)
 
@@ -298,32 +299,25 @@ def test_a_step_nobody_sent_events_to_still_takes_the_single_decision_it_always_
     assert not list(driver.store.gate_dir(NAME, GATE).glob("review-evidence-*.json"))
 
 
-class StopsAfterRevise(ReadingRun):
-    """The table tool writes the revised table and the process dies before the driver records it."""
-
-    def __init__(self):
-        super().__init__()
-        self.armed = True
-
-    def __call__(self, command, **kwargs):
-        result = super().__call__(command, **kwargs)
-        # the edits are first tried in a folder of their own (the alignment check); the cut comes when the candidate itself is written
-        if self.armed and len(command) > 2 and command[2] == "revise" and Path(command[command.index("--out") + 1]).name == "candidate":
-            self.armed = False
-            raise KeyboardInterrupt("power cut")
-        return result
-
-
-def test_an_interrupted_rebuild_goes_on_from_the_revised_table(driver, tmp_path):
-    """Section 8.5, second hazard: the revised table was on disk but not recorded, so the next run
-    found other hashes than the decision's, called it stale, and the reviewer's edits looked lost."""
-    opened(driver, StopsAfterRevise())
+def test_an_interrupted_rebuild_goes_on_from_the_revised_table(driver, tmp_path, monkeypatch):
+    """Section 8.5, second hazard: the revised table replaced the candidate but the process died
+    before the decision was recorded, so the next run found other hashes than the decision's,
+    called it stale, and the reviewer's edits looked lost."""
+    opened(driver)
     ann = page(driver, ANN)
     ann.propose("u0001", "Good morning, dear church.")
     ann.answer("s01", "confirmed")
     decision = ann.decide(key="b" * 20)
-    with pytest.raises(KeyboardInterrupt):
-        driver.advance(NAME)
+    real = driver.rebuild_english
+
+    def interrupted(record, item, *args, **kwargs):
+        real(record, item, *args, **kwargs)                    # the candidate is replaced, the history line written
+        raise KeyboardInterrupt("power cut")                   # but the decision itself is never recorded
+
+    with monkeypatch.context() as patch:
+        patch.setattr(driver, "rebuild_english", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            driver.advance(NAME)
     kept = json.loads((layer1(tmp_path) / "candidates" / "r1" / "anchor-manifest.json").read_text())
     assert kept["sourceUnits"][0]["english"] == "Good morning, church.", "the copy of the table the decision was about"
 

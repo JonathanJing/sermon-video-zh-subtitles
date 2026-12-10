@@ -17,7 +17,7 @@
                   → 口播稿（估计放不下的句子先由 Opus 口语化）→ 预检
                   → 每种语言依次：配音 → 合轨（去静音、逐句加速）→ 同步闸门 → 打开「整轨听审」并通知
 等人              你逐条听审；下一种语言同时在配
-                  标了问题的句子：Opus 按你写的改字 → 只重配这些句子所在的批次 → 重新合轨 → 这一条再请你听
+                  标了问题的句子：Opus 按意见改字或只换声音 → MLX 逐句重配 → 重新合轨 → 这一条再请你听
 自动              三条都批准后写出听审结论文件
                   → 生成页面配置 → 发布预检 → 各语言的页面、文稿、字幕、MP3 → 原视频的声音指纹和每种语言的指纹索引
                   → 取线上现状、做第一份快照并核对 → 打开「发布授权」并通知（到这里只写本机文件，没有部署）
@@ -44,6 +44,7 @@
 | 云同步 | LaunchAgent `org.sermonvideo.weekly-auto.cloud-sync`，每 15 秒把本期审核任务和页面点名的媒体推到审核站；原始视频以 `source/episode.mp4` 一份上传 | 日志同目录 `cloud-sync.log` |
 | tailnet 入口 | `tailscale serve --bg --https=8444 http://127.0.0.1:8444`，仅 tailnet 内可见的 HTTPS | `tailscale serve status` |
 | 本机设置 | 产物所在的检出、端口、Python、tailnet 地址、对齐 runtime 路径与设备；不进 Git | `~/Library/Application Support/org.sermonvideo.weekly-auto/local.json` |
+| L3 渲染机（2026-12-09 起默认 mbp14） | 配音在另一台 Mac 上跑；生产机只同步脚本、口播稿和已完成的句子，跑完拉回并按清单核对 | `local.json` 的 `ttsHost`／`ttsRemoteRoot`／`ttsRemotePython`／`ttsRemoteRuntime`；渲染机上的 `~/sfa-l3`、`~/tts-runtime` |
 | Cohere runtime（默认） | 独立 Python 3.11 + `transformers` main 分支 + torch；权重约 4.3 GB | `local.json` 的 `coherePython`（或用 `COHERE_PYTHON`）、`cohereDevice`（默认 `mps`） |
 | WhisperX runtime（回退） | 独立 Python 3.11 + `whisperx==3.8.6` + torch 2.8；模型缓存约 3.3 GB | `local.json` 的 `whisperxPython`（或用 `WHISPERX_PYTHON`） |
 
@@ -60,6 +61,32 @@
 ```
 
 `agents install` 会读出本机的 tailnet 名称并写进 `local.json` 和审核服务的启动参数；`agents uninstall` 卸载两个 LaunchAgent，不动产物。更新代码：在部署 worktree 里 `git fetch origin dev && git checkout --detach origin/dev`，把 Cohere runtime 的绝对路径写进 `local.json` 的 `coherePython`（默认后端），再运行一次 `agents install`（它会重启驱动；正在做的阶段从已有产物续跑，已配好的句子不会重配）。回退到 WhisperX 时把 `transcription.timelineBackend` 改成 `whisperx` 并写 `whisperxPython`。
+
+## L3 在渲染机上跑（默认 mbp14）
+
+同一份 413 句输入，mbp14（M5 Max）的 MLX 逐句流式是 mbp16 的 3.0×，三语渲染 76.5 → 25.4 分钟（[20261208-mlx-sermon-ab](reports/runs/20261208-mlx-sermon-ab/RETROSPECTIVE.md)）。周更默认把 Layer 3 放到渲染机，生产记录、审核页和发布仍留在生产机。
+
+渲染机准备一次（在渲染机上跑；它自己也是手工逐句线的配音机）：
+
+```bash
+tools/ops/bootstrap_mlx_tts.py            # 建 ~/tts-runtime/mlx/venv，装 mlx 0.32.5 / mlx-audio 0.6.10，准备并校验三位讲员的 8bit 权重
+tools/ops/bootstrap_mlx_tts.py --check    # 只检查，不一致退出码 1
+tools/ops/bootstrap_mlx_tts.py --from-host mbp16   # 本机没有源权重时，从已有转换的 Mac 拷
+```
+
+生产机 `local.json` 加上四项（`agents install` 会保留未列出的键）：
+
+```json
+{"ttsHost": "jonathans-mbp-14", "ttsRemoteRoot": "~/sfa-l3",
+ "ttsRemotePython": "~/tts-runtime/mlx/venv/bin/python", "ttsRemoteRuntime": "~/tts-runtime"}
+```
+
+- 所选语种完成 `l2.speech` 后，每个语种在 `l3.tts` 入口单独选机。驱动按口播稿、冻结的讲员及模型参数生成任务 ID，在远端 `~/sfa-l3/jobs/<jobId>/` 准备独立的脚本、输入和已有音频，并进行资源预检。听审返修另绑定返修轮次和句号。
+- **派发前**，远端不可达、内存不足或被其他渲染占用时，驱动改查生产机本地的同一 MLX 权重、内存和锁，并记录切换原因。两边都繁忙时等下一轮定时检查。模型或音频身份校验错误会阻塞该语种。
+- **派发后**，生产记录中的 `ttsDispatch` 保存执行主机和任务 ID。SSH 或回传中断后，下一轮按原 ID 查询。仍在运行就等待，成功就补取结果。确认原任务已因基础设施故障停止后，核验已落盘的句子，在本机补完余句。原机持续失联时保持等待，恢复连通后会继续对账。
+- 回传先写入暂存目录，核验输入、讲员、模型、轮次、种子及原始 WAV 哈希，再接纳已验证的句子。返修成功后退役该句的裁切前和变速前备份，随后照常合轨和送整轨人工听审。
+- 计划整期只用生产机时，可在开工前移除本机配置中的 `ttsHost`。已有远端任务先完成对账。两台 Mac 上的新版周生产与手工渲染均使用各自账户的 `~/Library/Caches/org.sermonvideo.tts/render.lock`。升级使用旧版同步 SSH 的部署前，先确认远端渲染已退出、清单与 WAV 已取回核验。旧记录没有任务 ID。有失联或回传待核对的旧任务时，保留原工作目录并先查清结果。
+- 手工逐句 run 不受影响：不带 `ttsHost` 时行为和以前一样，`tools/ops/tts_remote.py run --run <目录> --host <机器> ...` 可以手动在渲染机上跑一次并校验。
 
 Cohere runtime 不能装进部署 worktree 的 `.venv`；用独立 Python 3.11（默认后端）：
 
@@ -87,20 +114,22 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 
 ## 它守的规则
 
-- **可续跑。** 每一步的产物已经在就跳过；中途停了，下一次运行接着做。
-- **失败不自动重试。** 一步失败后，定时运行不会再碰它；人看过之后用 `run --production <名> --retry` 重试这一步。
+- **可续跑。** 开工决定绑定当时可选的讲员和配音配置。应用决定时，驱动把后端、讲员、权重 SHA-256 和渲染参数写入 `ttsIdentity`（`weekly-tts-identity-v1`）。新开工默认 MLX 8bit，修改本机默认值只影响后续开工。旧记录缺少这项时，驱动先查本期各语言的渲染清单、日志和批次记录。迁移前已经开工且尚无音频的任务沿用 Torch。遇到后端冲突、权重不符或 WAV 缺少来源记录时，先查明原始身份再续跑。
+- **失败后由操作者重试。** 定时驱动把失败保留给操作者。用 `run --production <名> --retry` 可重新应用当前版本上暂时失败的决定，或重试失败阶段。已确认终止且可恢复的远端渲染会得到新的任务编号，保留上一次的结果和已验证的句子。
 - **读经标记在英文表之前（2026-11-29）。** 拆句后 `l1.scripture` 找出直接读经并对到节，英文表页用「读经」标出；确认是读经且一节跨了几句时，先按节重切再请你批准一次。本期经文段默认取标题表这一周的「经文」，开工确认页上可以改；改了就按新的经文段重做读经标记，英文表再出一版。批准后 `l2.scripture` 把确认的整节换成各语言登记的译本（中文和合本；韩语 NKRV-1998、西语 RVR60-1960，生产机 `artifacts/scripture-downloads/` 里要有哈希相符的文件，否则该语言按原话翻译）。设计见 [Layer 1 经文识别与按节对齐](design/l1-scripture-alignment.zh.md)。
 - **本地词时间在英文表之前。** `transcription.timelineBackend` 默认 `cohere`（2026-12-07 起）：先在本机用 Cohere 转写 `source.wav` 得到词级时间（`raw-cohere.json`），再跑付费的 `gpt-transcribe` 文本遍（在 Cohere 词界切块）。2026-12-08 起（`transcription.textBase=gpt-transcribe`）句表以 `gpt-transcribe` 文本为底：同一个对齐器带上下文窗口把这份文本强制对齐，在对齐后的时间上拆句，Cohere 自己的识别只做逐句文字核对；英文表页另外标出「边界可疑」的句子。你在英文表页看到并批准的就是这份时间轴（不需要再单独批准一次）。你改了字时，驱动对改后的文本整篇重新对齐：边界移动都不超过 `realignReviewSeconds`（默认 0.3 秒）就按你的批准继续；超过就把新句表作为下一版再请你看一次，只标出移动了的句子。规则、回退（`textBase=timing-pass`）和失败处理见[三层解耦](layer1-three-layer-decoupling.zh.md#每周自动流程以-gpt-transcribe-文本为底2026-12-08dev-l1-005006007)。`local.json` 没有 `coherePython` 或这一步失败时通知，不会静默退回 `whisper-1`。回退 `whisperx` 时，付费 timing 遍之后用 WhisperX 对分段文本做强制对齐（2026-12-08 起每块连同前后各一段一起对齐、只保留本块的词时间，块边界不再被 `whisper-1` 的分段边界钉住；两块交界的小重叠取中点并记在 `raw-whisperx.json` 的 `whisperx.seamsResolved`，大重叠让这一步失败）。回滚：把 `timelineBackend` 设为 `whisperx` 或 `whisper-1`，或对该 run 用 `--allow-parent-timeline`。
 - **付费先预留。** 转写前在周预算账本（`artifacts/weekly-auto/budget/openai-<年>-W<周>.json`，按花钱当天所在的 ISO 周，不按证道所属的周）按最坏情况预留；超过上限就不发请求。预留用的单价是估算，不是账单。
 - **结果不明就停。** 付费步骤没有明确结果时记为未知，之后所有付费步骤都不再发出，直到用 `reconcile --production <名> --outcome charged|not_charged` 对账。
 - **决定要再核对一次。** 审核服务只接受当前版本、带着当前哈希的决定；驱动应用之前再把哈希和文件比一遍，对不上就作废，不产生批准；作废之后驱动按现在的文件把这一步重开成新版本并再通知一次，不会停在那里。开工确认绑定的是来源文件和页面上给出的选项（默认值、标题表里这一周的那一行、讲员列表），不是整个配置文件：2026-11-25 一次部署改了配置里别的设置，把一个已经提交的开工确认判成了作废，之后也没有重开。
-- **来源只认授权的文件夹。** 不是那个文件夹、不是视频、或者小于 100 MB 的文件不下载，只发通知。
+- **来源只认授权的文件夹和合格的视频。** Drive 监控独立记录通知送达和触发器，启动或轮询会补写失败的触发器。驱动先逐文件核对条件，再给合格文件分配周生产名。拒绝项和同周选源冲突记录在 `artifacts/weekly-auto/drive-intake/`。已被不合格文件占住的旧生产保留证据，合格文件使用对应的 `-source-recovery` 记录。
+- **按原账本对账。** 付费请求的检查、预留和结算共用跨周账本锁。上周的未结项仍会挡住新的付费调用，`reconcile` 会写回原周文件。既有生产若有多笔未结项，按命令给出的 `--entry-id` 逐笔核对。归档后仍可对账。
+- **L2 续跑查阅各语种预检。** 驱动核对与当前输入相符的 `setup.json` 和每种语言的通过收据，保留已通过检查的句表和译文。同步改写进入重配前先保存候选及口播稿的绑定，恢复时从绑定的候选继续。
 - **同步只用 Opus 改写。** 合轨时先去句首句尾静音、再逐句加速（不超过 1.15 倍）。仍然落后时，先让 Opus 把落后的句子改成更口语的说法，不够再让 Opus 精简；不调用 DeepSeek。每次改写都要过检查：数字不变、不变长、精简不超过一半。两步之后还跟不上就停下并通知，不把落后的音轨拿给你审。估计放不下的句子在第一次配音之前就先口语化，省一次重配。
 - **听审退回的句子自己改、自己重配。** 你在整轨听审页把句子标成「有问题」并提交「要求修改」后：
   1. 你标的句子、问题类型和你写的话，连同这一版音轨的哈希和你这一版的听审记录，存进该语言运行目录的 `repair/issues-r<版本>.json`。
   2. Opus 逐句处理（`opus_tasks.py repair`）：你写了改成什么就照改；只说了哪里不对就只改那一处；问题只在声音上的不改字、只重配；看不懂要求的不猜，原样留着并说明哪里不明白。每句都要有答复，缺了或不合格的再问一次，仍然不行这一步就失败，什么都不写。
   3. 改了字的句子写进 `review.json`（备注以 `review fix` 开头），重建口播稿。
-  4. 只重配这些句子所在的批次（一批 8 句，同一批共享声音特征，所以整批重配）；其余句子不动。合轨前先把所有句子还原成配音器写出的原始音频，再重新去静音、逐句加速：这两步是确定性的，没重配的句子出来和上一版一样。
+  4. MLX 只重配标出的句子。即使文字相同，新一轮听审退回也会按轮次生成新的候选音频。同一轮中断重试使用同一个种子，已完成的句子可续用。新音频通过检查后才替换原件。Torch 任务按 `tts-batches.jsonl` 里的原窗口重配。合轨前恢复原始音频，再去静音、逐句加速。
   5. 重新合轨、过同步闸门，再打开这一条的听审（版本号加一）并通知你。新一版的页面在每句上标出「按你的要求改了」「重新配音」或「没看懂要求」，显示你上一版写的话和改之前的译文，「这次改的」筛选只列这些句子。
   6. 改句之后如果这条音轨跟不上视频，流程停下并通知，不会为了同步去改别的句子、重配整条：整条你已经听过。
   7. 新一版只需要听改过的句子就可以批准，前提是上一版你已经按「整轨」或「只听标记」听过；上一版没听完的，仍然要听完有标记的句子或整轨。收据里这一版记为「只听这次改的」，整条音轨的听审方式沿用上一版的，并列出之前每一版的听审记录和重配过的句子。页面声称「只听这次改的」而上一版其实没听完时，驱动把听审方式记为不完整。
@@ -108,7 +137,7 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 - **发布完整性门禁不过就停。** 第 2 次部署之后回读线上文件，再对目标站点跑 `sfa_publish_gate.py`（带现场对齐时加 `--require-alignment`）；不过就通知「发布门禁没过」，不打开发布后确认，这一期不记为已发布。
 - **海报不挡页面，没有批准不上传。** 海报在页面上线并过了门禁之后才做（合成要读线上的页面）。概念由文字模型根据已发布的文稿起草，主视觉由图像模型画，两者都经 Codex CLI 用 ChatGPT 登录调用，不用 API key。候选做好后停在海报页；你批准其中一张，才会把它的三语海报和公告清单上传（一次部署，只能带本页的海报文件，别的页面的公告原样保留）。「都不用」可以选重画、换概念或本周不发，最多三轮。任何一步做不成只发一条「海报没有做成」，流程继续走到发布后确认。海报不会发到聊天或邮件。这一段由 `automation.poster` 打开：2026-11-26 用户在 Dev 上的上传实跑之后决定打开（「周六打开海报」）。
 - **演练不发布。** 演练的听审结论和英文包都不是人工批准，发布驱动会拒绝它们，所以演练做完整轨听审就结束。开工确认里选「不出页面」的也到整轨听审为止；选「只出 Dev 审核」的发到 Dev 站点，同样要授权。
-- **内存不够就等。** 配音前先看可用内存，不到 15 GiB 不加载模型，发一条通知，之后每次定时检查再试。这台机器上已有另一条配音在跑时（同一时间只允许一个模型副本）也只是等，不发通知，那一条结束后自己开始。
+- **内存不够就等。** MLX 加载前至少需要 8 GiB 可用内存，运行中低于 3 GiB 就在下一句前停下。Torch 的两个门槛分别为 15 GiB 和 6 GiB。远端开跑前内存不足或渲染锁被占时会检查本机。都无法接单时，在后续定时检查时重试。每台机器同时只允许一个配音进程。
 - **英文表可以几个人同时审，每一步立刻保存（2026-12-08 的代码，装到生产机之后生效）。** `config/weekly-sermon-auto.json` 的 `review.events.kinds` 列出启用的步骤，现在是 `english`、`track`、`decisions` 和 `confirm`；去掉哪一个，哪一步就回到一次提交。审核者的改字、删除、同意逐条存进 `gates/l1.english-review/events.ndjson`，同一句上有不同意见时不能批准。批准之后驱动先用这些事件再核对一次：提交之后又到了不同意见，步骤重开并发「按新意见重开」；批准并应用之后才到的意见不改动任何东西，发一条「批准之后收到新意见」。应用时在步骤目录写 `review-evidence-<决定编号>.json`（谁改了哪句、谁同意、谁裁决），英文表批准收据引用它的哈希。可选的审核人名单 `artifacts/weekly-auto/reviewers.json`（`sermon-reviewers-v1`，不进 Git）把一个人的 Google 邮箱、Tailscale 登录名和本机用户并成一位审核人并给出角色；没有这个文件时每个登录身份各算一位审核人，都能审和批准，只有本机用户能裁决分歧。设计见[多人同时审核](design/multi-reviewer-review-events.zh.md)。
 - **整轨也可以几个人分着听（同一批代码）。** 每种语言的听审页随听随存：谁听了哪几秒、几倍速，逐段写进 `gates/l3.review.<语言>/events.ndjson`。几位审核者听过的部分合在一起算，合计按 1 倍速满 98% 就记为整轨，不要求其中一位单独听完；批准的人可以不是听的人。`reviews/<语言>.json` 的 `listening` 由生产机从所有人的事件算出，不取页面报的数：`scope` 为 `combined` 表示几位合计、`wholeTrackAlone` 列出单独听完的人（合计时为空），`reviewers` 是每人的秒数；`reviewScope.evidence` 指向同目录下的 `review-evidence-<决定编号>.json`。`human-review-verdict.json` 的备注会写明哪种语言的整轨是合计。修句重配之后，上一版听过而这次没有重配的句子不用再听；句子有没有重配按 `tts/<句号>.wav` 的哈希判断。问题标记逐条保存，退回修改时几位审核者标的句子进同一次修句。
 - **开工确认和发布后确认也是逐项保存（同一批代码）。** 开工确认的每一项决定单独保存在 `gates/l0.decisions/events.ndjson`，几个人可以各填一部分；同一项选得不一样时不能开工。标题表或默认配置在确认之前改了，步骤出新版本，只有变了的那一项要重新确认（每种语言的讲题各算一项），`kickoff.json` 的 `reviewEvents.answeredBy` 写明每一项是谁选的。发布后确认按语言、按项保存谁看过、结果是什么、用的什么设备，写进 `device-confirmation.json` 的 `reviewEvents.lookedAt`；没人看的项目仍是 `default_ok`。
@@ -122,14 +151,17 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 - 只支持整段媒体作为窗口、整期形态、单讲员。开工确认里改了窗口或选了片段，驱动会报「决定没能应用」并停下，由人在生产机上处理。
 - 整轨听审里只写了备注、没有标出句子的「要求修改」要有人处理：决定会被记下并通知，之后按 runbook 第 9 步改句、重配、重新打开这一步。
 - 七件套里自动做前五件（页面与资产、release、目录、英文对照、现场对齐）。
-- 阅读版 PDF 是「中英对照」一份，用已发布的中文正文与英文对照排版，不重新翻译；它和下载清单随第二次部署上线，页面在「下载」区显示 PDF 和本周海报（海报链接来自公告清单）。证道解读 PDF（companion）需要单独的解读稿，不在自动流程里。**研读手册条目和统计目录没有接上**：发布授权页和发布后确认页都会写明这两件本轮不交付，发布后按 runbook 10.7 手工补；统计目录补之前，本页的赞踩和收听统计接口返回 400。学习内容（大纲与默想）也不在这条流程里。
+- 中英对照阅读版 PDF 用中文正文与英文对照排版。经 QA 通过且在授权页列出的 PDF 和下载清单，可以作为一组随第二次部署上线。生成或准备失败时，release、目录和英文对照继续部署，发布后确认页单独标出 PDF 的状态。本地结果写在发布目录的 `reading-pdf-result.json`，可用 `weekly_auto.py retry-reading-pdf --production <名>` 重新生成 PDF 与下载清单。第二次部署已经选定快照后，补做的文件留在 `reading-pdf/overlay/`，另一次上线须经过单独授权。
+- 证道解读 PDF（companion）使用单独的解读稿。发布授权页和发布后确认页会列出需按 runbook 10.7 另行补上的研读手册条目和统计目录。统计目录补齐后，本页才提供赞踩和收听统计。大纲与默想另走学习内容流程。
 - 现场对齐只在「跟视频同步」的音轨上做；独立音轨的页面不带对齐。
 - 页面的系列名和经文取自[标题表](series-sermon-titles.zh.md)，页面编号是「系列键的第一个词-英文讲题-主日日期」。标题表里找不到这一篇英文讲题，或者经文的书卷认不出来，流程停在「页面配置」并通知；系列的韩语、西语名称取自同一系列已发布页面的配置，新系列的第一篇要先有人登记。
 - 发布前要取一份线上现状：每次发布在生产机上多占约 12 GB（线上现状和两份快照各约 4 GB），可以在发布后确认之后删除。
 - 发布后确认之前没有浏览器冒烟；回读和门禁只核对文件。
 - 转写提示词只有通用人名加当周英文讲题；两遍转写不一致的句子会在英文表页上标出来。机器不会自己改英文。
 - 本篇用词约定由 Opus 根据英文表写出，必须沿用 [`established-terms.json`](../experiments/sentence-first-agent/established-terms.json) 里已发布页面用过的写法；这个文件要在每次发布出现新的固定译名时补一行。约定里和它不一致的写法会被改回已发布的写法，改动记在约定文件的 `correctedToEstablished` 里。
-- 讲员的声音文件要先在生产机上：2026-11-25 mbp16 上只有 Eric Geiger 和 John Thomas 的，选其他讲员会被拦下。开工页判断「声音就位」和配音找声音文件看的是同一组文件夹：先是 `local.json` 的 `ttsRuntime`（没写就是 `~/tts-runtime`），再是部署检出的 `artifacts/model-routing/macbook-tts`；写了 `ttsRuntime` 就不再看 `~/tts-runtime`。放进或挪走声音文件会改变开工页给出的选项，已经提交、还没应用的开工决定随之作废，开工页重新打开。
+- 开工页和配音程序都先查 `local.json` 的 `ttsRuntime`（省略时用 `~/tts-runtime`），再查部署检出的 `artifacts/model-routing/macbook-tts`。讲员可用性变化后，尚未应用的开工决定需要重新确认。
+  - `ttsBackend` 默认 `mlx`，`ttsMlxPython` 默认 `~/tts-runtime/mlx/venv/bin/python`。每位讲员需要 `checkpoint-<原始哈希前缀>-mlx8bit/model.safetensors`，转换权重的完整哈希由[讲员权重映射](../experiments/sentence-first-agent/tts_identity.py)提供。开工时核对实际权重和 8bit 量化配置，渲染器在预检、正式配音和命中缓存时独立复核，按讲员和句子更新 `tts/tts-mlx-manifest.json`（v2）。
+  - 需要旧版批量渲染时，开工前设置 `"ttsBackend": "torch"`。`ttsPython` 默认 `~/tts-runtime/venv/bin/python`，原权重放在 `checkpoint-<原始哈希前缀>/model.safetensors`，按登记的原哈希核验。已有任务的重配沿用开工记录。
 - 驱动的阶段记录写在生产目录的 `journal.ndjson` 和 `outcome.json`；各语言运行目录里的脚本仍各自写 `run_status` 的记录，两边没有合并成一个面板。
 
 ## 出问题时
@@ -146,7 +178,7 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 | 失败 · 第 N 次部署 | 发布器拒绝了（线上现状变了、凭据问题），或上一次尝试结果不明 | 先看生产目录同名的 `-publish` 目录里那份快照的 `deployment-attempt-v2.json` 和线上版本；结果不明时不要重试，按 runbook 第 10 步核对后人工收尾 |
 | 海报没有做成 · 页面编号 | 概念草稿、图像生成、合成或上传的某一步失败（常见：Codex CLI 的 ChatGPT 登录过期，要在生产机上重新登录） | 页面不受影响；看通知里的原因，之后按[海报流程](tongxing-weekly-release.zh.md#每周海报交付)手工补 |
 | 发布门禁没过 · 页面编号 | 上线后的文件和目录、release 对不上 | 看 `-publish/publish-gate.json` 里失败的检查；这一期不记为已发布，修好后重新过门禁 |
-| 配音没有开始 · 内存不够 | 可用内存不到 15 GiB | 关掉占内存的应用；之后会自己再试 |
+| 配音没有开始 · 内存不够 | 可用内存低于当前后端门槛（MLX 8 GiB，Torch 15 GiB） | 关掉占内存的应用，等驱动再试 |
 | 失败 · 某语言同步 | 口语化和精简之后配音仍然跟不上视频；或者按听审意见改句之后跟不上 | 按 runbook 第 7 步人工处理这条音轨，再 `run --retry` |
 | 失败 · 改句 | Opus 没有给每个被退回的句子一个可用的答复（已自动再问过一次） | 看该语言运行目录的 `repair/repair-r<版本>-report.json`，确认 Claude CLI 登录有效后 `run --retry` |
 | 失败 · 翻译／独立审计／本篇用词约定 | Claude CLI 没有产出合格的文件（已自动重发过一次） | 看生产目录的 `events.ndjson`，确认 Claude CLI 登录有效后 `run --retry` |
@@ -223,7 +255,7 @@ uv pip install --python artifacts/whisperx-timeline-ab/runtime/bin/python whispe
 | 驱动重启 | 韩语配音做到 40 句时重启，从第 41 句接着做 |
 | 每次生产占用磁盘 | 约 6.5 GB（每种语言 1.7 GB，来源 1.4 GB） |
 
-排周六的时间时按这个算：英文表批准后约 45 到 50 分钟出第一条音轨，之后每 30 多分钟一条，三条共约两小时；某种语言要整条重配时再加半小时。
+这次 Torch 演练从英文表批准到第一条音轨约 45 到 50 分钟，之后每 30 多分钟一条，三条共约两小时。MLX 整期用时需从对应任务的日志核算。
 
 没有验证的：真实（非演练）运行里带已批准英文包的预检（只做过不落盘的开工计划检查）；人在手机上做整轨听审；口语化之后仍然落后、需要精简和整条重配的情况；改句之后同步闸门不过的情况（后两种只在离线测试里走过）。
 

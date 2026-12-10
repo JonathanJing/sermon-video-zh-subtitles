@@ -1,0 +1,10 @@
+{
+  "status": "passed",
+  "deliveryType": "test",
+  "exitCode": 0,
+  "humanApproval": false,
+  "startedAt": "2026-12-09T23:04:26.863537+00:00",
+  "endedAt": "2026-12-09T23:05:31.606537+00:00",
+  "scope": "five two-host MLX checks",
+  "seconds": 64.743
+}

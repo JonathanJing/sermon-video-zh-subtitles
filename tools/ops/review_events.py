@@ -692,7 +692,7 @@ class EventStore:
     # ---- state
     def state(self, production: str, gate_id: str) -> dict:
         gate = self.store.gate(production, gate_id)
-        data = review_gates.read_json(self.store.gate_dir(production, gate_id) / "data.json")
+        data = self.store.gate_data(production, gate_id)
         records, conflicts = self.records(production, gate_id)
         folded = review_fold.fold(fold_table(gate["kind"], data), records, (gate.get("events") or {}).get("policy"))
         folded["conflictingCopies"] = len(conflicts)
@@ -716,7 +716,7 @@ class EventStore:
         if gate["state"] != "applied" or not after:
             return {"events": [], "changes": False}
         late_ids = {record["event"]["eventId"] for record in after}
-        data = review_gates.read_json(self.store.gate_dir(production, gate_id) / "data.json")
+        data = self.store.gate_data(production, gate_id)
         table, policy = fold_table(gate["kind"], data), (gate.get("events") or {}).get("policy")
         codes = lambda state: sorted({blocker["code"] for blocker in state["blockers"]})
         result = lambda state: ((state["issueIds"], state["marks"]) if state.get("kind") == "track"     # listening after an approval changes nothing
@@ -874,7 +874,7 @@ def decision_check(store: review_gates.Store, viewer: dict):
             check_decision(events.state(gate["production"], gate["gateId"]), decision, actor=actor["id"] if actor else None)
         if gate["kind"] == "publish" and decision.get("verdict") == "approved":
             # opinions that reached an approved step after its approval: publishing is authorized by someone who saw each of them
-            data = review_gates.read_json(store.gate_dir(gate["production"], gate["gateId"]) / "data.json")
+            data = store.gate_data(gate["production"], gate["gateId"])
             listed = sorted(item["key"] for item in data.get("lateOpinions") or [])
             if sorted((decision.get("payload") or {}).get("acknowledgedLateOpinions") or []) != listed:
                 raise GateError(409, "late_opinions_unacknowledged", "已批准的步骤在批准之后收到了新的审核意见，请先在页面上逐项确认已知悉",

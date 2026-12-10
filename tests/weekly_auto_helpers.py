@@ -1,8 +1,27 @@
 """Synthetic Layer 1 inputs for the weekly-auto tests: no recording, no sermon text, no network."""
+import hashlib
 import json
 from pathlib import Path
 import re
 import wave
+
+
+def install_voice(monkeypatch, folder: Path, backend: str = "mlx") -> Path:
+    """Register only this test's synthetic conversion. Kickoff still reads and hashes the file."""
+    import tts_identity
+
+    checkpoint = folder / ("checkpoint-75d28-mlx8bit" if backend == "mlx" else "checkpoint-75d28")
+    checkpoint.mkdir(parents=True, exist_ok=True)
+    (checkpoint / "model.safetensors").write_bytes(f"{backend}-weights".encode())
+    if backend == "mlx":
+        source = tts_identity.source_sha_for_speaker("eric_pilot")
+        monkeypatch.setitem(tts_identity.MLX_8BIT_SHA256, source, hashlib.sha256(b"mlx-weights").hexdigest())
+        (checkpoint / "config.json").write_text(json.dumps({
+            "quantization": {"bits": 8, "group_size": 64, "mode": "affine"},
+            "talker_config": {"spk_id": {"eric_pilot": 3000}},
+        }))
+    return checkpoint
+
 
 # What a review page shows that is not the driver's own wording, so it has no English twin: names and
 # titles, the sermon's text, references, what a reviewer typed, and notes a model wrote.

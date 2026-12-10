@@ -171,6 +171,43 @@ def write_wav(path: Path, samples, rate: int) -> None:
     tmp.replace(path)
 
 
+def filter_by_speaker(rows: list[dict], wanted: str | None) -> list[dict]:
+    """Keep the rows of one speaker; accept the Registry speakerId or the speech speaker key.
+
+    A speaker has two names in this route: the Registry speakerId (`eric_geiger`) and the
+    checkpoint speakerKey that speech.jsonl carries (`eric_pilot`). On 2026-12-08 a render was
+    dispatched with the speakerId, every row was filtered out, and the model loader was the first
+    thing to complain. Accepting both, and listing the pairs when neither matches, keeps that
+    mistake from costing a render.
+    """
+    if not wanted:
+        return rows
+    kept = [row for row in rows if row["speaker"] == wanted or row.get("speakerId") == wanted]
+    if kept:
+        return kept
+    pairs = sorted({(row.get("speakerId") or "?", row["speaker"]) for row in rows})
+    listing = ", ".join(f"{speaker_id} -> {key}" for speaker_id, key in pairs) or "none"
+    raise SystemExit(f"no rows with speaker {wanted!r}; available speakers "
+                     f"(speakerId -> speaker key): {listing}")
+
+
+def journal_render(run: Path | None, stage: str, event: str, **fields) -> None:
+    """Record this render in the run journal, so the run report can count its wall clock.
+
+    On 2026-12-08 the three TTS renders were the largest cost of the day (about an hour and a half
+    of the three and a half hours) and none of it appeared in timings.tsv, because the bookkeeping
+    was a manual step the operator had to remember. Observation must never break a render, so every
+    failure here is swallowed.
+    """
+    if run is None:
+        return
+    try:
+        import run_status
+        run_status.mark_event(Path(run), stage, event, source="tts_sentences", **fields)
+    except Exception:  # noqa: BLE001 - status is a sidecar, never a gate
+        pass
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--speech", type=Path, required=True)
@@ -192,16 +229,19 @@ def main() -> int:
     parser.add_argument("--expect-checkpoint-sha256",
                         help="refuse to start unless model.safetensors matches this Registry hash")
     parser.add_argument("--allow-concurrent", action="store_true",
-                        help="skip the one-renderer-at-a-time lock (component tests only; production never)")
+                        help="skip lock acquisition only in component tests or under a parent holding the lock")
     args = parser.parse_args()
     # One renderer at a time: a second MPS consumer on this 36 GiB machine slows the running
     # language and raises the driver peak (2026-11-21 measured 24.8 GB with a repair overlapping).
     lock = render_lock.acquire(args.out, label=f"tts:{args.device}", allow_concurrent=args.allow_concurrent)
+    # Also protect direct Torch/Spark invocations, including interrupted MLX v1 renders without a manifest.
+    log = args.out / "tts-log.jsonl"
+    if (args.out / "tts-mlx-manifest.json").exists() or (
+            log.is_file() and any("modelSha256" in json.loads(line)
+                                  for line in log.read_text(encoding="utf-8").splitlines() if line.strip())):
+        raise SystemExit("cannot resume an MLX render with Torch")
     rows = [json.loads(line) for line in args.speech.read_text(encoding="utf-8").splitlines() if line.strip()]
-    if args.only_speaker:
-        rows = [row for row in rows if row["speaker"] == args.only_speaker]
-        if not rows:
-            raise SystemExit(f"no rows with speaker {args.only_speaker!r}")
+    rows = filter_by_speaker(rows, args.only_speaker)
     if args.only_ids_file:
         wanted = json.loads(args.only_ids_file.read_text(encoding="utf-8"))
         if not isinstance(wanted, list) or not all(isinstance(x, str) for x in wanted):
@@ -212,6 +252,9 @@ def main() -> int:
         rows = [row for row in rows if row["id"] in set(wanted)]
         if not rows:
             raise SystemExit("--only-ids-file selected no rows")
+    run_dir = args.speech.resolve().parent
+    stage = f"l3.tts.{args.device}"
+    label = args.only_speaker or "all"
     checkpoint_sha = None
     if args.expect_checkpoint_sha256:
         checkpoint_sha = checkpoint_weights_sha256(args.checkpoint)
@@ -245,6 +288,8 @@ def main() -> int:
         return 0
     if gate["pass"] is False:
         raise SystemExit(refusal)
+    journal_render(run_dir, stage, "started", unit=label,
+                   message=f"render for {label} on {args.device}, batch {args.batch_size}")
     import torch
     from qwen_tts import Qwen3TTSModel
     model = Qwen3TTSModel.from_pretrained(
@@ -303,6 +348,8 @@ def main() -> int:
         batch_log.write(json.dumps(batch_entry, ensure_ascii=False) + "\n")
         batch_log.flush()
         print(json.dumps(batch_entry), flush=True)
+    journal_render(run_dir, stage, "finished",
+                   message=f"{len(rows)} sentences for {label} on {args.device}")
     render_lock.release(lock)
     return 0
 

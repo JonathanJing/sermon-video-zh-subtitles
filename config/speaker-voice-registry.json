@@ -459,6 +459,59 @@
           ]
         }
       ]
+    },
+    {
+      "speakerId": "esther_chung",
+      "displayName": "Esther Chung",
+      "speakerKey": "esther_chung",
+      "checkpoint": {
+        "checkpointRef": "speaker-voice://qwen3-tts-12hz-1.7b-base/esther_chung/4ced07d01bab93d14618f8508b7a9f0fd6873802e686ed455b51eb2dcc483266",
+        "checkpointSha256": "4ced07d01bab93d14618f8508b7a9f0fd6873802e686ed455b51eb2dcc483266",
+        "trainingStatus": "training_smoke_completed",
+        "trainingReceipt": "artifacts/esther-voice-training/training-report.json"
+      },
+      "authorization": {
+        "status": "authorized",
+        "purposes": [
+          "multilingual_dubbing"
+        ],
+        "evidence": [
+          "2026-12-08 user instruction: Esther Chung's voice is to be extracted and trained as a new voice model for this episode's production",
+          "docs/multilingual-speaker-voice-registry.zh.md#新讲员音色"
+        ]
+      },
+      "localeCapabilities": [
+        {
+          "targetLocale": "zh-Hans",
+          "modelLanguage": "Chinese",
+          "status": "human_reviewed",
+          "demoStatus": "human_reviewed",
+          "reviewEvidence": [
+            "experiments/sermon-dubbing-poc/reviews/speaker-voice-acceptance-2026-12-08-esther-chung.json",
+            "artifacts/esther-voice-training/audition/audition.json"
+          ]
+        },
+        {
+          "targetLocale": "ko",
+          "modelLanguage": "Korean",
+          "status": "human_reviewed",
+          "demoStatus": "human_reviewed",
+          "reviewEvidence": [
+            "experiments/sermon-dubbing-poc/reviews/speaker-voice-acceptance-2026-12-08-esther-chung.json",
+            "artifacts/esther-voice-training/audition/audition.json"
+          ]
+        },
+        {
+          "targetLocale": "es",
+          "modelLanguage": "Spanish",
+          "status": "human_reviewed",
+          "demoStatus": "human_reviewed",
+          "reviewEvidence": [
+            "experiments/sermon-dubbing-poc/reviews/speaker-voice-acceptance-2026-12-08-esther-chung.json",
+            "artifacts/esther-voice-training/audition/audition.json"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -3,6 +3,8 @@
 // gate revision and the hashes it showed, and the Mac validates those before anything continues.
 
 import { t, dateLocale, sent } from "./i18n.mjs";
+import { bindingKey, createDraft, decisionJournal, newKey, reviewerIdentity } from "./draft.mjs";
+export { createDraft };
 export { lang, t, list, quoted, count, sent } from "./i18n.mjs";
 
 export const params = new URLSearchParams(location.search);
@@ -78,14 +80,18 @@ export function pageHref(page, gateId, production = params.get("production")) {
 // On the hosted site (Firebase) the API answers 401 until the reviewer signs in with Google;
 // the Mac's own service never does, so this only ever fires there.
 export function signIn() {
-  location.assign(`auth/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+  location.assign(signInHref());
 }
+const signInHref = () => `auth/login?next=${encodeURIComponent(location.pathname + location.search)}`;
 
 // What the service says when it refuses, by its error code. Its own message is Chinese and written for
 // the operator, so a reviewer gets these instead; an unknown code falls back to the message as sent.
 const REFUSALS = {
   login_required: () => t("请先用 Google 账号登录。", "Please sign in with your Google account first."),
   not_a_reviewer: () => t("这个 Google 账号不在审核者名单里。如果需要参与审核，请联系制作负责人。", "This Google account is not on the reviewer list. If you should be reviewing, please contact the production lead."),
+  reviewer_required: () => t("页面没有识别出审核账号，请刷新页面。", "This page could not identify the reviewer. Please reload it."),
+  reviewer_changed: () => t("当前登录账号已更换。草稿仍归原审核账号，请刷新页面重新进入。", "The signed-in account changed. The draft still belongs to the original reviewer. Reload the page to continue."),
+  idempotency_conflict: () => t("此提交编号已有不同的决定。请刷新页面核对已有结果。", "This submission already has a different decision. Reload the page to check the recorded result."),
   stale: () => t("这一页展示的版本已经更新，请刷新页面后再审核新版本。", "The version shown here has been replaced. Please refresh the page and review the new one."),
   not_open: () => t("这一步现在不能提交：可能已经有另一位审核者提交了决定，或者这一步已经结束。请回到总览查看。", "This step can't take a decision right now: another reviewer may already have submitted one, or the step has closed. Please check the overview."),
   unavailable: () => t("审核服务暂时不可用，请稍后再试。", "The review service is temporarily unavailable. Please try again in a moment."),
@@ -101,13 +107,24 @@ const REFUSALS = {
 };
 const refusal = (reply, fallback) => (REFUSALS[reply && reply.code] ? REFUSALS[reply.code]() : (reply && reply.message) || fallback);
 
-async function getJson(url) {
-  const response = await fetch(url, { cache: "no-store" });
-  if (response.status === 401 && !demo) { signIn(); throw new Error(t("请先用 Google 账号登录，正在为你跳转……", "Please sign in with Google. Redirecting…")); }
+class ReviewRequestError extends Error {
+  constructor(response, reply, fallback) {
+    super(refusal(reply, fallback));
+    this.status = response.status;
+    this.code = reply?.code || (response.status === 401 ? "login_required" : "");
+    this.reply = reply;                                     // a page may show what the service says differs
+  }
+}
+
+const timeout = ms => AbortSignal.timeout?.(ms);
+
+async function getJson(url, { background = false } = {}) {
+  const response = await fetch(url, { cache: "no-store", signal: background ? timeout(12000) : undefined });
+  if (response.status === 401 && !demo && !background) signIn();
   if (!response.ok) {
     const reply = await response.json().catch(() => null);
-    throw new Error(refusal(reply, t(`暂时读取不到内容，请稍后刷新重试；如果一直不行，请告诉制作负责人。（HTTP ${response.status} · ${url}）`,
-      `The content could not be loaded. Please refresh in a moment; if it keeps happening, let the production lead know. (HTTP ${response.status} · ${url})`)));
+    throw new ReviewRequestError(response, reply, t(`暂时读取不到内容，请稍后刷新重试；如果一直不行，请告诉制作负责人。（HTTP ${response.status} · ${url}）`,
+      `The content could not be loaded. Please refresh in a moment; if it keeps happening, let the production lead know. (HTTP ${response.status} · ${url})`));
   }
   return response.json();
 }
@@ -222,47 +239,39 @@ export function renderResult(gate, last, submitted) {
   ];
   const list = h("ol", { class: "steps" }, steps.map(([done, text]) => h("li", { dataset: { done }, text })));
   const children = [h("h2", { text: demo ? t("演示：这是将要提交的决定（没有真的发送）", "Demo: this is the decision that would be sent (nothing was sent)") : t("提交结果", "What happened to the decision") })];
-  if (!demo) children.push(list, h("p", { class: "small muted", text: t(`决定编号 ${last.decisionId || "—"}`, `Decision ID ${last.decisionId || "—"}`) }));
+  const revision = last.revision ?? gate.revision;
+  if (!demo) children.push(list, h("p", { class: "small muted", text: t(`第 ${revision} 版 · 决定编号 ${last.decisionId || "—"}`,
+    `Version ${revision} · Decision ID ${last.decisionId || "—"}`) }));
   if (submitted) children.push(h("pre", { class: "json", text: JSON.stringify(submitted, null, 2) }));
   box.replaceChildren(...children);
 }
 
-// Draft: what the reviewer has done so far on this device, for this exact revision.
-export function createDraft(gate) {
-  const key = `sermon-review-draft:${gate.production}:${gate.gateId}:${gate.revision}:${JSON.stringify(gate.bindings || {})}`;
-  return {
-    load() { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } },
-    save(value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* the form still works */ } },
-    clear() { try { localStorage.removeItem(key); } catch { /* nothing to clear */ } },
-  };
-}
-
-function newKey() {
-  if (crypto.randomUUID) return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
-}
-
-export async function submitDecision(gate, body, idempotencyKey) {
-  const decision = {
+function freezeDecision(gate, body) {
+  return JSON.stringify({
     schemaVersion: "sermon-review-decision-v1",
     gateId: gate.gateId, kind: gate.kind, production: gate.production, locale: gate.locale ?? null,
     revision: gate.revision, bindings: gate.bindings || {},
     verdict: body.verdict, checks: body.checks || {}, payload: body.payload || {}, note: body.note || "",
-    idempotencyKey,
-    client: { submittedAt: new Date().toISOString(), userAgent: navigator.userAgent, ...(body.client || {}) },
-  };
-  if (demo) return { demo: true, decision };
+    idempotencyKey: newKey(),
+    client: { ...(body.client || {}), submittedAt: new Date().toISOString(), userAgent: navigator.userAgent,
+      viewer: reviewerIdentity(gate.viewer) },
+  });
+}
+
+async function sendDecision(body) {
   const response = await fetch("api/decisions", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(decision) });
-  const reply = await response.json().catch(() => ({}));
-  if (response.status === 401) { signIn(); throw new Error(t("登录已过期，正在跳转到 Google 登录。草稿已保存在这台设备上，不会丢。", "Your sign-in has expired. Redirecting to Google sign-in — your draft is saved on this device.")); }
-  if (!response.ok) {
-    const error = new Error(refusal(reply, t(`没有提交成功，请稍后再试。（HTTP ${response.status}）`, `The decision was not submitted. Please try again in a moment. (HTTP ${response.status})`)));
-    error.reply = reply;                                    // a page may show what the service says differs
-    throw error;
-  }
-  return { ...reply, decision };
+    method: "POST", headers: { "Content-Type": "application/json" }, body, signal: timeout(35000) });
+  const reply = await response.json().catch(() => null);
+  if (!response.ok) throw new ReviewRequestError(response, reply, t(`审核服务返回 HTTP ${response.status}。`, `The review service returned HTTP ${response.status}.`));
+  return reply;
+}
+
+const settled = ({ outcome, retryable }) => outcome === "applied" || outcome === "rejected_stale" || (outcome === "failed" && retryable === false);
+function isReceipt(reply) {
+  return typeof reply?.decisionId === "string" && Boolean(reply.decisionId)
+    && Number.isInteger(reply.revision) && ["approved", "changes_requested"].includes(reply.verdict)
+    && typeof reply.reviewer === "string" && typeof reply.submittedAt === "string"
+    && ["queued", "applied", "rejected_stale", "failed"].includes(reply.outcome);
 }
 
 // The decision bar every gate page ends with.
@@ -272,110 +281,300 @@ export async function submitDecision(gate, body, idempotencyKey) {
 // What approving confirms is listed as [data-affirm] items: approving is the one action that confirms
 // all of the visible ones (nothing has to be ticked first), and the decision records each as true.
 // Requesting changes records them as false. Checkboxes inside #checks are still honoured if a page has any.
-export function setupDecision(gate, { collect, onChange, onRefused, onSubmitted }) {
+export function setupDecision(gate, { collect, draft, onChange, onRefused, onSubmitted }) {
   const approve = $("approve"), reject = $("request-changes"), note = $("note"), hint = $("hint");
-  const dialog = $("confirm-dialog");
+  const dialog = $("confirm-dialog"), sendButton = $("confirm-send"), back = $("confirm-cancel"), errorText = $("submit-error");
+  const status = h("p", { role: "status" });
+  errorText.before(status);
+  $("result").setAttribute("aria-live", "polite");
+  const draftStatus = h("p", { class: "hint", role: "status" });
+  draftStatus.hidden = true;
+  hint.after(draftStatus);
+  draft.onPeerSave(() => {
+    if (!draftStatus.hidden) return;
+    draftStatus.hidden = false;
+    draftStatus.textContent = t("此账号在另一个标签页也保存了本版草稿。两份草稿各自保存，提交前请核对。", "This account saved a draft of this version in another tab. The drafts are separate. Check both before submitting.");
+  });
   const boxes = Array.from(document.querySelectorAll("#checks input[type=checkbox][data-check]"));
-  const editable = gate.state === "open";
-  let pendingVerdict = null, key = null, acknowledged = false;
-
+  const identity = reviewerIdentity(gate.viewer);
+  const journal = decisionJournal(gate);
+  const saved = demo ? null : journal.load();
+  let attempt = saved?.attempt ?? null;
+  let receipt = isReceipt(saved?.receipt) ? saved.receipt : null;
+  let shownPeerDecision = JSON.stringify(gate.lastDecision);
+  let proposal = null, busy = false, invalid = "", acknowledged = false, timer, polling = false;
+  const gateQuery = new URLSearchParams({ production: gate.production, gate: gate.gateId }).toString();
+  const latestHref = () => pageHref(location.pathname, gate.gateId, gate.production);
+  const overviewHref = () => pageHref("index.html", null, gate.production);
   const visible = element => !element.closest("[hidden]");
+
   function checks(verdict = "approved") {
     const affirms = Array.from(document.querySelectorAll("[data-affirm]")).filter(visible)
       .map(item => [item.dataset.affirm, verdict === "approved"]);
     return Object.fromEntries([...affirms, ...boxes.filter(visible).map(box => [box.dataset.check, box.checked])]);
   }
-  function refresh() {
+
+  function refresh(save = true) {
+    const editable = gate.state === "open" && !invalid && !attempt;
     const unticked = boxes.filter(box => !box.checked && visible(box)).length;
-    const result = editable ? collect("approved") : null;
-    const blocked = editable ? result.blocked : t("这一版现在不能提交", "This version can no longer be submitted");
+    const result = editable ? collect("approved", { acknowledged }) : null;
+    const blocked = result?.blocked || (invalid ? REFUSALS[invalid]() : "");
     approve.disabled = !editable || Boolean(blocked) || unticked > 0;
     reject.disabled = !editable;
-    hint.dataset.blocked = String(Boolean(editable && (blocked || unticked)));
-    hint.textContent = blocked || (unticked ? t(`还有 ${unticked} 项确认没有勾选`, `${unticked} confirmation(s) not ticked yet`) : (result && result.ready) || "");
-    if (onChange) onChange();
+    hint.dataset.blocked = String(Boolean(blocked || (editable && unticked)));
+    hint.textContent = blocked || (!editable ? t("这一版现在不能提交", "This version can no longer be submitted")
+      : unticked ? t(`还有 ${unticked} 项确认没有勾选`, `${unticked} confirmation(s) not ticked yet`) : result?.ready || "");
+    $("actions").dataset.closed = String(!editable);
+    if (save && editable) onChange?.();
   }
+
+  function disableEditing() {
+    for (const control of document.querySelectorAll("main input, main textarea, main select, main button:not(.play)")) {
+      control.disabled = true;
+    }
+    refresh(false);
+  }
+
+  function invalidate(code) {
+    if (invalid === code) return;
+    if (gate.state === "open") onChange?.();
+    invalid = code;
+    gate.state = "stale";
+    disableEditing();
+    const strip = $("label-strip");
+    strip.dataset.state = code === "stale" ? "stale" : "error";
+    strip.classList.remove("needs-review");
+    strip.replaceChildren(h("strong", { text: REFUSALS[code]() }), " ",
+      h("a", { class: "strip-go", href: code === "login_required" ? signInHref() : latestHref(),
+        text: code === "login_required" ? t("登录", "Sign in") : t("重新打开审核页", "Reopen review page") }));
+    if (dialog.open && !attempt && !busy) dialog.close();
+  }
+
+  function showAttempt() {
+    $("confirm-title").textContent = attempt.verdict === "approved"
+      ? t("确认上一次批准提交", "Check the previous approval submission")
+      : t("确认上一次退回提交", "Check the previous changes request");
+    $("confirm-summary").replaceChildren(h("li", { text: t(`第 ${attempt.revision} 版。重试会发送原来的决定。`,
+      `Version ${attempt.revision}. Retrying sends the original decision.`) }));
+    sendButton.textContent = t("重试原决定", "Retry original decision");
+    back.textContent = t("返回总览", "Back to overview");
+    if (!dialog.open) dialog.showModal();
+  }
+
+  const defaultSendText = sendButton.textContent;
+  const defaultBackText = back.textContent;
   function open(verdict) {
-    const result = collect(verdict);
+    if (dialog.open || (verdict === "approved" ? approve.disabled : reject.disabled)) return;
+    acknowledged = false;                                   // nothing is confirmed until the dialog says so
+    const result = collect(verdict, { acknowledged });
     if (verdict === "changes_requested" && !note.value.trim() && !result.hasIssues) {
       hint.textContent = t("请先在备注里写明原因或需要改的地方（也可以在具体条目上标出问题），然后再提交", "Before submitting, please give the reason or what needs changing in the note (or mark the problem on the item itself)");
       note.focus();
       return;
     }
-    pendingVerdict = verdict;
-    key = key || newKey();
+    proposal = { verdict, revision: gate.revision, body: freezeDecision(gate, {
+      verdict, checks: result.checks || checks(verdict), payload: result.payload, note: note.value.trim(), client: result.client,
+    }) };
     $("confirm-title").textContent = verdict === "approved" ? approve.textContent.trim() : reject.textContent.trim();
     $("confirm-summary").replaceChildren(...result.summary.map(line => h("li", {}, line)));
-    $("submit-error").textContent = "";
     // Something the person has to confirm in so many words before this can be sent (for example:
     // other reviewers have not finished). One press, shown in the dialog, recorded in the decision.
-    acknowledged = false;
     const ask = $("confirm-acknowledge");
     if (ask) {
       ask.hidden = !result.acknowledge;
       ask.textContent = result.acknowledge || "";
       ask.setAttribute("aria-pressed", "false");
     }
-    $("confirm-send").disabled = Boolean(result.acknowledge);
+    errorText.textContent = "";
+    status.textContent = "";
+    sendButton.textContent = defaultSendText;
+    back.textContent = defaultBackText;
+    sendButton.disabled = Boolean(result.acknowledge);
     dialog.showModal();
   }
-  async function send() {
-    const result = collect(pendingVerdict, { acknowledged });
-    $("confirm-send").disabled = true;
-    try {
-      const reply = await submitDecision(gate, {
-        verdict: pendingVerdict, checks: result.checks || checks(pendingVerdict), payload: result.payload, note: note.value.trim(), client: result.client }, key);
-      dialog.close();
-      gate.state = "submitted";
-      if (!demo) renderState(gate);
-      for (const control of document.querySelectorAll("main input, main textarea, main select, main button:not(.play), #actions button")) control.disabled = true;
-      renderResult(gate, { decisionId: reply.decisionId, verdict: pendingVerdict, reviewer: reply.reviewer,
-        submittedAt: reply.decision.client.submittedAt, outcome: reply.outcome || "queued" }, demo ? reply.decision : null);
-      $("result").scrollIntoView({ behavior: "smooth" });
-      if (onSubmitted) onSubmitted(reply);
-      if (!demo) { createDraft(gate).clear(); poll(); }
-    } catch (error) {
-      $("submit-error").textContent = String(error.message || error);
-      if (onRefused && error.reply) onRefused(error.reply);
-    } finally {
-      $("confirm-send").disabled = Boolean(collect(pendingVerdict, { acknowledged }).acknowledge) && !acknowledged;
-    }
-  }
-  // After a real submit, ask the Mac what it did with the decision.
-  function poll(attempt = 0) {
-    if (attempt > 60) return;
-    setTimeout(async () => {
-      try {
-        const fresh = await getJson(`api/gate?production=${encodeURIComponent(gate.production)}&gate=${encodeURIComponent(gate.gateId)}`);
-        if (fresh.lastDecision) renderResult(fresh, fresh.lastDecision);
-        if (fresh.state !== gate.state) { gate.state = fresh.state; renderState(gate); }
-        if (fresh.lastDecision && ["applied", "rejected_stale", "failed"].includes(fresh.lastDecision.outcome) && fresh.lastDecision.nextStage !== undefined) return;
-      } catch { /* the Mac may be busy; keep asking */ }
-      poll(attempt + 1);
-    }, 5000);
+
+  const saveJournal = () => journal.save({ attempt, receipt });
+  function showReceipt(reply) {
+    receipt = reply;
+    saveJournal();
+    renderResult(gate, receipt);
   }
 
-  for (const box of boxes) box.addEventListener("change", refresh);
-  note.addEventListener("input", refresh);
+  async function send() {
+    if (busy || (!attempt && (!proposal || invalid || gate.state !== "open"))) return;
+    if (!attempt) {
+      // The acknowledgement is given in the dialog, after the body was frozen: the decision is built again
+      // with the answer, so what is sent says whether this person confirmed it.
+      const answer = collect(proposal.verdict, { acknowledged });
+      proposal = { verdict: proposal.verdict, revision: proposal.revision, body: freezeDecision(gate, {
+        verdict: proposal.verdict, checks: answer.checks || checks(proposal.verdict), payload: answer.payload, note: note.value.trim(), client: answer.client,
+      }) };
+    }
+    const sending = attempt || proposal;
+    if (demo) {
+      dialog.close();
+      gate.state = "submitted";
+      disableEditing();
+      renderResult(gate, { verdict: sending.verdict, revision: sending.revision }, JSON.parse(sending.body));
+      $("result").scrollIntoView({ behavior: "smooth" });
+      return;
+    }
+    attempt = sending;
+    const savedRequest = saveJournal();
+    busy = true;
+    sendButton.disabled = true;
+    back.disabled = true;
+    errorText.textContent = "";
+    status.textContent = t("正在提交决定……", "Submitting the decision…");
+    try {
+      const reply = await sendDecision(sending.body);
+      if (!isReceipt(reply) || reply.revision !== sending.revision || reply.verdict !== sending.verdict) throw new Error();
+      attempt = null;
+      proposal = null;
+      dialog.close();
+      if (reply.revision === gate.revision) {
+        draft.clear();
+        if (!invalid && gate.state === "open") {
+          gate.state = "submitted";
+          renderState(gate);
+        }
+        disableEditing();
+      } else {
+        refresh(false);
+      }
+      showReceipt(reply);
+      $("result").scrollIntoView({ behavior: "smooth" });
+      if (onSubmitted) onSubmitted(reply);
+    } catch (error) {
+      if (onRefused && error.reply) onRefused(error.reply);
+      const code = error.code;
+      if (code === "login_required" || code === "reviewer_changed") {
+        showAttempt();
+        invalidate(code);
+        errorText.replaceChildren(REFUSALS[code](), " ", h("a", { href: code === "login_required" ? signInHref() : latestHref(),
+          text: code === "login_required" ? t("登录", "Sign in") : t("重新打开审核页", "Reopen review page") }));
+      } else if (error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) {
+        attempt = null;
+        saveJournal();
+        errorText.textContent = String(error.message || error);
+        const sameRevision = sending.revision === gate.revision;
+        if ((sameRevision && ["stale", "not_open"].includes(code)) || ["reviewer_required", "idempotency_conflict"].includes(code)) {
+          dialog.close();
+          invalidate(code);
+        } else {
+          refresh(false);
+        }
+      } else {
+        showAttempt();
+        errorText.textContent = t("暂时无法确认服务是否已收到决定，请重试原决定。", "The service may have received the decision. Retry the original decision.");
+        if (!savedRequest) errorText.append(" ", t("请保持此标签页打开，以便重试。", "Keep this tab open so you can retry."));
+        refresh(false);
+      }
+    } finally {
+      status.textContent = "";
+      busy = false;
+      // A dialog still waiting for the person to say they confirmed something keeps the send button off.
+      sendButton.disabled = Boolean(collect(sending.verdict, { acknowledged }).acknowledge) && !acknowledged;
+      back.disabled = false;
+      schedulePoll(0);
+    }
+  }
+
+  function syncGate(fresh) {
+    if (JSON.stringify(reviewerIdentity(fresh.viewer)) !== JSON.stringify(identity)) {
+      invalidate("reviewer_changed");
+      return;
+    }
+    if (fresh.revision !== gate.revision || bindingKey(fresh.bindings) !== bindingKey(gate.bindings)) {
+      invalidate("stale");
+      return;
+    }
+    if (invalid) return;
+    if (fresh.state === "open" && gate.state !== "open") {
+      if (!(receipt && receipt.revision === gate.revision && !settled(receipt))) invalidate("not_open");
+      return;
+    }
+    if (fresh.state !== gate.state) {
+      if (gate.state === "open") onChange?.();
+      gate.state = fresh.state;
+      renderState(gate);
+      if (gate.state !== "open") {
+        disableEditing();
+        if (dialog.open && !attempt) dialog.close();
+      }
+    }
+    if (!receipt && fresh.lastDecision) {
+      const signature = JSON.stringify(fresh.lastDecision);
+      if (signature !== shownPeerDecision) {
+        shownPeerDecision = signature;
+        renderResult(gate, fresh.lastDecision);
+      }
+    }
+  }
+
+  async function poll() {
+    if (polling || busy) return;
+    polling = true;
+    const pendingId = receipt && !settled(receipt) ? receipt.decisionId : null;
+    try {
+      const [gateRead, decisionRead] = await Promise.allSettled([
+        getJson(`api/gate?${gateQuery}&statusOnly=1`, { background: true }),
+        pendingId ? getJson(`api/decision?${gateQuery}&decisionId=${encodeURIComponent(pendingId)}`, { background: true }) : null,
+      ]);
+      if (busy) return;
+      if (gateRead.status === "fulfilled" && gateRead.value) syncGate(gateRead.value);
+      else if (gateRead.reason?.status === 401) invalidate("login_required");
+      if (["reviewer_changed", "login_required"].includes(invalid)) return;
+      if (decisionRead.status === "fulfilled") {
+        const reply = decisionRead.value;
+        if (pendingId && isReceipt(reply) && reply.decisionId === pendingId && receipt.decisionId === pendingId
+          && reply.revision === receipt.revision && reply.verdict === receipt.verdict && JSON.stringify(reply) !== JSON.stringify(receipt)) {
+          showReceipt(reply);
+        }
+      }
+    } finally {
+      polling = false;
+      schedulePoll(gate.state === "open" || receipt?.outcome === "queued" ? 5000 : 15000);
+    }
+  }
+
+  function schedulePoll(delay) {
+    clearTimeout(timer);
+    if (demo || document.hidden || ["reviewer_changed", "login_required", "reviewer_required"].includes(invalid)) return;
+    if (invalid === "stale" && (!receipt || settled(receipt) || receipt.outcome === "failed")) return;
+    timer = setTimeout(poll, delay);
+  }
+
+  for (const box of boxes) box.addEventListener("change", () => refresh());
+  note.addEventListener("input", () => refresh());
   approve.addEventListener("click", () => open("approved"));
   reject.addEventListener("click", () => open("changes_requested"));
-  $("confirm-send").addEventListener("click", send);
+  sendButton.addEventListener("click", send);
   if ($("confirm-acknowledge")) $("confirm-acknowledge").addEventListener("click", event => {
     acknowledged = !acknowledged;
     event.currentTarget.setAttribute("aria-pressed", String(acknowledged));
-    $("confirm-send").disabled = !acknowledged;
+    sendButton.disabled = !acknowledged;
   });
-  $("confirm-cancel").addEventListener("click", () => dialog.close());
-  if (!editable) for (const control of document.querySelectorAll("#checks input, #note")) control.disabled = true;
-  if (!editable) $("actions").dataset.closed = "true";
+  back.addEventListener("click", () => {
+    if (busy) return;
+    if (attempt) location.assign(overviewHref());
+    else dialog.close();
+  });
+  dialog.addEventListener("cancel", event => { if (busy || attempt) event.preventDefault(); });
+  document.addEventListener("visibilitychange", () => schedulePoll(0));
+  if (gate.state !== "open") for (const control of document.querySelectorAll("#checks input, #note")) control.disabled = true;
+  if (receipt) renderResult(gate, receipt);
+  if (!demo && !identity) invalidate("reviewer_required");
+  if (attempt) showAttempt();
   refresh();
+  schedulePoll(5000);
   return {
     refresh, checks,
     state() { return { checks: Object.fromEntries(boxes.map(box => [box.dataset.check, box.checked])), note: note.value }; },
-    restore(saved) {
-      if (!saved) return;
-      for (const box of boxes) box.checked = Boolean(saved.checks && saved.checks[box.dataset.check]);
-      note.value = saved.note || "";
+    restore(savedDraft) {
+      if (!savedDraft) return;
+      for (const box of boxes) box.checked = Boolean(savedDraft.checks && savedDraft.checks[box.dataset.check]);
+      note.value = savedDraft.note || "";
       refresh();
     },
   };

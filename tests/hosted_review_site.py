@@ -88,6 +88,9 @@ class HttpCloud:
         data = bytes(source) if isinstance(source, (bytes, bytearray)) else Path(source).read_bytes()
         self.site.admin("put_object", name=name, base64=base64.b64encode(data).decode("ascii"), contentType=content_type)
 
+    def put_receipt(self, key, fields):
+        self.site.admin("put_receipt", key=key, fields=fields)
+
     def queued_decisions(self):
         return [tuple(item) for item in self.site.admin("queued_decisions")]
 
@@ -210,4 +213,4 @@ def decision_from(gate: dict, state: dict, *, key: str, verdict: str = "approved
     return {"schemaVersion": "sermon-review-decision-v1", "gateId": gate["gateId"], "kind": gate["kind"], "production": gate["production"],
             "locale": gate["locale"], "revision": gate["revision"], "bindings": gate["bindings"], "verdict": verdict,
             "checks": {name: verdict == "approved" for name in checks}, "payload": payload, "note": "",
-            "idempotencyKey": key, "client": {"submittedAt": "2026-12-06T05:30:00Z", "userAgent": "test"}}
+            "idempotencyKey": key, "client": {"submittedAt": "2026-12-06T05:30:00Z", "userAgent": "test", "viewer": gate.get("viewer")}}

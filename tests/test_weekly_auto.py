@@ -4,10 +4,12 @@ ffmpeg, ffprobe, the Drive download and the paid transcription are replaced; the
 and the gate store run for real, so the test covers what the files on disk end up saying.
 """
 import datetime as dt
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
 import sys
+from threading import Barrier
 
 import pytest
 
@@ -15,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "ops"))
 import review_gates  # noqa: E402
 import weekly_auto  # noqa: E402
-from weekly_auto_helpers import (SENTENCES, fake_align, missing_english, write_cohere, write_text_pass,  # noqa: E402
+from weekly_auto_helpers import (SENTENCES, fake_align, install_voice, missing_english, write_cohere, write_text_pass,  # noqa: E402
                                  write_transcript, write_wav)
 
 FOLDER = "1PsAKaZhYCXsNfzYFkFBTng66N1tPw1sF"
@@ -117,15 +119,15 @@ class Run:
 
 
 @pytest.fixture
-def driver(tmp_path):
+def driver(tmp_path, monkeypatch):
     config = json.loads((ROOT / "config" / "weekly-sermon-auto.json").read_text(encoding="utf-8"))
     config["source"]["minBytes"] = 1000
     config["automation"]["through"] = "layer1"            # these tests cover the stretch up to the English table
     path = tmp_path / "config.json"
     path.write_text(json.dumps(config))
-    (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True)
+    install_voice(monkeypatch, tmp_path / "artifacts" / "model-routing" / "macbook-tts")
     return weekly_auto.Driver(tmp_path, config_path=path,
-                              local={"reviewBaseUrl": BASE, "whisperxPython": sys.executable,
+                              local={"reviewBaseUrl": BASE, "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable,
                                      "coherePython": sys.executable},
                               run=Run(), opener=Opener(),
                               notifier=Notifier(), python=sys.executable, sleep=lambda seconds: None,
@@ -208,7 +210,7 @@ def test_a_new_file_runs_by_itself_up_to_the_two_review_steps(driver, tmp_path):
 
 def test_transcription_is_reserved_settled_and_goes_through_the_launcher(driver, tmp_path):
     start(driver)
-    ledgers = sorted(path.name for path in (tmp_path / "artifacts/weekly-auto/budget").iterdir())
+    ledgers = sorted(path.name for path in (tmp_path / "artifacts/weekly-auto/budget").glob("openai-*.json"))
     assert ledgers == ["openai-2026-W48.json"], "the week the money is spent in (2026-11-25), not the sermon's week (W47)"
     ledger = json.loads((tmp_path / "artifacts/weekly-auto/budget/openai-2026-W48.json").read_text())
     entry = ledger["entries"][0]
@@ -474,6 +476,53 @@ def test_an_unclear_paid_result_stops_paid_work_until_it_is_reconciled(driver, t
     assert states == ["released", "settled"]
 
 
+def test_previous_week_unknown_blocks_dispatch_and_reconciles_in_its_original_ledger(driver):
+    sunday = dt.date(2026, 11, 29)
+    driver.today = lambda: sunday
+    driver.run_command.transcribe_exit = 1
+    record = start(driver)
+    name = record["production"]
+    previous = driver.budget(record)
+    assert previous.unknown()[0]["production"] == name
+    driver.today = lambda: sunday + dt.timedelta(days=1)
+    driver.run_command.transcribe_exit = 0
+
+    assert driver.advance(name, retry=True)["stages"]["l1.transcribe"]["errorClass"] == "unknown_outcome"
+    assert driver.run_command.calls.count("transcribe") == 1
+    current = driver.budget(record)
+    assert not current.path.exists()
+    assert current.reconcile(name, charged=False) == 1
+    assert json.loads(previous.path.read_text())["entries"][0]["state"] == "released"
+
+    assert driver.advance(name, retry=True)["stages"]["l1.transcribe"]["state"] == "done"
+    assert driver.run_command.calls.count("transcribe") == 2
+    assert json.loads(current.path.read_text())["entries"][0]["state"] == "settled"
+
+
+def test_weekly_budget_reserves_and_settles_atomically_between_productions(tmp_path):
+    day = dt.date(2026, 11, 25)
+    budget = weekly_auto.Budget(tmp_path, 50, day)
+    ready = Barrier(2)
+
+    def reserve(production):
+        ledger = weekly_auto.Budget(tmp_path, 50, day)
+        ready.wait(timeout=5)
+        try:
+            return ledger.reserve(production, "l1.transcribe", 40)
+        except weekly_auto.StageError as error:
+            assert error.error_class == "unknown_outcome"
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        outcomes = list(workers.map(reserve, ("first", "second")))
+    accepted = [entry for entry in outcomes if entry is not None]
+    assert len(accepted) == 1 and budget.committed() == 40 and len(budget.unknown()) == 1
+    budget.close(accepted[0], "settled", 40)
+    with pytest.raises(weekly_auto.StageError) as error:
+        budget.reserve("next", "l1.transcribe", 40)
+    assert error.value.error_class == "budget" and budget.committed() == 40
+
+
 def test_download_resumes_and_refuses_a_page_or_a_short_file(driver, tmp_path):
     record = driver.start(trigger())
     target = tmp_path / "episode.mp4"
@@ -597,6 +646,44 @@ def test_pending_starts_each_trigger_once(driver, tmp_path, capsys):
     assert driver.run_command.calls.count("transcribe") == 1
 
 
+def test_pending_rejects_invalid_source_without_claiming_week_and_records_source_selection(driver, tmp_path):
+    folder = tmp_path / "triggers"
+    folder.mkdir()
+    (folder / "000-malformed.json").write_text("{")
+    for marker, mime, seen in [("a", "application/pdf", "19:20"), ("b", "video/mp4", "19:25"), ("z", "video/mp4", "19:22")]:
+        file_id = marker * 30
+        value = trigger(mime=mime, file_id=file_id)
+        value["firstSeenPT"] = f"2026-11-21T{seen}:00-08:00"
+        (folder / f"{file_id}.json").write_text(json.dumps(value))
+    args = weekly_auto.build_parser().parse_args(["pending", "--triggers", str(folder)])
+    assert weekly_auto.cmd_pending(driver, args) == 0 and weekly_auto.cmd_pending(driver, args) == 0
+
+    name = "20261121-sermon"
+    assert driver.store.productions() == [name]
+    assert driver.store.production(name)["source"]["fileId"] == "z" * 30
+    assert driver.run_command.calls.count("transcribe") == 1
+    receipts = {row["fileId"]: row for row in (json.loads(path.read_text()) for path in
+                (driver.store.root / "drive-intake").glob("*.json"))}
+    assert receipts["a" * 30]["status"] == "rejected"
+    assert receipts["z" * 30]["status"] == "accepted"
+    assert receipts["b" * 30]["status"] == "week_claimed" and receipts["b" * 30]["boundFileId"] == "z" * 30
+    assert driver.notifier().titles().count("[同行] 新文件没有开工") == 1
+
+
+def test_pending_can_recover_week_with_preexisting_rejected_production(driver, tmp_path):
+    blocked = start(driver, mime="application/pdf")
+    folder = tmp_path / "triggers"
+    folder.mkdir()
+    file_id = "v" * 30
+    (folder / "video.json").write_text(json.dumps(trigger(file_id=file_id)))
+    args = weekly_auto.build_parser().parse_args(["pending", "--triggers", str(folder)])
+    assert weekly_auto.cmd_pending(driver, args) == 0 and weekly_auto.cmd_pending(driver, args) == 0
+    assert driver.store.production(blocked["production"])["source"]["mime"] == "application/pdf"
+    rec = driver.store.production(blocked["production"] + "-source-recovery")
+    assert rec["source"]["fileId"] == file_id and rec["stages"]["l1.transcribe"]["state"] == "done"
+    assert driver.run_command.calls.count("transcribe") == 1
+
+
 def test_pending_leaves_a_podcast_record_alone(driver, tmp_path, capsys):
     """A podcast production shares the store but has no Drive trigger: pending neither keys it nor advances it."""
     folder = tmp_path / "triggers"
@@ -643,9 +730,9 @@ def voices_only_at(driver, tmp_path, monkeypatch, *, home_voice: bool) -> Path:
     home = tmp_path / "home"
     (home / "tts-runtime").mkdir(parents=True)
     if home_voice:
-        (home / "tts-runtime" / "checkpoint-75d28").mkdir()
+        install_voice(monkeypatch, home / "tts-runtime")
     monkeypatch.setenv("HOME", str(home))
-    (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").rmdir()
+    (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28-mlx8bit" / "model.safetensors").unlink()
     runtime = tmp_path / "voices"
     runtime.mkdir()
     driver.local["ttsRuntime"] = str(runtime)
@@ -656,11 +743,11 @@ def test_a_voice_only_at_tts_runtime_is_offered_as_ready_and_the_kickoff_is_acce
     """local.json's ttsRuntime is where dubbing looks first; the kickoff page looked only in ~/tts-runtime and refused
     every kickoff on a machine whose voices live elsewhere."""
     runtime = voices_only_at(driver, tmp_path, monkeypatch, home_voice=False)
-    (runtime / "checkpoint-75d28").mkdir()
+    checkpoint = install_voice(monkeypatch, runtime)
     assert driver.checkpoint_folders() == [runtime, tmp_path / "artifacts" / "model-routing" / "macbook-tts"]
     sha = next(s for s in json.loads((ROOT / "config" / "speaker-voice-registry.json").read_text())["speakers"]
                if s["speakerId"] == "eric_geiger")["checkpoint"]["checkpointSha256"]
-    assert driver.checkpoint_dir(sha) == runtime / "checkpoint-75d28"
+    assert driver.checkpoint_dir(sha) == checkpoint
     name = start(driver)["production"]
     speaker = next(c for c in driver.store.descriptor(name, "l0.decisions", REVIEWER)["data"]["choices"] if c["key"] == "speakerId")
     assert speaker["value"] == "eric_geiger" and next(o for o in speaker["options"] if o["value"] == "eric_geiger")["checkpointReady"] is True
@@ -683,6 +770,51 @@ def test_a_voice_dubbing_would_not_find_is_not_offered_as_ready(driver, tmp_path
     outcome = driver.store.outcome(name, "l0.decisions", first["decisionId"])
     assert outcome["outcome"] == "failed" and "声音文件还没有就位" in outcome["message"]
     assert not (tmp_path / "artifacts/weekly-auto" / name / "kickoff.json").exists()
+
+
+def test_kickoff_rechecks_the_file_after_a_weight_or_precision_change(driver, tmp_path, monkeypatch):
+    runtime = voices_only_at(driver, tmp_path, monkeypatch, home_voice=False)
+    checkpoint = install_voice(monkeypatch, runtime)
+    ready = lambda: next(o["checkpointReady"] for o in driver.speaker_options() if o["value"] == "eric_geiger")
+    assert ready()
+    (checkpoint / "model.safetensors").write_bytes(b"bad-weights")
+    assert not ready()
+    install_voice(monkeypatch, runtime)
+    assert ready()
+    config = json.loads((checkpoint / "config.json").read_text())
+    config["quantization"]["group_size"] = 32
+    (checkpoint / "config.json").write_text(json.dumps(config))
+    assert not ready()
+
+
+def test_kickoff_checks_the_selected_backend_and_rejects_a_later_switch(driver, tmp_path, monkeypatch):
+    runtime = voices_only_at(driver, tmp_path, monkeypatch, home_voice=False)
+    install_voice(monkeypatch, runtime, "torch")
+    assert not next(o for o in driver.speaker_options() if o["value"] == "eric_geiger")["checkpointReady"]
+    install_voice(monkeypatch, runtime, "mlx")
+    name = start(driver)["production"]
+    submitted = submit(driver, name, "l0.decisions", kickoff_payload(driver, name))
+    driver.local["ttsBackend"] = "torch"       # both voices are present, so the ready flag stays true
+    assert next(o for o in driver.speaker_options() if o["value"] == "eric_geiger")["checkpointReady"]
+    driver.advance(name)
+    assert driver.store.outcome(name, "l0.decisions", submitted["decisionId"])["outcome"] == "rejected_stale"
+    assert driver.store.gate(name, "l0.decisions")["revision"] == 2
+
+
+def test_a_kickoff_submitted_before_migration_keeps_its_torch_voice(driver, tmp_path, monkeypatch):
+    install_voice(monkeypatch, tmp_path / "ckpt", "torch")
+    driver.local["ttsBackend"] = "torch"
+    record = start(driver)
+    name = record["production"]
+    old_choices = {"defaults": driver.config["defaults"], "titleRow": driver.title_row(record["sunday"]),
+                   "speakers": driver.speaker_options()}
+    driver.store.set_state(name, "l0.decisions", "open", bindings={
+        "sourceMediaSha256": record["source"]["sha256"], "defaultsConfigSha256": weekly_auto.json_sha(old_choices)})
+    submitted = submit(driver, name, "l0.decisions", kickoff_payload(driver, name))
+    del driver.local["ttsBackend"]
+    record = driver.advance(name)
+    assert driver.store.outcome(name, "l0.decisions", submitted["decisionId"])["outcome"] == "applied"
+    assert record["ttsIdentity"]["backend"] == "torch" and record["ttsIdentity"] == driver.kickoff(record)["ttsIdentity"]
 
 
 def test_a_production_created_before_whisperx_keeps_its_approved_l1(driver, tmp_path):

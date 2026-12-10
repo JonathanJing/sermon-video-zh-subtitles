@@ -25,6 +25,7 @@ class FakeCloud:
     def __init__(self):
         self.productions, self.gates, self.objects, self.decisions = {}, {}, {}, {}
         self.puts = 0
+        self.receipts = {}
 
     def put_production(self, production, fields):
         self.productions[production] = fields
@@ -32,6 +33,9 @@ class FakeCloud:
     def put_gate(self, key, fields):
         self.puts += 1
         self.gates[key] = fields
+
+    def put_receipt(self, key, fields):
+        self.receipts[key] = fields
 
     def put_object(self, name, source, content_type):
         data = source if isinstance(source, (bytes, bytearray)) else Path(source).read_bytes()
@@ -324,3 +328,28 @@ def test_the_site_is_told_nothing_about_events_until_the_config_turns_them_on(se
     assert sync.hosted_events is False
     sync.once([PRODUCTION])
     assert "reviewersJson" not in cloud.gates[f"{PRODUCTION}~{GATE}"] and not hasattr(cloud, "events")
+
+
+def test_upgrade_backfills_the_local_receipt_even_after_a_new_revision(setup):
+    store, cloud, sync, _ = setup
+    cloud.decisions["c-1"] = {"state": "queued", "reviewer": REVIEWER, "decision": decision()}
+    sync.once([PRODUCTION])
+    local_id = cloud.decisions["c-1"]["localDecisionId"]
+    receipt_key = f"{PRODUCTION}~{GATE}~{local_id}"
+    store.record_outcome(PRODUCTION, GATE, local_id, "applied", receipt_sha256="ab" * 32)
+    store.open_gate(PRODUCTION, gate_id=GATE, kind="english", title="下一版", bindings={"new": "source"}, data=ROWS)
+    sync.once([PRODUCTION])
+    settled = cloud.receipts[receipt_key]
+    assert settled["receipt"]["revision"] == 1 and settled["receipt"]["outcome"] == "applied"
+    assert settled["receipt"]["receiptSha256"] == "ab" * 32 and "gateKey" not in settled and "state" not in settled
+    assert json.loads(cloud.gates[f"{PRODUCTION}~{GATE}"]["gateJson"])["revision"] == 2
+
+    # An earlier sync already wrote the gate and c-to-local ID mapping.
+    # The replacement sync still has to mirror historical receipts.
+    del sync.state["pushed"][receipt_key]
+    sync.save()
+    cloud.receipts.clear()
+    restarted = sync_module.Sync(store, cloud, now=sync.now)
+    report = restarted.once([PRODUCTION])
+    assert report["pushed"][0]["gatesPushed"] == []
+    assert cloud.receipts[receipt_key] == settled

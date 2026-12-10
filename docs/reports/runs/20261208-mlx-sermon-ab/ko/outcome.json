@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "sentence-first-outcome-v1",
+  "at": "2026-12-09T02:48:15+00:00",
+  "status": "track_ready_for_review",
+  "delivery": "four_layer_release",
+  "locale": null,
+  "trackSeconds": 1944.87,
+  "ttsWallSeconds": 486.5,
+  "realtime": 4.0,
+  "asrMean": null,
+  "startedAt": "2026-12-09T02:48:06+00:00",
+  "endedAt": "2026-12-09T02:48:15+00:00",
+  "published": false,
+  "reviewMp3": "artifacts/sentence-first-agent/20261208-mlx-sermon-ab/ko/review.mp3",
+  "reviewPlayer": null,
+  "note": "track merged and scored; audio alignment and review materials done in the same pass"
+}

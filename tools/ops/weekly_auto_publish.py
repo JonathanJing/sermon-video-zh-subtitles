@@ -126,10 +126,13 @@ def page_config(*, production: str, environment: str, kickoff: dict, section: di
 import hashlib
 import json
 import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 import review_events
 from review_gates import LOCALE_NAMES_EN, T, en  # text a reviewer reads: Chinese that carries its English
+from tongxing_production.delivery import snapshot_clone
 
 ROOT = Path(__file__).resolve().parents[2]
 EXP = ROOT / "experiments" / "sentence-first-agent"
@@ -139,6 +142,12 @@ PUBLISH_STAGES = ("l4.config", "l4.preflight", "l4.assets", "l4.fingerprint", "l
 ENVIRONMENT = {"production_page": "production", "dev_review": "dev"}
 # What the kickoff page lists (weekly_auto.DELIVERABLES, by number) and where each one stands in this driver.
 DOWNLOADS_SCHEMA = "sermon-page-downloads-v1"
+READING_PDF_RESULT = "reading-pdf-result.json"
+SECOND_DEPLOYMENT = "stage2-selection.json"
+
+
+def reading_pdf_paths(page_id: str) -> tuple[str, str]:
+    return f"/pdf/{page_id}/zh-hans-en-reading.pdf", f"/downloads/{page_id}.json"
 
 
 def downloads_manifest(page_id, *, url, sha256, size, page_count, content_sha256, english_sha256, at):
@@ -387,6 +396,9 @@ class PublishStages:
                   f"/english-reference/{pid}.json"]
         if self.aligns(record):
             second += [f"/alignment/{pid}.json", T(f"{count} 个声音指纹索引", f"{count} audio fingerprint indexes")]
+        if "zh-Hans" in page["locales"]:
+            second += [T("阅读版 PDF 通过 QA 时一并发布这两个文件", "Includes these two files if the reading PDF passes QA"),
+                       *reading_pdf_paths(pid)]
         return [
             {"n": 1, "label": T("页面与各语言资产", "The page and each language's assets"),
              "changes": [f"/pages/{pid}/…", f"/content/{pid}/…", f"/captions/{pid}/…", T(f"{count} 种语言的 MP3", f"MP3s for {count} languages")],
@@ -471,11 +483,19 @@ class PublishStages:
                                         "After this was sent, an approved step received a new review opinion; the publish authorization reopens with the current list"),
                              event="decision.reopened_by_review")
         planned = [row["n"] for row in self.planned_deployments(record)]
-        if sorted(payload.get("authorizedDeployments") or []) != planned or payload.get("pageId") != self.page(record)["pageId"]:
+        page = self.page(record)
+        if (sorted(payload.get("authorizedDeployments") or []) != planned or payload.get("pageId") != page["pageId"]
+                or payload.get("intentId") != decision["bindings"]["publishIntentId"]
+                or payload.get("environment") != page["environment"]):
             raise self.Error("unsupported", T("授权里列的部署和准备好的不一致", "The deployments named in the authorization do not match the prepared ones"))
+        shown = self.store.descriptor(record["production"], decision["gateId"], item["reviewer"])["data"]["deployments"]
+        second = next((entry for entry in shown if entry["n"] == 2), {})
+        pdf_paths = list(reading_pdf_paths(page["pageId"]))
+        approved_pdf_paths = pdf_paths if all(path in second.get("changes", []) for path in pdf_paths) else []
         path = self.store.production_dir(record["production"]) / "publish-authorization.json"
-        _write(path, {"schemaVersion": "weekly-auto-publish-authorization-v1", "intentId": payload["intentId"], "pageId": payload["pageId"],
+        _write(path, {"schemaVersion": "weekly-auto-publish-authorization-v3", "intentId": payload["intentId"], "pageId": payload["pageId"],
                       "environment": payload["environment"], "authorizedDeployments": planned, "bindings": files,
+                      "readingPdfPaths": approved_pdf_paths,
                       # opinions that arrived after an upstream approval: seen by the person authorizing, applied to nothing
                       "acknowledgedLateOpinions": [{name: entry[name] for name in ("gateId", "kind", "locale", "revision", "count", "by", "key")} for entry in late],
                       "humanApproval": True, "decisionId": item["decisionId"], "authorizedBy": item["reviewer"], "authorizedAt": item["receivedAt"],
@@ -538,69 +558,149 @@ class PublishStages:
         _write(folder / "stage2.json", {"staged": staged, "publishCheck": check, "sealSha256": _sha(folder / "stage2" / "seal-report.json")})
         return "done"
 
-    def stage_l4_reading_pdf(self, record: dict) -> str:
-        """The bilingual reading PDF and the page's download manifest, added to the second snapshot
-        before it is deployed: the same authorized deployment carries them."""
+    def build_reading_pdf(self, record: dict, directory: Path) -> dict:
         folder, page = self.publish_dir(record), self.page(record)
         public, pid = folder / "stage2" / "public", page["pageId"]
         content, english = public / "content" / pid / "zh-Hans.json", public / "english-reference" / f"{pid}.json"
         if not (content.is_file() and english.is_file()):
             raise self.Error("process", "第二份快照里没有本页的中文正文或英文对照", stageName="中英对照 PDF")
-        out = folder / "reading-pdf" / f"{pid}-zh-hans-en.pdf"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        self.worker(record, "中英对照 PDF", "按已发布的正文和英文对照排版")
+        out = directory / "reading.pdf"
+        content_sha, english_sha = _sha(content), _sha(english)
         done = self.run_command([self.python, str(ROOT / "tools" / "ops" / "run.py"),
                                  "workflows.dual_pdf.content_json_pdf", "--content", str(content),
                                  "--english-reference", str(english), "--out", str(out)],
-                                cwd=str(self.work_root), capture_output=True, text=True, check=False)
+                                cwd=str(self.work_root), capture_output=True, text=True, check=False, timeout=900)
         report = {}
         try:
-            report = json.loads(done.stdout)          # the producer prints one JSON document, possibly indented
+            report = json.loads(done.stdout)
         except ValueError:
-            report = {}
-        if not report:
-            for line in (done.stdout or "").splitlines():
-                if line.startswith("{"):
-                    try:
-                        report = json.loads(line)
-                    except ValueError:
-                        continue
-        # The producer prints a short summary; the page count and the hashes of what the PDF was
-        # built from are in the QA file it names. Both are required: the download manifest must
-        # name exactly the bytes that passed the checks (schemas/sermon-page-downloads-v1).
-        qa = _read(Path(report["qa"]), {}) if report.get("qa") else {}
-        if (done.returncode != 0 or report.get("qaStatus") != "pass" or not out.is_file()
-                or not qa.get("pageCount") or not qa.get("contentSha256") or not qa.get("englishReferenceSha256")):
+            pass
+        qa_path = out.with_suffix(".qa.json")
+        qa = _read(qa_path, {})
+        pdf_sha = _sha(out) if out.is_file() else None
+        if (done.returncode != 0 or not isinstance(report, dict) or report.get("qaStatus") != "pass"
+                or not isinstance(qa, dict) or qa.get("status") != "pass" or not pdf_sha
+                or type(qa.get("pageCount")) is not int or qa["pageCount"] <= 0
+                or (qa.get("contentSha256"), qa.get("englishReferenceSha256"), qa.get("pdfSha256"))
+                != (content_sha, english_sha, pdf_sha)):
             tail = ((done.stderr or done.stdout or "").strip().splitlines() or ["没有输出"])[-1]
-            raise self.Error("process", f"阅读版 PDF 没有通过 QA：{tail}", stageName="中英对照 PDF")
-        url = f"/pdf/{pid}/zh-hans-en-reading.pdf"
-        target = public / url.lstrip("/")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(out, target)
-        manifest = downloads_manifest(pid, url=url, sha256=_sha(target), size=target.stat().st_size,
-                                      page_count=qa["pageCount"], content_sha256=qa["contentSha256"],
-                                      english_sha256=qa["englishReferenceSha256"], at=self.now())
-        _write(public / "downloads" / f"{pid}.json", manifest)
-        self.step(record, "重新封存快照", [self.python, str(ROOT / "tools" / "ops" / "reseal_snapshot.py"),
-                                       "--snapshot", str(folder / "stage2")], cwd=self.work_root)
-        check = self.sfa_publish(record, "部署前核对 2", "publish-check", "--snapshot", folder / "stage2",
-                                 "--baseline", folder / "baseline", "--require-english-reference")
-        stage2 = _read(folder / "stage2.json", {})
-        _write(folder / "stage2.json", {**stage2, "publishCheck": check,
-                                        "sealSha256": _sha(folder / "stage2" / "seal-report.json"),
-                                        "readingPdf": {"url": url, "sha256": manifest["readingPdf"]["sha256"],
-                                                       "bytes": manifest["readingPdf"]["bytes"]}})
+            raise self.Error("process", f"阅读版 PDF 的 QA 或文件哈希不一致：{tail[-200:]}", stageName="中英对照 PDF")
+        pdf_path, manifest_path = reading_pdf_paths(pid)
+        # The private overlay can be prepared and retried after the page has been published.
+        overlay = folder / "reading-pdf" / "overlay"
+        pdf, manifest_file = (overlay / path.lstrip("/") for path in (pdf_path, manifest_path))
+        manifest = downloads_manifest(pid, url=pdf_path, sha256=pdf_sha, size=out.stat().st_size,
+                                      page_count=qa["pageCount"], content_sha256=content_sha,
+                                      english_sha256=english_sha, at=self.now())
+        pdf.parent.mkdir(parents=True, exist_ok=True)
+        out.replace(pdf)
+        _write(manifest_file, manifest)
+        qa_path.replace(overlay.parent / "reading.qa.json")
+        return {pdf_path: pdf_sha, manifest_path: _sha(manifest_file)}
+
+    def prepare_reading_pdf(self, record: dict) -> dict:
+        folder = self.publish_dir(record)
+        result_path = folder / READING_PDF_RESULT
+        base = {"schemaVersion": "weekly-auto-reading-pdf-result-v1", "at": self.now()}
+        if "zh-Hans" not in self.page(record)["locales"]:
+            result = {**base, "status": "not_selected"}
+        else:
+            try:
+                reading = folder / "reading-pdf"
+                reading.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(prefix=".build-", dir=reading) as directory:
+                    files = self.build_reading_pdf(record, Path(directory))
+                result = {**base, "status": "ready", "files": files}
+            except (self.Error, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                result = {**base, "status": "failed", "message": getattr(exc, "message", str(exc))[-240:]}
+        _write(result_path, result)
+        return result
+
+    def stage_l4_reading_pdf(self, record: dict) -> str:
+        self.prepare_reading_pdf(record)
         return "done"
 
+    def stage2_with_reading_pdf(self, record: dict, core: Path, files: dict) -> Path:
+        folder = core.parent
+        overlay = folder / "reading-pdf" / "overlay"
+        expected = reading_pdf_paths(self.page(record)["pageId"])
+        if set(files) != set(expected) or any(_sha(overlay / rel.lstrip("/")) != files[rel] for rel in expected):
+            raise self.Error("identity", "阅读版 PDF 或下载清单与准备结果不符", stageName="中英对照 PDF")
+        binding = {"coreSealSha256": _sha(core / "seal-report.json"), "files": files}
+        selected = folder / "stage2-with-reading-pdf"
+        if _read(selected / "pdf-overlay.json") == binding:
+            if all(_sha(selected / "public" / rel.lstrip("/")) == files[rel] for rel in expected):
+                return selected
+        if selected.exists():
+            raise self.Error("identity", "上一份 PDF 快照与这次准备结果不同", stageName="中英对照 PDF")
+        with tempfile.TemporaryDirectory(prefix=".stage2-pdf-", dir=folder) as directory:
+            candidate = Path(directory) / "snapshot"
+            snapshot_clone.clone_tree(core, candidate)
+            for rel in expected:
+                dest = candidate / "public" / rel.lstrip("/")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(overlay / rel.lstrip("/"), dest)
+            config = _read(candidate / "publish-config.json")
+            if not isinstance(config, dict):
+                raise self.Error("identity", "第二份快照缺少部署配置", stageName="中英对照 PDF")
+            _write(candidate / "publish-config.json", {**config, "snapshot": str(selected)})
+            changes = _read(candidate / "staged-changes.json", {})
+            changes["changedPaths"] = list(dict.fromkeys([*changes.get("changedPaths", []), *expected]))
+            _write(candidate / "staged-changes.json", changes)
+            self.step(record, "封存带阅读版 PDF 的快照", [self.python, ROOT / "tools" / "ops" / "reseal_snapshot.py",
+                                                             "--snapshot", candidate], cwd=self.work_root)
+            self.sfa_publish(record, "核对带阅读版 PDF 的快照", "publish-check", "--snapshot", candidate,
+                             "--baseline", folder / "baseline", "--require-english-reference")
+            _write(candidate / "pdf-overlay.json", binding)
+            candidate.rename(selected)
+        return selected
+
+    def second_snapshot(self, record: dict, *, choose: bool = False) -> Path:
+        folder = self.publish_dir(record)
+        core = folder / "stage2"
+        variants = {path.name: path for path in (core, folder / "stage2-with-reading-pdf")}
+        attempted = [path for path in variants.values() if (path / "deployment-attempt-v2.json").is_file()]
+        if len(attempted) > 1:
+            raise self.Error("unknown_outcome", "第二次部署有两份尝试记录，请先核对线上结果", stageName="第二次部署")
+        selection_path = folder / SECOND_DEPLOYMENT
+        selection = _read(selection_path)
+        if selection:
+            name = selection["snapshot"]
+            if name not in variants:
+                raise self.Error("identity", "第二次部署的快照不认识", stageName="第二次部署")
+            snapshot = variants[name]
+            if attempted and snapshot != attempted[0]:
+                raise self.Error("unknown_outcome", "选定快照与第二次部署的尝试记录不符", stageName="第二次部署")
+            if _sha(snapshot / "seal-report.json") != selection["sealSha256"]:
+                raise self.Error("identity", "第二次部署选定的快照已变化", stageName="第二次部署")
+            return snapshot
+        if attempted:
+            return attempted[0]
+        if not choose:
+            return core
+        snapshot = core
+        authorization = _read(self.store.production_dir(record["production"]) / "publish-authorization.json", {})
+        expected = list(reading_pdf_paths(self.page(record)["pageId"]))
+        result_path = folder / READING_PDF_RESULT
+        result = _read(result_path, {})
+        if result.get("status") == "ready" and authorization.get("readingPdfPaths") == expected:
+            try:
+                snapshot = self.stage2_with_reading_pdf(record, core, result["files"])
+            except (self.Error, OSError, ValueError) as exc:
+                _write(result_path, {**result, "status": "failed", "message": getattr(exc, "message", str(exc))[-240:]})
+        _write(selection_path, {"schemaVersion": "weekly-auto-stage2-selection-v1", "snapshot": snapshot.name,
+                                "sealSha256": _sha(snapshot / "seal-report.json")})
+        return snapshot
+
     def stage_l4_deploy2(self, record: dict) -> str:
-        return self.deploy(record, 2, self.publish_dir(record) / "stage2")
+        return self.deploy(record, 2, self.second_snapshot(record, choose=True))
 
     def stage_l4_readback(self, record: dict) -> str:
         folder, page = self.publish_dir(record), self.page(record)
         self.worker(record, T("回读线上", "Reading the live site back"), T("目录、release、英文对照", "catalog, release, English reference"))
         # a passed readback also exports the run report and the reading PDF to the private stores: production pages only
         quiet = None if page["environment"] == "production" else {"SFA_RUN_REPORT": "0", "SFA_READING_PDF": "0"}
-        _write(folder / "readback.json", self.sfa_publish(record, "回读线上", "readback", "--stage2", folder / "stage2", env=quiet))
+        _write(folder / "readback.json", self.sfa_publish(record, "回读线上", "readback", "--stage2", self.second_snapshot(record), env=quiet))
         return "done"
 
     def stage_l4_gate(self, record: dict) -> str:
@@ -641,6 +741,10 @@ class PublishStages:
                           {"key": "app", "label": T("App 里能看到本页", "The page appears in the app"), "required": False}],
                 "notDelivered": [self.deliverable_line(row) for row in self.deliverables_as_planned(record, intent["deliverables"]) if not row["deliver"]]}
         bindings = {"publishIntentId": intent["id"], "publishGateJsonSha256": _sha(folder / "publish-gate.json")}
+        pdf = (_read(folder / "readback.json", {}) or {}).get("readingPdf", {})
+        if "zh-Hans" in page["locales"] and pdf.get("status") != "verified":
+            data["notDelivered"].append(T("阅读版 PDF 尚未确认上线。页面与 release 已通过发布检查。",
+                                          "The reading PDF has no confirmed publication. The page and release passed their publishing checks."))
         events, index = self.review_events_for("confirm"), None
         if events:
             # One answer per language and item, about these published files: reviewers can each take a
@@ -841,19 +945,28 @@ class PosterStages:
     def poster_next(self, record: dict, item: dict) -> str:
         """None of the candidates: draw again, design again, or no poster this week."""
         state, wanted = self.poster_state(record), item["decision"]["payload"].get("next") or "redraw"
+        previous_decision = state.get("reviewTransition") or {}
+        if previous_decision.get("decisionId") == item["decisionId"]:
+            return T(previous_decision["nextStage"], previous_decision["nextStageEn"])
+        if item["decision"]["bindings"] != self.poster_bindings(record):
+            raise self.Error("stale", T("候选海报在提交后变了", "The poster candidates changed after the decision was submitted"))
         if wanted == "skip":
             state.update(state="skipped", reason=item["decision"].get("note") or "审核人选择本周不发海报")
-            return T("本周不发海报", "no poster this week")
-        if state["round"] >= POSTER_ROUNDS:
+            following = T("本周不发海报", "no poster this week")
+        elif state["round"] >= POSTER_ROUNDS:
             state.update(state="failed", stage="海报审核页", message=f"已经出了 {POSTER_ROUNDS} 轮候选都没有选中")
-            return T("候选轮数用完，海报改按手工流程做", "the candidate rounds are used up; the poster is now made by hand")
-        previous = self.poster_round(record)
-        state["round"] += 1
-        if wanted == "redraw":                              # the same validated design, new pictures
-            shutil.copytree(previous / "design", self.poster_round(record) / "design")
-        for stage in ("poster.design", "poster.artwork", "poster.compose", "gate.poster", "wait.poster", "poster.publish"):
-            record["stages"].pop(stage, None)
-        return T("重新画", "drawing again") if wanted == "redraw" else T("换概念重新设计", "designing a new concept")
+            following = T("候选轮数用完，海报改按手工流程做", "the candidate rounds are used up; the poster is now made by hand")
+        else:
+            next_round = state["round"] + 1
+            if wanted == "redraw":                          # the same validated design, new pictures
+                shutil.copytree(self.poster_round(record) / "design",
+                                self.poster_dir(record) / f"round-{next_round}" / "design", dirs_exist_ok=True)
+            state["round"] = next_round
+            for stage in ("poster.design", "poster.artwork", "poster.compose", "gate.poster", "wait.poster", "poster.publish"):
+                record["stages"].pop(stage, None)
+            following = T("重新画", "drawing again") if wanted == "redraw" else T("换概念重新设计", "designing a new concept")
+        state["reviewTransition"] = {"decisionId": item["decisionId"], "nextStage": str(following), "nextStageEn": following.en}
+        return following
 
     def stage_poster_publish(self, record: dict) -> str:
         """Upload the chosen posters: mark the review, bind each language to its release, stage on a fresh

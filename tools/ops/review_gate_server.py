@@ -10,6 +10,7 @@ adds tailnet-only HTTPS and tells this service who is asking:
 
   GET  /api/gates?production=NAME          the steps of one production (newest when NAME is absent)
   GET  /api/gate?production=NAME&gate=ID   one step: what the page shows and the hashes it binds
+  GET  /api/decision?production=NAME&gate=ID&decisionId=DECISION  one decision across revisions
   GET  /files/NAME/ID/<path>               that step's media, with Range support
   POST /api/decisions                      one decision; written once, never rewritten
   POST /api/events                         review events of one step: what a reviewer did, saved as it happens
@@ -168,11 +169,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, store.index(production))
             if path == "/api/gate":
                 production, gate_id, viewer = query.get("production", ""), query.get("gate", ""), self.viewer()
-                events = review_events.EventStore(store).describe(production, gate_id, viewer)
-                return self._json(200, store.descriptor(production, gate_id, viewer, events=events))
+                status_only = query.get("statusOnly") == "1"
+                events = None if status_only else review_events.EventStore(store).describe(production, gate_id, viewer)
+                return self._json(200, store.descriptor(production, gate_id, viewer, events, status_only=status_only))
             if path == "/api/events":
                 return self._json(200, review_events.EventStore(store).since(
                     query.get("production", ""), query.get("gate", ""), query.get("cursor"), self.viewer()))
+            if path == "/api/decision":
+                return self._json(200, store.decision_receipt(query.get("production", ""), query.get("gate", ""),
+                                                             query.get("decisionId", "")))
             if path.startswith("/files/"):
                 parts = path.split("/", 4)
                 if len(parts) < 5:
@@ -192,6 +197,8 @@ class Handler(BaseHTTPRequestHandler):
             self._fail(error)
         except (BrokenPipeError, ConnectionResetError):
             pass
+        except (OSError, json.JSONDecodeError):
+            self._fail(GateError(503, "unavailable", "暂时无法访问审核记录，请稍后再试"))
 
     def do_POST(self):
         try:
@@ -226,14 +233,20 @@ class Handler(BaseHTTPRequestHandler):
                 if result["added"] and result["gate"]["state"] == "applied" and self.server.on_decision:
                     self.server.on_decision(body["production"])        # an opinion after the approval: the driver tells the owner
                 return
-            record = self.server.store.record_decision(decision, viewer, check=review_events.decision_check(self.server.store, viewer))
-            self._json(202, {"decisionId": record["decisionId"], "reviewer": record["reviewer"]["name"], "outcome": "queued"})
-            if self.server.on_decision:
-                self.server.on_decision(record["decision"]["production"])
+            review_gates.validate_viewer(decision, viewer, required=bool(origin))
+            store = self.server.store
+            record = store.record_decision(decision, viewer, check=review_events.decision_check(store, viewer))
+            production, gate_id = record["decision"]["production"], record["decision"]["gateId"]
+            receipt = store.decision_receipt(production, gate_id, record["decisionId"])
+            if self.server.on_decision and receipt["outcome"] == "queued":
+                self.server.on_decision(production)
+            self._json(202, receipt)
         except GateError as error:
             self._fail(error)
         except (BrokenPipeError, ConnectionResetError):
             pass
+        except (OSError, json.JSONDecodeError):
+            self._fail(GateError(503, "unavailable", "暂时无法访问审核记录，请稍后再试"))
 
 
 def make_server(work_root: Path, *, port: int, bind: str = "127.0.0.1", web_root: Path = WEB_ROOT,

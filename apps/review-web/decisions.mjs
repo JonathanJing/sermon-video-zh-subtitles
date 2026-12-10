@@ -239,7 +239,7 @@ function renderDeliverables() {
       "aria-label": t(`第 ${item.n} 项不交付的原因`, `Reason for skipping item ${item.n}`), dataset: { reasonFor: item.n } }))));
 }
 
-function save() { draft.save({ decision: decision ? decision.state() : null }); }
+function save() { draft.save({ ...state, decision: decision ? decision.state() : null }); }
 
 // Draw the form again from `state`. A text box being typed in is left alone.
 function rerender() {
@@ -354,6 +354,9 @@ async function main() {
     values: Object.fromEntries(data.choices.map(c => [c.key, c.value])), titles: { ...data.title.titles }, format: data.title.format,
     window: { start: data.window.start, end: data.window.end }, deliverables: data.deliverables.map(d => ({ ...d })),
     passages: data.passages ? data.passages.value.join("；") : "" });
+  if (saved) Object.assign(state, { values: saved.values || state.values, titles: saved.titles || state.titles, format: saved.format || state.format,
+    window: saved.window || state.window, deliverables: saved.deliverables || state.deliverables,
+    passages: typeof saved.passages === "string" ? saved.passages : state.passages });
   // Without keys from the Mac (a demo, or a step that still takes one decision) the answers stay on this device.
   review = createReview(gate, { demo, onChange: () => { if (decision) update(); }, onSignIn: signIn,
     fields: fieldIds().map(id => ({ id, key: `local:${id}`, default: offered(id), required: false })) });
@@ -381,7 +384,8 @@ async function main() {
     h("span", {}, t(`${step.label}：${step.when}`, `${sent(step, "label")}: ${sent(step, "when")}`), h("small", { text: sent(step, "effort") })))));
   $("window-tools").replaceChildren(playButton(data.window.head, t("▶ 开头 15 秒", "▶ First 15 s")), playButton(data.window.tail, t("▶ 结尾 15 秒", "▶ Last 15 s")));
 
-  decision = setupDecision(gate, { collect, onRefused, onChange: () => decision && save(), onSubmitted: () => { closed = true; review.clearLocal(); } });
+  decision = setupDecision(gate, { collect, draft, onRefused, onChange: () => decision && save(),
+    onSubmitted: () => { closed = true; review.clearLocal(); } });
   if (saved) decision.restore(saved.decision);
   rerender();
   people.render();

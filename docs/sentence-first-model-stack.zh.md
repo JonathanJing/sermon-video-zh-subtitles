@@ -6,13 +6,27 @@
 
 冻结的是**模型、CLI、镜像、参数和脚本**，不是某一期的标题、经文、讲员或 run 名。每周按来源更新这些内容字段，不另换模型栈；要换栈就新建一份锁定并在 `run.md` 记明。
 
-## 冻结表
+## L3 本机配音（2026-12-08 起的新任务）
+
+默认运行时是 `~/tts-runtime/mlx/venv/bin/python`，使用 mlx-audio 0.6.10 和 mlx 0.32.5；运行时和三位讲员的 8bit 权重用 `tools/ops/bootstrap_mlx_tts.py` 一次准备好（`--check` 只校验，`--from-host` 从已有转换的 Mac 拷）。周六自动周更默认把这步放到渲染机（`local.json` 的 `ttsHost`），见[周六自动开工](weekly-auto-production.zh.md#l3-在渲染机上跑默认-mbp14)。每位讲员的原始权重由[讲员 Registry](../config/speaker-voice-registry.json)登记，转换后的完整 SHA-256 由 [`tts_identity.py`](../experiments/sentence-first-agent/tts_identity.py) 的 `MLX_8BIT_SHA256` 按原始 SHA-256 查询。目录名使用原始哈希前缀，加载时用 `--expect-model-sha256` 核对转换后的 `model.safetensors`。
+
+| 讲员键 | 原权重前缀 | MLX 8bit 权重前缀 |
+|---|---|---|
+| `eric_pilot` | `75d28ce6` | `a5dc8be7` |
+| `steve_bang_lee` | `b480bc6a` | `9bb89a3f` |
+| `john_thomas` | `3f722b17` | `b68223ca` |
+
+单路逐句流式写入，间隔 1.0 秒，基础种子 7。可用内存至少 8 GiB 才加载模型，低于 3 GiB 在下一句前停止。`tts/tts-mlx-manifest.json` v2 按讲员和句子保存权重、渲染参数与原始音频身份。听审退回时用 `--repair-round r1` 标识第一轮，同轮重试复用种子，新一轮派生新种子。替换前保留原音频。操作命令见[逐句生产手册](../experiments/sentence-first-agent/AGENTS.md)第 6、9 步。
+
+已有 Torch 任务沿用原始权重，MPS/float32、batch 8、15 GiB 起跑、低于 6 GiB 停止。`repair_sentence.py --backend torch` 按 `tts-batches.jsonl` 重配原窗口。新任务如需使用这条路径，在开工前把 `local.json` 的 `ttsBackend` 设为 `torch`。
+
+## 2026-11-15 冻结表
 
 | 层 | 身份 | 冻结值 | 关键参数 |
 |---|---|---|---|
 | L1 英文转录 | OpenAI API（`--environment prod`） | `whisper-1` 提供词级时间；`gpt-4o-transcribe` 提供文本 | whisper-1：`verbose_json`，`timestamp_granularities=["word","segment"]`，`language=en`；gpt-4o-transcribe：`response_format=text`，每 240 s 在最近词界切块，单块上限 1400 s |
 | L2 逐句翻译 | Claude Code CLI | 2.1.325；`--model opus` → `claude-opus-5-5` | 每语 4 片、4 并发；`--permission-mode acceptEdits`；合并后另一 Opus 子代理只读审计 |
-| L3 Spark TTS | Qwen3-TTS 12Hz 1.7B Base | Registry revision `fd4b254…`；镜像 `nvcr.io/nvidia/pytorch:26.06-py3` | batch 8、seed 7、`--steps tts`；ASR 已退役；独占会话最低 96 GiB |
+| L3 Spark TTS（回退） | Qwen3-TTS 12Hz 1.7B Base | Registry revision `fd4b254…`；镜像 `nvcr.io/nvidia/pytorch:26.06-py3` | batch 8、seed 7、`--steps tts`；ASR 已退役；独占会话最低 96 GiB |
 
 ## L1 OpenAI 转录
 

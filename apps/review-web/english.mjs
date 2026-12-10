@@ -4,7 +4,7 @@
 // agreement, a cut, an answer on a reading) is saved as it happens and shown to the others within
 // seconds; the table below is the shared state computed from everyone's actions (fold.mjs). The
 // decision at the bottom carries that state back, and the Mac compares it with its own.
-import { $, h, t, list, count, sent, demo, loadGate, showFatal, setupDecision, createClipPlayer, playButton, fmtClock, fmtDuration, fmtWhen,
+import { $, h, t, list, count, sent, demo, loadGate, showFatal, setupDecision, createDraft, createClipPlayer, playButton, fmtClock, fmtDuration, fmtWhen,
   mediaUrl, signIn } from "./gate.mjs";
 import { createReview } from "./events.mjs";
 import { createPeople } from "./reviewers.mjs";
@@ -393,7 +393,10 @@ async function main() {
   $("window-text").textContent = t(`登记的范围是 ${fmtClock(summary.window.start)}–${fmtClock(summary.window.end)}；范围之外的开头和结尾不翻译、不配音。`,
     `The registered range is ${fmtClock(summary.window.start)}–${fmtClock(summary.window.end)}; anything before or after it is not translated or dubbed.`);
 
-  decision = setupDecision(gate, { collect, onRefused, onSubmitted: () => { closed = true; review.clearLocal(); } });
+  // What is reviewed here rides on the events (events.mjs); the draft is only what the decision bar
+  // clears once the decision is in, so a reload does not offer the same submit again.
+  const draft = createDraft(gate);
+  decision = setupDecision(gate, { collect, draft, onRefused, onSubmitted: () => { closed = true; review.clearLocal(); } });
   update();
   review.start();
 

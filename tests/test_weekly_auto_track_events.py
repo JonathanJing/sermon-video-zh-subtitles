@@ -195,7 +195,7 @@ def test_marks_by_two_reviewers_go_to_one_repair_and_only_the_new_audio_has_to_b
     decision = ben.decide("changes_requested", key="t" * 20)
     record = driver.advance(NAME)
     assert record["repairs"]["zh-Hans"][0]["state"] == "done" and record["stages"]["wait.tracks"]["state"] == "waiting"
-    assert driver.run_command.count["repair"] == {f"{NAME}-zh": [["s0005", "s0006"]]}, "one batch, once, for both reviewers' marks"
+    assert driver.run_command.count["repair"] == {f"{NAME}-zh": [["s0005"], ["s0006"]]}, "one repair round for both reviewers' marks; MLX renders the two sentences one each"
     issues = json.loads((run_dir(tmp_path) / "repair" / "issues-r1.json").read_text())
     assert issues["rows"] == {"s0005": {"tags": ["audio"], "note": ""}, "s0006": {"tags": ["audio", "sync"], "note": "有杂音 | 结尾被切掉了"}}
     assert issues["listening"]["mode"] == "whole_track" and issues["listening"]["scope"] == "combined"
@@ -247,7 +247,9 @@ def test_playing_the_new_part_of_the_next_version_makes_a_whole_track_again(make
     ben.listen(14, END)                                        # Ben plays the re-dubbed end of the new track; the rest was heard by Ann on version 1
     heard = ben.state()["listening"]
     assert (heard["mode"], heard["scope"], heard["wholeTrackAlone"]) == ("whole_track", "combined", [])
-    assert [(entry["actor"], entry["secondsAt1x"]) for entry in heard["reviewers"]] == [("ann@example.com", 14), ("ben@example.com", 6)]
+    # MLX re-rendered s0006 alone, so Ann's version-1 listening still counts for the five sentences whose audio did not change;
+    # the re-rendered end is the six seconds Ben played on the new track
+    assert [(entry["actor"], entry["secondsAt1x"]) for entry in heard["reviewers"]] == [("ann@example.com", 16), ("ben@example.com", 6)]
 
 
 def test_a_reworded_sentence_starts_clean_and_its_whole_batch_is_heard_again(make, tmp_path):
@@ -261,8 +263,9 @@ def test_a_reworded_sentence_starts_clean_and_its_whole_batch_is_heard_again(mak
     state = ann.state()
     rows = {row["id"]: row for row in state["rows"]}
     assert ann.row("s0002")["target"] == "那城有神的荣耀" and rows["s0002"]["issues"] == [], "the mark was about the old wording"
-    assert [unit for unit, row in rows.items() if row["heard"]] == ["s0005", "s0006"], "the first batch of four was rendered again"
-    assert state["listening"]["missing"] == ["s0001", "s0002", "s0003", "s0004"]
+    # only the reworded sentence's audio was rendered again: the rest of her listening still counts
+    assert [unit for unit, row in rows.items() if row["heard"]] == ["s0001", "s0003", "s0004", "s0005", "s0006"]
+    assert state["listening"]["missing"] == ["s0002"]
 
 
 def test_an_owner_can_set_a_mark_aside_and_the_track_can_then_be_approved(make, tmp_path):

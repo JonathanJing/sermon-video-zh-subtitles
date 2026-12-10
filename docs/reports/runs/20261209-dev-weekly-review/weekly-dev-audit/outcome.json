@@ -1,0 +1,10 @@
+{
+  "status": "findings_confirmed",
+  "exitCode": 1,
+  "revision": "762ff8ab0b249afb6f9a48f000e46a06b0786588",
+  "startedAt": "2026-12-09T15:51:16-08:00",
+  "endedAt": "2026-12-09T15:57:31-08:00",
+  "failedStages": {
+    "pythonRegressionSuite": "one failed test"
+  }
+}

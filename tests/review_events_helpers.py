@@ -181,7 +181,7 @@ class Page:
                 "locale": self.gate["locale"], "revision": self.gate["revision"], "bindings": self.gate["bindings"], "verdict": verdict,
                 "checks": {name: verdict == "approved" for name in {"track": TRACK_CHECKS, "decisions": KICKOFF_CHECKS, "confirm": CONFIRM_CHECKS}.get(kind, ENGLISH_CHECKS)},
                 "payload": body, "note": "" if verdict == "approved" else "see the marked items",
-                "idempotencyKey": key, "client": {"submittedAt": "2026-12-06T05:30:00Z", "userAgent": "test"}}
+                "idempotencyKey": key, "client": {"submittedAt": "2026-12-06T05:30:00Z", "userAgent": "test", "viewer": self.viewer}}
 
     def decide(self, verdict: str = "approved", **kwargs) -> dict:
         """Send the decision the way the local service takes it: shape, bindings, then the shared state."""

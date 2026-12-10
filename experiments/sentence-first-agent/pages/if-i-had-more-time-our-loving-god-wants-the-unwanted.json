@@ -1,0 +1,102 @@
+{
+ "schemaVersion": "sentence-first-page-config-v1",
+ "pageId": "if-i-had-more-time-our-loving-god-wants-the-unwanted",
+ "environment": "production",
+ "locales": [
+  "zh-Hans",
+  "ko",
+  "es"
+ ],
+ "defaultTargetLocale": "zh-Hans",
+ "runsRoot": "artifacts/sentence-first-agent",
+ "runs": {
+  "zh-Hans": "20261206-christmas-podcast-zh",
+  "ko": "20261206-christmas-podcast-ko",
+  "es": "20261206-christmas-podcast-es"
+ },
+ "source": {
+  "url": "https://www.youtube.com/watch?v=8SY29AoerlQ",
+  "date": "2026-12-06",
+  "window": {
+   "start": 0,
+   "end": 1927.194
+  },
+  "englishSource": "artifacts/podcasts/our-loving-god-wants-the-unwanted/layer1/english-source.json"
+ },
+ "sentences": 620,
+ "speakers": "Eric Geiger · John Thomas · Esther Chung",
+ "category": {
+  "schemaVersion": "sermon-page-display-category-v1",
+  "labels": {
+   "zh-Hans": "证道播客",
+   "en": "Sermon Podcast",
+   "ko": "설교 팟캐스트",
+   "es": "Pódcast del sermón"
+  }
+ },
+ "title": "如果我有更多时间 · 爱我们的神看重被轻看的人",
+ "meta": {
+  "zh-Hans": {
+   "title": "如果我有更多时间 · 爱我们的神看重被轻看的人",
+   "series": "如果我有更多时间",
+   "scripture": "路加福音 2:8–12",
+   "badge": "证道播客 · AI 合成配音 · 已人工审核",
+   "source": "英文来源 / English source",
+   "note": "自然语速配音，非原视频同步，不提供听音定位。三位讲员的声音均为 AI 合成。本项目与 Mariners Church 无隶属关系。"
+  },
+  "ko": {
+   "title": "If I Had More Time · 사랑의 하나님은 아무도 원하지 않는 사람들을 원하십니다",
+   "series": "If I Had More Time",
+   "scripture": "누가복음 2:8-12",
+   "badge": "설교 팟캐스트 · AI 합성 음성 · 검토 완료",
+   "source": "영어 원본 / English source",
+   "note": "자연스러운 속도의 더빙으로, 원본 영상과 동기화되지 않으며 오디오 정렬을 제공하지 않습니다. 세 명의 음성은 모두 AI로 합성되었습니다. 이 프로젝트는 Mariners Church와 관련이 없습니다."
+  },
+  "es": {
+   "title": "If I Had More Time · Nuestro Dios de amor quiere a quienes nadie quiere",
+   "series": "If I Had More Time",
+   "scripture": "Lucas 2:8-12",
+   "badge": "Pódcast del sermón · Voz sintetizada por IA · revisión de escucha",
+   "source": "Fuente en inglés / English source",
+   "note": "Doblaje a ritmo natural, no sincronizado con el video original y sin alineación de audio. Las tres voces están sintetizadas con IA. Este proyecto no está afiliado a Mariners Church."
+  }
+ },
+ "verdict": "artifacts/sentence-first-agent/20261206-christmas-podcast-review/human-review-verdict.json",
+ "candidate": {
+  "schemaVersion": "sentence-first-episode-candidate-v1",
+  "translationBasis": {
+   "default": "{locale}: Claude CLI Opus translation (4 parts) with an independent Opus fidelity audit"
+  }
+ },
+ "audioPackage": {
+  "schemaVersion": "sentence-first-episode-audio-package-v1",
+  "voices": "from-speakers",
+  "synchronization": "not on the source video clock; natural-rate dub of the full episode; no audio alignment or fingerprint index"
+ },
+ "releasePackageId": "{pageId}-{locale}-{environment}-v1",
+ "verify": {
+  "schemaVersion": "sentence-first-episode-http-verification-v1"
+ },
+ "englishReference": {
+  "mode": "full"
+ },
+ "summary": {
+  "includeEnvironment": true
+ },
+ "baseline": {
+  "allowDefaultLocaleDrift": true
+ },
+ "mediaType": "podcast",
+ "titleCheck": {
+  "englishTitle": "Our loving God wants the unwanted",
+  "mode": "approved_exception",
+  "seriesKey": "shocking-christmas",
+  "publishedTitles": {
+   "zh-Hans": "如果我有更多时间 · 爱我们的神看重被轻看的人",
+   "ko": "If I Had More Time · 사랑의 하나님은 아무도 원하지 않는 사람들을 원하십니다",
+   "es": "If I Had More Time · Nuestro Dios de amor quiere a quienes nadie quiere"
+  },
+  "reason": "播客页沿用「系列名 · 本篇标题」格式：系列名取播客名 If I Had More Time / 如果我有更多时间，本篇标题取标题表「意想不到的圣诞」第 1 周；这是播客系列页，不是周日证道页，因此标题表章节系列名不适用于页面系列字段。",
+  "approvedBy": "Jony (chat, 2026-12-08 10:54 PST: 可以发布；三语标题取标题表第 1 周，前缀沿用播客系列名)"
+ }
+}

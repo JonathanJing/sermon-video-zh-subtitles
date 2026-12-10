@@ -60,6 +60,7 @@ HEARTBEAT_SECONDS = 60
 RETAIN_DAYS = 60
 EVENT_PULL_PAGES = 10                                       # pages of queued events taken in one pass
 EVENT_PUSH_BATCH = 200                                      # records written in one atomic commit
+RECEIPT_RETAIN_DAYS = 90
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -335,12 +336,20 @@ class Sync:
             fields["reviewersJson"] = json.dumps(self.events.hosted_reviewers(production, gate_id), ensure_ascii=False, sort_keys=True)
             self.push_events(production, gate_id)
         fingerprint = sha256_bytes(canonical(fields))
-        if self.state["pushed"].get(key) == fingerprint:
-            return False
-        self.upload(uploads)                               # media first: a mirrored gate never names a missing object
-        self.cloud.put_gate(key, {**fields, "updatedAt": self.iso(), "expiresAt": self.expires()})
-        self.state["pushed"][key] = fingerprint
-        return True
+        changed = self.state["pushed"].get(key) != fingerprint
+        if changed:
+            self.upload(uploads)                           # media before the gate that references it
+            self.cloud.put_gate(key, {**fields, "updatedAt": self.iso(), "expiresAt": self.expires()})
+            self.state["pushed"][key] = fingerprint
+        # Refresh history even when the current gate snapshot is unchanged. This also
+        # backfills locally recorded decisions after upgrading a previously synced Mac.
+        for receipt in self.store.decision_receipts(production, gate_id):
+            receipt_key = f"{key}~{receipt['decisionId']}"
+            receipt_digest = sha256_bytes(canonical(receipt))
+            if self.state["pushed"].get(receipt_key) != receipt_digest:
+                self.cloud.put_receipt(receipt_key, {"receipt": receipt, "expiresAt": self.now() + dt.timedelta(days=RECEIPT_RETAIN_DAYS)})
+                self.state["pushed"][receipt_key] = receipt_digest
+        return changed
 
     def push(self, production: str, *, force_beat: bool = False) -> dict:
         changed = [gate["gateId"] for gate in self.store.gates(production) if self.push_gate(production, gate["gateId"])]
@@ -431,6 +440,11 @@ class FirebaseCloud:
 
     def put_gate(self, key: str, fields: dict) -> None:
         self._patch(f"reviewGates/{key}", fields)
+
+    def put_receipt(self, key: str, fields: dict) -> None:
+        # Keep the existing TTL policy. Omitting gateKey and state keeps local results
+        # out of the hosted reservation query and the incoming decision queue.
+        self._patch(f"reviewDecisions/{key}", fields)
 
     EVENT_QUERY_LIMIT = 300
 

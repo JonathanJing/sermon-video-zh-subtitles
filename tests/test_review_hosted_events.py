@@ -177,7 +177,7 @@ def test_an_approval_on_the_site_is_checked_against_every_event_the_site_holds(m
     [pending] = mac.pending(PRODUCTION)
     assert pending["reviewer"]["login"] == "ben@example.com" and pending["decision"]["payload"]["edits"]["replace"] == {"u0002": "The city had 12 gates."}
     assert mac.gate(PRODUCTION, GATE)["state"] == "submitted"
-    [decision] = site.dump()["decisions"].values()
+    [decision] = [doc for doc in site.dump()["decisions"].values() if str(doc.get("decisionId", "")).startswith("c-")]  # receipts live in the same collection
     assert decision["state"] == "recorded" and decision["localDecisionId"] == pending["decisionId"]
 
 
@@ -190,7 +190,7 @@ def test_an_approval_on_the_site_that_missed_someone_elses_change_is_refused_wit
     Page(mac, PRODUCTION, GATE, viewer("cam")).propose("u0001", "Good morning, dear church.")   # Cam, over Tailscale, a moment earlier
     assert ben.decide(stale)[0] == 202
     sync.once([PRODUCTION])
-    [decision] = site.dump()["decisions"].values()
+    [decision] = [doc for doc in site.dump()["decisions"].values() if str(doc.get("decisionId", "")).startswith("c-")]  # receipts live in the same collection
     assert decision["state"] == "refused" and decision["refusal"]["code"] == "state_changed"
     assert mac.pending(PRODUCTION) == [] and started == [] and mac.gate(PRODUCTION, GATE)["state"] == "open"
     shown = ben.load()
@@ -216,7 +216,7 @@ def test_with_events_off_for_the_site_it_takes_one_decision_and_cannot_overrule_
     legacy["payload"] = {"edits": {"replace": {}, "mergeWithPrevious": [], "drop": []}}
     assert ben.decide(legacy)[0] == 202
     sync.once([PRODUCTION])
-    [decision] = site.dump()["decisions"].values()
+    [decision] = [doc for doc in site.dump()["decisions"].values() if str(doc.get("decisionId", "")).startswith("c-")]  # receipts live in the same collection
     assert decision["state"] == "refused" and decision["refusal"]["code"] == "page_outdated"
     assert mac.pending(PRODUCTION) == [] and site.dump()["events"] == {}, "and nothing about events went to the site"
 

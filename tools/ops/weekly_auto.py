@@ -47,6 +47,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -68,6 +69,9 @@ import weekly_auto_publish  # noqa: E402
 sys.path.append(str(Path(__file__).resolve().parents[2] / "experiments" / "sentence-first-agent"))
 import l1_scripture  # noqa: E402
 import l2_scripture  # noqa: E402
+import tts_identity  # noqa: E402
+import tts_remote  # noqa: E402
+import tts_receive  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EXP = ROOT / "experiments" / "sentence-first-agent"
@@ -131,12 +135,84 @@ def json_sha(value) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def voice_profile(entry: dict, backend: str) -> dict:
+    """Versioned weekly settings shared by kickoff, the first render and later review rounds."""
+    sha = entry["checkpoint"]["checkpointSha256"]
+    settings = ({"streamingIntervalSeconds": 1.0} if backend == "mlx"
+                else {"device": "mps", "dtype": "float32", "batchSize": 8})
+    return {"schemaVersion": "weekly-tts-identity-v1", "backend": backend,
+            "speakerId": entry["speakerId"], "speakerKey": entry["speakerKey"], "sourceCheckpointSha256": sha,
+            "modelSha256": tts_identity.mlx_model_sha256(sha) if backend == "mlx" else sha,
+            "seed": 7, "temperature": 0.7, "repetitionPenalty": 1.05, "maxTokens": 768, **settings}
+
+
+def check_weekly_mlx(out: Path, profile: dict) -> None:
+    """A weekly sermon has one voice, including tracks completed before the driver was upgraded."""
+    manifest = read_json(out / "tts-mlx-manifest.json", {})
+    for key in ("seed", "temperature", "repetitionPenalty", "maxTokens", "streamingIntervalSeconds"):
+        if key in manifest and manifest[key] != profile[key]:
+            raise ValueError(f"{out.parent.name} 的 MLX 参数 {key} 与开工记录不同")
+    speakers = manifest.get("speakers", {})
+    if speakers and set(speakers) != {profile["speakerKey"]}:
+        raise ValueError(f"{out.parent.name} 的 MLX 讲员与开工记录不同")
+    receipts = [*speakers.values(), *manifest.get("sentences", {}).values()]
+    if "modelSha256" in manifest:
+        receipts.append(manifest)
+    log = out / "tts-log.jsonl"
+    if log.is_file():
+        receipts.extend(json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip())
+    if manifest and not receipts:
+        raise ValueError(f"{out.parent.name} 的 MLX 清单缺少权重记录")
+    if any(row.get("modelSha256") != profile["modelSha256"] or row.get("voice", profile["speakerKey"]) != profile["speakerKey"]
+           for row in receipts):
+        raise ValueError(f"{out.parent.name} 的 MLX 权重或声音与开工记录不同")
+
+
+def torch_windows(out: Path, profile: dict) -> list[list[str]]:
+    """A Torch process may stop after writing a WAV but before recording its original window."""
+    log = out / "tts-batches.jsonl"
+    windows = []
+    if log.is_file():
+        for line in log.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            batch = json.loads(line)
+            ids = batch["ids"]
+            if (not isinstance(ids, list) or not ids or not all(isinstance(unit, str) for unit in ids)
+                    or batch["seed"] != profile["seed"] or not len(ids) <= batch["batchSize"] <= profile["batchSize"]):
+                raise ValueError(f"{out.parent.name} 的 Torch 批次记录与开工配置不一致")
+            windows.append(ids)
+    recorded = {unit for window in windows for unit in window}
+    takes = {path.stem for path in out.glob("*.wav") if not path.name.endswith(".partial.wav")}
+    if recorded != takes:
+        raise ValueError(f"{out.parent.name} 的 Torch 批次记录和 WAV 不匹配")
+    return windows
+
+
 def read_json(path: Path, default=None):
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
 
 
 def clock_text(seconds: float) -> str:
     return T(f"{int(seconds // 60)} 分 {int(seconds % 60)} 秒", f"{int(seconds // 60)} min {int(seconds % 60)} s")
+
+
+@contextmanager
+def file_lock(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def sync_file_and_directory(path: Path) -> None:
+    with path.open("rb") as handle:
+        os.fsync(handle.fileno())
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 # ---------------------------------------------------------------- weekly budget ledger
@@ -150,6 +226,7 @@ class Budget:
     def __init__(self, work_root: Path, cap_usd: float, when: dt.date):
         year, week, _ = when.isocalendar()
         self.path = work_root / review_gates.ROOT_NAME / "budget" / f"openai-{year}-W{week:02d}.json"
+        self.lock = self.path.parent / "openai.lock"
         self.cap = float(cap_usd)
 
     def _load(self) -> dict:
@@ -160,27 +237,73 @@ class Budget:
         return round(sum(e["actualUsd"] if e["state"] == "settled" else e["reservedUsd"] for e in entries
                          if e["state"] in ("settled", "reserved", "unknown")), 4)
 
+    def _ledgers(self):
+        for path in sorted(self.path.parent.glob("openai-????-W??.json")):
+            yield path, read_json(path)
+
+    @staticmethod
+    def _unsettled(ledger: dict):
+        return (entry for entry in ledger["entries"] if entry["state"] in ("reserved", "unknown"))
+
     def unknown(self) -> list[dict]:
-        return [e for e in self._load()["entries"] if e["state"] in ("reserved", "unknown")]
+        with file_lock(self.lock):
+            return [entry for _, ledger in self._ledgers() for entry in self._unsettled(ledger)]
+
+    @staticmethod
+    def _persist(path: Path, ledger: dict) -> None:
+        review_gates.write_json(path, ledger)
+        sync_file_and_directory(path)
 
     def reserve(self, production: str, stage: str, usd: float) -> str:
-        ledger = self._load()
-        spent = self.committed(ledger)
-        if spent + usd > self.cap + 1e-9:
-            raise StageError("budget", "超过每周预算上限", event="budget.blocked",
-                             spent=f"{spent:.2f}", reserve=f"{usd:.2f}", cap=f"{self.cap:g}")
-        entry_id = f"{production}:{stage}:{len(ledger['entries']) + 1}"
-        ledger["entries"].append({"id": entry_id, "production": production, "stage": stage, "state": "reserved",
-                                  "reservedUsd": round(usd, 4), "actualUsd": None, "at": review_gates.now_iso()})
-        review_gates.write_json(self.path, ledger)
+        with file_lock(self.lock):
+            if any(next(self._unsettled(value), None) is not None for _, value in self._ledgers()):
+                raise StageError("unknown_outcome", "之前有一次付费请求结果未知，先对账",
+                                 event="paid.unknown_outcome", stageName="英文转写")
+            ledger = self._load()
+            spent = self.committed(ledger)
+            if spent + usd > self.cap + 1e-9:
+                raise StageError("budget", "超过每周预算上限", event="budget.blocked",
+                                 spent=f"{spent:.2f}", reserve=f"{usd:.2f}", cap=f"{self.cap:g}")
+            entry_id = f"{self.path.stem}:{production}:{stage}:{len(ledger['entries']) + 1}"
+            ledger["entries"].append({"id": entry_id, "production": production, "stage": stage, "state": "reserved",
+                                      "reservedUsd": round(usd, 4), "actualUsd": None, "at": review_gates.now_iso()})
+            self._persist(self.path, ledger)
         return entry_id
 
+    @staticmethod
+    def _settle(entry: dict, state: str, actual_usd: float | None) -> None:
+        entry.update(state=state, actualUsd=None if actual_usd is None else round(actual_usd, 4), closedAt=review_gates.now_iso())
+
     def close(self, entry_id: str, state: str, actual_usd: float | None = None) -> None:
-        ledger = self._load()
-        for entry in ledger["entries"]:
-            if entry["id"] == entry_id:
-                entry.update(state=state, actualUsd=None if actual_usd is None else round(actual_usd, 4), closedAt=review_gates.now_iso())
-        review_gates.write_json(self.path, ledger)
+        with file_lock(self.lock):
+            ledger = self._load()
+            entry = next((entry for entry in self._unsettled(ledger) if entry["id"] == entry_id), None)
+            if entry is None:
+                raise StageError("unknown_outcome", "找不到本次付费预留，先对账",
+                                 event="paid.unknown_outcome", stageName="英文转写")
+            self._settle(entry, state, actual_usd)
+            self._persist(self.path, ledger)
+
+    def reconcile(self, production: str, *, charged: bool, entry_id: str | None = None) -> int:
+        with file_lock(self.lock):
+            pending = {}
+            for path, ledger in self._ledgers():
+                for entry in self._unsettled(ledger):
+                    if entry["production"] == production:
+                        key = entry["id"]
+                        if not key.startswith(path.stem + ":"):
+                            key = f"{path.stem}:{key}"       # disambiguate entries written before the ID included the week
+                        pending[key] = (path, ledger, entry)
+            if entry_id is None and len(pending) > 1:
+                raise ValueError("有多笔未结项，请用 --entry-id 指定其中一笔：" + "、".join(pending))
+            if entry_id is not None and entry_id not in pending:
+                raise ValueError("本期没有这个未结项：" + entry_id)
+            if not pending:
+                return 0
+            path, ledger, entry = pending[entry_id] if entry_id else next(iter(pending.values()))
+            self._settle(entry, "settled" if charged else "released", entry["reservedUsd"] if charged else None)
+            self._persist(path, ledger)
+            return 1
 
 
 # ---------------------------------------------------------------- the driver
@@ -203,16 +326,47 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         self.python = python or self.local.get("python") or sys.executable
         self.code_root = ROOT
         self._notifier = notifier
+        self._remote: tts_remote.RemoteTts | None | bool = False
+        self.remote_error: str | None = None
+
+    @property
+    def remote(self) -> "tts_remote.RemoteTts | None":
+        """Where the MLX renderer runs: another Mac when `ttsHost` is set, otherwise this one."""
+        if self._remote is False:
+            host = self.local.get("ttsHost")
+            if not host:
+                self._remote = None
+            elif self.tts_runtime() != "mlx":
+                raise StageError("config", "ttsHost 只支持 backend=mlx（Torch 回退只在本机跑）", stageName="配音")
+            else:
+                self._remote = self.render_mac(self.remote_config())
+        return None if self._remote is False else self._remote
+
+    @remote.setter
+    def remote(self, value: "tts_remote.RemoteTts | None") -> None:
+        self._remote = value
+
+    def remote_config(self) -> dict:
+        return {"host": self.local.get("ttsHost"), "root": self.local.get("ttsRemoteRoot") or "~/sfa-l3",
+                "python": self.local.get("ttsRemotePython") or "~/tts-runtime/mlx/venv/bin/python",
+                "runtime": self.local.get("ttsRemoteRuntime") or "~/tts-runtime"}
+
+    def render_mac(self, config: dict) -> tts_remote.RemoteTts:
+        return tts_remote.RemoteTts(**config, run=self.run_command, exp=EXP)
 
     # ---- small helpers
-    def log(self, production: str, event: str, **fields) -> None:
-        path = self.store.production_dir(production) / "events.ndjson"
+    def log(self, production: str, event: str, *, event_directory: Path | None = None, **fields) -> None:
+        path = (event_directory or self.store.production_dir(production)) / "events.ndjson"
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps({"at": review_gates.now_iso(), "event": event, **fields}, ensure_ascii=False) + "\n")
 
     def save(self, record: dict) -> None:
         self.store.write_production(record)
+
+    def save_submit_intent(self, record: dict) -> None:
+        self.save(record)
+        sync_file_and_directory(self.store.production_dir(record["production"]) / "production.json")
 
     def journal(self, production: str, stage: str, event: str, waiting_on: str | None = None) -> None:
         """Stage transitions for the run report (compute, waiting, rework). Never fails the production."""
@@ -279,15 +433,16 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return self._notifier
 
     def notice(self, record: dict, event: str, *, kind: str | None = None, gate_id: str | None = None,
-               locale: str | None = None, once: str | None = None, **fields) -> None:
+               locale: str | None = None, once: str | None = None, include_url: bool = True, **fields) -> None:
         """Send one catalog notice, once per key. A notice never fails the production."""
         try:
             built = notices.build(event, production=record["production"], kind=kind, locale=locale,
-                                  url=self.page_url(record, kind, gate_id), rehearsal=bool(record.get("rehearsal")), **fields)
+                                  url=self.page_url(record, kind, gate_id) if include_url else None,
+                                  rehearsal=bool(record.get("rehearsal")), **fields)
             key = once or built["key"]
             if key in record.setdefault("notices", {}):
                 return
-            if built["linkMissing"]:
+            if built["linkMissing"] and include_url:
                 built["body"] += " 审核页地址暂时拿不到，请在生产机上查看。"
             if record.get("quiet"):                         # an agent's own rehearsal: nothing goes to anyone's phone
                 record["notices"][key] = {"at": review_gates.now_iso(), "event": event, "level": built["level"], "delivered": False,
@@ -356,11 +511,33 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         file = trigger["file"]
         saturday = dt.date.fromisoformat(trigger["window"])
         name = production or (f"rehearsal-{dt.datetime.now(TZ):%Y%m%d-%H%M}" if rehearsal else f"{saturday:%Y%m%d}-sermon")
-        folder = self.store.production_dir(name)
-        if (folder / "production.json").is_file():
-            return self.store.production(name)
+        with file_lock(self.store.root / "drive-production.lock"):
+            folder = self.store.production_dir(name)
+            if (folder / "production.json").is_file():
+                current = self.store.production(name)
+                if drive_trigger_file_id(current) == file["id"]:
+                    return current
+                rejected = current.get("stages", {}).get("source.accept", {})
+                if (not production and not rehearsal and rejected.get("errorClass") == "source"
+                        and rejected.get("state") == "failed" and set(current["stages"]) == {"source.accept"}):
+                    self.check_source(trigger)
+                    # Retain the rejected production and its evidence at their original paths.
+                    name += "-source-recovery"
+                    folder = self.store.production_dir(name)
+                if (folder / "production.json").is_file():
+                    current = self.store.production(name)
+                    if drive_trigger_file_id(current) == file["id"]:
+                        return current
+                    raise StageError("source_conflict", "该生产已绑定另一个来源文件",
+                                     production=name, boundFileId=drive_trigger_file_id(current))
+            return self.create_production(trigger, name, rehearsal=rehearsal, through=through,
+                                          limit_units=limit_units, quiet=quiet)
+
+    def create_production(self, trigger: dict, name: str, *, rehearsal: bool,
+                          through: str | None, limit_units: int | None, quiet: bool) -> dict:
+        file = trigger["file"]
         record = {"schemaVersion": "weekly-auto-production-v1", "production": name, "rehearsal": rehearsal,
-                  "saturday": saturday.isoformat(), "sunday": trigger["sunday"], "createdAt": review_gates.now_iso(),
+                  "saturday": trigger["window"], "sunday": trigger["sunday"], "createdAt": review_gates.now_iso(),
                   "trigger": trigger, "sourceRun": str(Path("artifacts") / "sentence-first-agent" / f"{name}-source"),
                   "episode": {"sunday": trigger["sunday"], "title": None, "speaker": None},
                   "source": {"fileId": file["id"], "name": file["name"], "sizeBytes": file.get("sizeBytes"),
@@ -377,21 +554,25 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             if not rehearsal:
                 raise SystemExit("--limit-units is for rehearsals only")
             record["limitUnits"] = int(limit_units)
-        self.save(record)
+        self.save_submit_intent(record)
         self.log(name, "production.created", fileId=file["id"], rehearsal=rehearsal)
         return record
 
     # ---- stages
-    def stage_source_accept(self, record: dict) -> str:
-        source, rules = record["source"], self.config["source"]
-        if record["trigger"].get("folderId") != rules["folderId"]:
+    def check_source(self, trigger: dict) -> None:
+        source, rules = trigger["file"], self.config["source"]
+        if trigger.get("folderId") != rules["folderId"]:
             raise StageError("source", "不在授权的来源文件夹里", event="source.rejected", fileName=source["name"],
                              reason="不在授权的来源文件夹里")
         if not any(str(source.get("mime") or "").startswith(prefix) for prefix in rules["acceptMimePrefixes"]):
             raise StageError("source", "不是视频文件", event="source.rejected", fileName=source["name"], reason="不是视频文件")
-        if source.get("sizeBytes") and source["sizeBytes"] < rules["minBytes"]:
+        if source.get("sizeBytes") is not None and source["sizeBytes"] < rules["minBytes"]:
             raise StageError("source", "文件太小", event="source.rejected", fileName=source["name"],
                              reason=f"只有 {source['sizeBytes'] / 1e6:.0f} MB，不像一场证道")
+
+    def stage_source_accept(self, record: dict) -> str:
+        self.check_source(record["trigger"])
+        source = record["source"]
         self.notice(record, "production.started", sunday=record["sunday"], fileName=source["name"],
                     sizeGb=f"{(source.get('sizeBytes') or 0) / 1e9:.2f}", eta="转写完成后（通常 15–20 分钟）")
         return "done"
@@ -486,25 +667,35 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                         "titles": {"zh-Hans": cells[5], "ko": cells[6], "es": cells[7]}, "series": series}
         return None
 
-    def speaker_options(self) -> list[dict]:
-        """A voice is ready when dubbing would find its checkpoint: both ask checkpoint_dir, so the kickoff page
-        and dubbing look in the same folders, ttsRuntime from local.json included."""
+    def authorized_voices(self) -> list[dict]:
         registry = json.loads((ROOT / "config" / "speaker-voice-registry.json").read_text(encoding="utf-8"))
-        options = []
-        for speaker in registry["speakers"]:
-            if speaker["authorization"]["status"] != "authorized" or "multilingual_dubbing" not in speaker["authorization"]["purposes"]:
-                continue
+        return [speaker for speaker in registry["speakers"] if speaker["authorization"]["status"] == "authorized"
+                and "multilingual_dubbing" in speaker["authorization"]["purposes"]]
+
+    def available_voices(self, backend: str) -> tuple[list[dict], dict]:
+        """Use the renderer's resolver, keeping model hashes out of the reviewer-facing options."""
+        options, profiles = [], {}
+        for speaker in self.authorized_voices():
             sha = speaker["checkpoint"]["checkpointSha256"]
+            if self.checkpoint_dir(sha, backend) is not None:
+                profiles[speaker["speakerId"]] = voice_profile(speaker, backend)
             options.append({"value": speaker["speakerId"], "label": speaker["displayName"],
                             "locales": [c["targetLocale"] for c in speaker["localeCapabilities"] if c.get("status") == "human_reviewed"],
-                            "checkpointReady": self.checkpoint_dir(sha) is not None})
-        return options
+                            "checkpointReady": speaker["speakerId"] in profiles})
+        return options, profiles
 
-    def kickoff_bindings(self, record: dict) -> dict:
+    def speaker_options(self) -> list[dict]:
+        return self.available_voices(self.tts_runtime())[0]
+
+    def kickoff_bindings(self, record: dict, *, legacy: bool = False) -> dict:
         """What a kickoff decision is about: this media file and the choices the page offered. Only those
         parts of the configuration are hashed: a decision is not about the rest of the file (2026-11-25: a
         deployment that changed another setting made a reviewer's submitted approval stale)."""
-        offered = {"defaults": self.config["defaults"], "titleRow": self.title_row(record["sunday"]), "speakers": self.speaker_options()}
+        backend = "torch" if legacy else self.tts_runtime()
+        speakers, profiles = self.available_voices(backend)
+        offered = {"defaults": self.config["defaults"], "titleRow": self.title_row(record["sunday"]), "speakers": speakers}
+        if not legacy:
+            offered["tts"] = {"backend": backend, "profiles": profiles}
         return {"sourceMediaSha256": record["source"]["sha256"], "defaultsConfigSha256": json_sha(offered)}
 
     def stage_gate_decisions(self, record: dict) -> str:
@@ -628,8 +819,6 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if backend == "cohere":
             self.cohere_words(record)
         budget, limits = self.budget(record), self.config["transcription"]
-        if budget.unknown():
-            raise StageError("unknown_outcome", "之前有一次付费请求结果未知，先对账", event="paid.unknown_outcome", stageName="英文转写")
         minutes = record["source"]["durationSeconds"] / 60
         rates = limits["estimatedUsdPerAudioMinute"]
         usage_path = layer1 / "transcribe-usage.json"
@@ -1001,10 +1190,13 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     stages[at:at] = list(weekly_auto_publish.POSTER_STAGES)
         return stages + ["handoff"]
 
-    def run_stage(self, record: dict, stage: str) -> str:
+    def run_stage(self, record: dict, stage: str, *, retry: bool = False) -> str:
         for prefix in LOCALE_STAGES:
             if stage.startswith(prefix):
-                return getattr(self, "stage_" + prefix.rstrip(".").replace(".", "_"))(record, stage[len(prefix):])
+                handler = getattr(self, "stage_" + prefix.rstrip(".").replace(".", "_"))
+                if retry and prefix in ("l3.tts.", "l3.repair."):
+                    return handler(record, stage[len(prefix):], retry=True)
+                return handler(record, stage[len(prefix):])
         return getattr(self, "stage_" + stage.replace(".", "_").replace("-", "_"))(record)
 
     def locale_run(self, record: dict, locale: str) -> Path:
@@ -1028,13 +1220,36 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return [Path(self.local.get("ttsRuntime") or Path.home() / "tts-runtime"),
                 self.work_root / "artifacts" / "model-routing" / "macbook-tts"]
 
-    def checkpoint_dir(self, sha: str) -> Path | None:
+    def checkpoint_dir(self, sha: str, backend: str | None = None, *, remote: bool | None = None) -> Path | None:
+        if (backend or self.tts_runtime()) == "mlx":
+            if not tts_identity.mlx_model_sha256(sha):
+                return None
+            if remote is not False and self.remote is not None and (remote or not self.remote_error):
+                try:
+                    name = self.remote.find_checkpoint(sha)
+                except tts_remote.RemoteUnavailable as exc:
+                    if remote:
+                        raise
+                    self.remote_error = str(exc)
+                except tts_remote.RemoteError as exc:
+                    raise StageError("identity", str(exc), stageName="配音") from exc
+                else:
+                    if name or remote:
+                        return Path(name) if name else None
+            return tts_identity.find_mlx_checkpoint(self.checkpoint_folders(), sha)
         for folder in self.checkpoint_folders():
             for path in sorted(folder.glob("checkpoint-*")) if folder.is_dir() else []:
                 prefix = path.name.removeprefix("checkpoint-")
-                if prefix and sha.startswith(prefix):
+                if prefix and sha.startswith(prefix) and (path / "model.safetensors").is_file():
                     return path
         return None
+
+    def tts_runtime(self) -> str:
+        """MLX is the production renderer since 2026-12-08; torch stays as an explicit rollback."""
+        backend = str(self.local.get("ttsBackend") or "mlx").lower()
+        if backend not in ("mlx", "torch"):
+            raise StageError("config", f"不认识的 ttsBackend：{backend}", stageName="配音")
+        return backend
 
     def series_names(self, zh_series: str | None) -> dict:
         """The series name per language, from the newest published page config of the same series."""
@@ -1063,36 +1278,64 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             stop.set()
             thread.join(timeout=5)
 
+    def l2_setup_complete(self, record: dict, locales: list[str], inputs: dict) -> bool:
+        primary = self.locale_run(record, locales[0])
+        try:
+            receipt = read_json(primary / "setup.json") or {}
+            gates = (receipt.get("gates") or {}).get("preflight") or {}
+            if (receipt.get("schemaVersion") != "sentence-first-setup-v1" or receipt.get("ok") is not True
+                    or receipt.get("locales") != locales or receipt.get("primaryLocale") != locales[0]
+                    or self.work_root / receipt.get("run", "") != primary
+                    or any((receipt.get("inputs") or {}).get(key) != value for key, value in inputs.items())):
+                return False
+            for locale in locales:
+                target = self.locale_run(record, locale)
+                decisions = read_json(target / "decisions.json") or {}
+                if (gates.get(locale, {}).get("status") != "pass" or decisions.get("locales") != locales
+                        or decisions.get("primaryLocale") != locales[0] or decisions.get("units") != inputs["units"]
+                        or self.work_root / decisions.get("run", "") != target
+                        or not all((target / name).is_file() for name in ("clip.json", "sentences.jsonl", "slices/slices.json"))):
+                    return False
+        except (OSError, ValueError, TypeError, AttributeError):
+            return False
+        return True
+
     def stage_l2_start(self, record: dict) -> str:
         if self.work_root != self.code_root:
             raise StageError("layout", "翻译和配音的脚本按代码所在的检出找运行目录：代码和产物必须在同一个检出里", stageName="建运行目录")
         kickoff, run = self.kickoff(record), self.source_run(record)
         locales = kickoff["decisions"]["locales"]
         primary = self.locale_run(record, locales[0])
-        if (primary / "setup.json").is_file():
-            return "done"
-        package = read_json(run / "layer1" / "english-source.json")
+        package_path = run / "layer1" / "english-source.json"
+        package = read_json(package_path)
         units = package["units"]
         count = min(len(units), int(record.get("limitUnits") or len(units)))
+        rehearsal = bool(record.get("rehearsal"))
+        anchor, media = run / "layer1" / "anchor-manifest.json", run / "source" / "episode.mp4"
+        inputs = {"anchor": str(anchor), "media": str(media), "windowStart": 0.0, "units": f"0:{count - 1}",
+                  "englishPackage": None if rehearsal else str(package_path)}
+        if self.l2_setup_complete(record, locales, inputs):
+            return "done"
         title = kickoff["title"]["titles"].get(locales[0]) or kickoff["title"].get("english") or record["production"]
         command = ["start", "--run", primary.name, "--locale", locales[0]]
         for locale in locales[1:]:
             command += ["--share-to", f"{locale}={self.locale_run(record, locale).name}"]
-        command += ["--anchor", run / "layer1" / "anchor-manifest.json", "--media", run / "source" / "episode.mp4",
-                    "--window-start", "0", "--units", f"0:{count - 1}", "--title", title, "--form", "full",
+        command += ["--anchor", anchor, "--media", media,
+                    "--window-start", "0", "--units", inputs["units"], "--title", title, "--form", "full",
                     "--margin-before", f"{min(1.0, float(units[0]['start'])):.2f}",
                     "--sync" if self.synced(record) else "--no-sync"]
-        rehearsal = bool(record.get("rehearsal"))
         command.append("--publish" if kickoff["decisions"]["publish"] == "production_page" and not rehearsal else "--no-publish")
         package_model = (package.get("transcript") or {}).get("model")
         if not rehearsal:                                   # a rehearsal package is not approved and would be refused, as it should be
-            command += ["--english-package", run / "layer1" / "english-source.json"]
+            command += ["--english-package", package_path]
             if package_model != "whisperx":
                 command += ["--allow-parent-timeline"]
         else:
             command += ["--allow-parent-timeline"]
         self.worker(record, T("建运行目录", "Setting up the run"), T(f"{count} 句 · {len(locales)} 种语言", f"{count} sentences · {len(locales)} languages"))
         self.script(record, "建运行目录", "sfa.py", *command)
+        if not self.l2_setup_complete(record, locales, inputs):
+            raise StageError("process", "建目录没有留下与本期输入相符的全语种预检通过收据", stageName="建运行目录")
         return "done"
 
     def stage_l2_brief(self, record: dict) -> str:
@@ -1203,80 +1446,366 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def clear_render(self, run: Path) -> None:
         """Everything a render and its merge produce, so a changed script is rendered and merged from nothing."""
         for name in ("tts", "tts-before-speed", "tts-raw-before-trim"):
-            shutil.rmtree(run / name, ignore_errors=True)
+            try:
+                shutil.rmtree(run / name)
+            except FileNotFoundError:
+                pass
         for name in ("speed-fit.json", "tts-silence-trim.json", "track.wav", "schedule.json", "review.mp3", "dub.mp4", "dub-preview-640.mp4"):
             (run / name).unlink(missing_ok=True)
 
-    def tts_command(self, record: dict, locale: str) -> list:
-        run, speaker = self.locale_run(record, locale), self.speaker(record)
-        checkpoint = self.checkpoint_dir(speaker["sha"])
-        if checkpoint is None:
-            raise StageError("voice", f"{speaker['name']} 的声音文件不在这台机器上", stageName=f"{notices.LOCALE_NAMES.get(locale, locale)}配音")
-        python = self.local.get("ttsPython") or str(Path.home() / "tts-runtime" / "venv" / "bin" / "python")
-        return [python, EXP / "tts_sentences.py", "--speech", run / "speech.jsonl", "--checkpoint", checkpoint, "--out", run / "tts",
-                "--device", "mps", "--dtype", "float32", "--seed", "7", "--batch-size", "8",
-                "--expect-checkpoint-sha256", speaker["sha"], "--min-available-gib", "15"]
+    def production_voice(self, record: dict) -> dict:
+        """Migrate old runs from all selected tracks, including ones already merged or approved."""
+        kickoff = self.kickoff(record)
+        decisions = kickoff["decisions"]
+        pins = [value for value in (record.get("ttsIdentity"), kickoff.get("ttsIdentity")) if value is not None]
+        try:
+            outputs = [self.locale_run(record, locale) / "tts" for locale in decisions["locales"]]
+            backends = {tts_identity.detect_backend(out) for out in outputs}
+            backends.discard(None)
+            backends.update(pin["backend"] for pin in pins)
+            if len(backends) > 1:
+                raise ValueError("本期的开工记录或各语言配音混用了 MLX 和 Torch")
+            # Only pre-migration kickoff receipts can lack both a pin and rendered audio.
+            backend = next(iter(backends), "torch")
+            if backend not in ("mlx", "torch"):
+                raise ValueError(f"开工记录中的配音后端无效：{backend}")
+            # Checking the frozen identity must also work while a dispatched host is offline.
+            speaker = next((s for s in self.authorized_voices() if s["speakerId"] == decisions["speakerId"]), None)
+            if not speaker:
+                raise ValueError(f"{decisions['speakerId']} 没有已授权的配音身份")
+            profile = voice_profile(speaker, backend)
+            if not profile["modelSha256"]:
+                raise ValueError(f"{decisions['speakerId']} 没有已登记的 MLX 转换权重")
+            if any(pin != profile for pin in pins):
+                raise ValueError("本期已绑定的讲员、权重或渲染参数与当前配置不一致")
+            for out in outputs:
+                if backend == "mlx":
+                    check_weekly_mlx(out, profile)
+                else:
+                    torch_windows(out, profile)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise StageError("voice", f"无法确认本期配音身份：{exc}", stageName="配音") from exc
+        if record.get("ttsIdentity") is None:
+            record["ttsIdentity"] = profile
+            self.save(record)
+        return profile
 
-    def memory_admitted(self, record: dict, locale: str, base: list) -> bool:
+    def tts_command(self, record: dict, locale: str, *, remote: bool | None = None,
+                    profile: dict | None = None, checkpoint: Path | str | None = None) -> list:
+        run = self.locale_run(record, locale)
+        profile = profile or self.production_voice(record)
+        checkpoint = checkpoint or self.checkpoint_dir(profile["sourceCheckpointSha256"], profile["backend"], remote=remote)
+        if checkpoint is None:
+            raise StageError("voice", f"{profile['speakerId']} 的声音文件还没有就位", stageName=f"{locale_name(locale)}配音")
+        common = ["--speech", run / "speech.jsonl", "--checkpoint", checkpoint, "--out", run / "tts", "--seed", str(profile["seed"])]
+        if profile["backend"] == "mlx":
+            python = self.local.get("ttsMlxPython") or str(Path.home() / "tts-runtime" / "mlx" / "venv" / "bin" / "python")
+            return [python, EXP / "tts_mlx.py", *common, "--expect-model-sha256", profile["modelSha256"],
+                    "--temperature", str(profile["temperature"]), "--repetition-penalty", str(profile["repetitionPenalty"]),
+                    "--max-tokens", str(profile["maxTokens"]), "--streaming-interval", str(profile["streamingIntervalSeconds"]),
+                    "--min-available-gib", "8"]
+        python = self.local.get("ttsPython") or str(Path.home() / "tts-runtime" / "venv" / "bin" / "python")
+        return [python, EXP / "tts_sentences.py", *common, "--expect-checkpoint-sha256", profile["modelSha256"],
+                "--device", profile["device"], "--dtype", profile["dtype"], "--batch-size", str(profile["batchSize"]),
+                "--max-new-tokens", str(profile["maxTokens"]), "--min-available-gib", "15"]
+
+    def memory_admitted(self, record: dict, locale: str, base: list, *, remote_probe=None) -> bool:
         """The renderer's own dry run says whether the model may be loaded. Too little memory is not a failure:
         a notice goes out and the timer tries again."""
         name = locale_name(locale)
-        probe = self.run_command([str(part) for part in base] + ["--dry-run"], cwd=str(self.work_root), capture_output=True, text=True, check=False)
-        admission = next((json.loads(line)["memoryAdmission"] for line in (probe.stdout or "").splitlines()
-                          if line.startswith("{") and "memoryAdmission" in line), None)
-        if admission and not admission.get("pass"):
+        probe = remote_probe
+        if probe is None:
+            try:
+                probe = self.run_command([str(part) for part in base] + ["--dry-run"], cwd=str(self.work_root), capture_output=True, text=True, check=False)
+            except OSError as exc:
+                raise StageError("process", f"无法启动配音预检：{exc}", stageName=f"{name}配音") from exc
+        elif probe.returncode == 255:
+            raise tts_remote.RemoteUnavailable("渲染机预检连接中断")
+        try:
+            admission = next((json.loads(line)["memoryAdmission"] for line in (probe.stdout or "").splitlines()
+                              if line.startswith("{") and "memoryAdmission" in line), None)
+        except (ValueError, KeyError) as exc:
+            raise StageError("process", "无法解析配音内存预检结果", stageName=f"{name}配音") from exc
+        if isinstance(admission, dict) and admission.get("pass") is False:
+            if remote_probe is not None:
+                raise tts_remote.RemoteUnavailable("渲染机可用内存不足")
             self.notice(record, "resource.blocked", once=f"memory:{locale}:{review_gates.now_iso()[:13]}",
                         available=f"{admission.get('availableGiB', 0):.1f}", required=f"{admission.get('requiredGiB', 15):g}")
             self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), T("内存不够，等内存空出来再试", "not enough memory; it will try again when some is free"), state=T("等待", "Waiting"))
             return False
         if probe.returncode != 0 and "another TTS renderer is running" in (probe.stderr or ""):
+            if remote_probe is not None:
+                raise tts_remote.RemoteUnavailable("渲染机正在配另一条音轨")
             # one model copy at a time on this machine (render_lock.py): the other render ends by itself
             self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), T("这台机器上另一条配音还在跑，等它结束再开始", "another dub is still running on this machine; this one starts when it ends"), state=T("等待", "Waiting"))
             return False
         if probe.returncode != 0:
-            raise StageError("process", f"配音预检没过：{(probe.stderr or probe.stdout or '').strip().splitlines()[-1][:160]}", stageName=f"{name}配音")
+            tail = (probe.stderr or probe.stdout or "").strip().splitlines()[-1:] or [f"退出码 {probe.returncode}"]
+            raise StageError("process", f"配音预检没过：{tail[0][:160]}", stageName=f"{name}配音")
+        if not isinstance(admission, dict) or admission.get("pass") is not True:
+            raise StageError("process", "配音预检缺少可用内存读数", stageName=f"{name}配音")
         return True
 
-    def stage_l3_tts(self, record: dict, locale: str) -> str:
-        run, name = self.locale_run(record, locale), locale_name(locale)
-        total = sum(1 for line in (run / "speech.jsonl").read_text(encoding="utf-8").splitlines() if line.strip())
-        rendered = lambda: len([p for p in (run / "tts").glob("s*.wav") if not p.name.endswith(".partial.wav")]) if (run / "tts").is_dir() else 0
-        if total and rendered() >= total:
-            return "done"
-        base = self.tts_command(record, locale)
+    def local_fallback(self, record: dict, route: dict, job: dict, reason: str) -> None:
+        route["host"] = job["host"] = "local"
+        job["state"] = "local"
+        job["fallbackReason"] = reason[:200]
+        self.save(record)
+
+    def repair_receipt(self, stdout: str, ids: list[str]) -> list[str]:
+        try:
+            repaired = json.loads(stdout.strip().splitlines()[-1])["repairedIds"]
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise StageError("process", f"{ids[0]} 没有有效的重配收据", stageName="重配") from exc
+        if repaired != ids:
+            raise StageError("identity", f"{ids[0]} 的重配收据与请求不一致", stageName="重配")
+        return repaired
+
+    def audio_command(self, base: list, run: Path, locale: str, profile: dict, ids: list[str], repair_round: str | None) -> list:
+        if repair_round is None:
+            return base
+        checkpoint = base[base.index("--checkpoint") + 1]
+        sha_flag = "--expect-model-sha256" if profile["backend"] == "mlx" else "--expect-checkpoint-sha256"
+        return [base[0], EXP / "repair_sentence.py", "--run", run, "--id", ids[0], "--locale", locale,
+                "--backend", profile["backend"], "--voice", f"{profile['speakerKey']}={checkpoint}", "--python", base[0],
+                "--seed", str(profile["seed"]), "--repair-round", repair_round, sha_flag, profile["modelSha256"], "--apply"]
+
+    def remote_audio(self, record: dict, locale: str, profile: dict, run: Path, ids: list[str],
+                     repair_round: str | None, host: tts_remote.RemoteTts, job: dict, speech_sha: str) -> str | None:
+        """Only a stopped worker with its verified partial output can hand a submitted job to this Mac."""
+        jid = job["jobId"]
+        if job.get("submitIntent"):
+            status = host.poll_job(jid)
+            if status["state"] == "absent":
+                raise tts_remote.RemoteUnavailable("原渲染机尚未确认已派发任务的结果")
+        else:
+            checkpoint = host.find_checkpoint(profile["sourceCheckpointSha256"])
+            if not checkpoint:
+                raise tts_remote.RemoteUnavailable("渲染机缺少这位讲员的已登记权重")
+            base = self.tts_command(record, locale, profile=profile, checkpoint=checkpoint)
+            command = self.audio_command(base, run, locale, profile, ids, repair_round)
+            status = host.prepare_job(jid, run, command, dry_command=base, speech_sha256=speech_sha)
+        if status.get("jobId") != jid:
+            raise tts_remote.RemoteIdentityError("渲染机返回了其他任务的状态")
+        if status["state"] != "prepared" and not job.get("submitIntent"):
+            # A restored coordinator may predate submission of this same frozen job.
+            job.update(submitIntent=True, state="observed", remoteState=status["state"])
+            self.save_submit_intent(record)
+        if status["state"] == "prepared":
+            self.memory_admitted(record, locale, [], remote_probe=host.dry_job(jid))
+            if sha256_file(run / "speech.jsonl") != speech_sha:
+                raise tts_remote.RemoteIdentityError("渲染任务预检后口播稿发生变化")
+            # A disconnect during submit can mean that the detached worker already started.
+            job.update(submitIntent=True, state="submitting")
+            self.save_submit_intent(record)
+            status = host.submit_job(jid)
+        while status["state"] == "running":
+            job["state"] = "running"
+            committed = status.get("committedCount")
+            progress = (T(f"{committed} / {len(ids)} 句", f"{committed} / {len(ids)} sentences")
+                        if not repair_round and type(committed) is int and 0 <= committed <= len(ids)
+                        else T("渲染机正在配音", "the render Mac is dubbing"))
+            self.worker(record, T(f"{locale_name(locale)}配音", "Dubbing"), progress)
+            self.sleep(3)
+            status = host.poll_job(jid)
+        if status.get("jobId") != jid:
+            raise tts_remote.RemoteIdentityError("渲染机返回了其他任务的结果")
+        state = job["remoteState"] = status["state"]
+        if state == "failed":
+            job.update(state="failed", failureKind=status.get("failureKind"))
+            self.save(record)
+            kind = "identity" if status.get("failureKind") == "identity" else "process"
+            raise StageError(kind, f"渲染任务失败：{(status.get('stderr') or status.get('error') or jid)[-180:]}",
+                             stageName=f"{locale_name(locale)}配音")
+        if state not in ("succeeded", "stopped"):
+            raise tts_remote.RemoteUnavailable("原渲染机未确认任务已结束")
+        job["state"] = "receiving"
+        self.save(record)
+        stdout = status.get("stdout") or ""
+        repaired = self.repair_receipt(stdout, ids) if repair_round and state == "succeeded" else None
+        with tempfile.TemporaryDirectory(prefix=".tts-receive-", dir=run) as folder:
+            staged = Path(folder)
+            host.pull_job(jid, staged)
+            received = tts_receive.receive(staged, run, profile, ids, repair_round=repair_round,
+                                           repaired_ids=repaired, partial=state == "stopped")
+            log = staged / "tts-run.log"
+            full_output = log.read_text(encoding="utf-8") if log.is_file() and not repair_round else stdout
+        job["receivedIds"] = received
+        if received != ids:
+            if state != "stopped":
+                raise tts_remote.RemoteIdentityError("渲染机回传的句子与请求不一致")
+            return None
+        if state == "stopped" and repair_round:
+            job["receiptSource"] = "verified-manifest-after-stop"
+            full_output = stdout = json.dumps({"repairedIds": ids, "receiptSource": job["receiptSource"]})
+        job.update(state="succeeded", stdout=stdout)
+        self.save(record)
+        return full_output
+
+    def retry_remote_job(self, record: dict, locale: str, profile: dict, run: Path, ids: list[str],
+                         repair_round: str | None, host: tts_remote.RemoteTts, job: dict, speech_sha: str) -> None:
+        """Reconcile a failed renderer, then register a new attempt under the same input identity."""
+        identifier = job["jobId"]
+        status = host.poll_job(identifier)
+        if status["state"] != "failed" or status.get("failureKind") != "renderer":
+            return
+        if status.get("jobId") != identifier:
+            raise tts_remote.RemoteIdentityError("渲染机返回了其他任务的失败状态")
+        with tempfile.TemporaryDirectory(prefix=".tts-failed-receive-", dir=run) as folder:
+            staged = Path(folder)
+            host.pull_job(identifier, staged, failed_renderer=True)
+            received = tts_receive.receive(staged, run, profile, ids, repair_round=repair_round, partial=True)
+        history = [*job.get("history", []),
+                   {"jobId": identifier, "host": job["host"], "state": "failed", "failureKind": "renderer",
+                    "exitCode": status.get("exitCode"), "receivedIds": received}]
+        attempt = len(history) + 1
+        jid = tts_remote.job_id(record["production"], locale, repair_round, ids, speech_sha, profile, attempt=attempt)
+        previous_host = job["host"]
+        job.clear()
+        job.update(jobId=jid, host=previous_host, state="selected", attempt=attempt, history=history)
+        self.save_submit_intent(record)
+
+    def render_units(self, record: dict, locale: str, profile: dict, ids: list[str],
+                     *, repair_round: str | None = None, speech_sha: str, retry: bool = False) -> str | None:
+        run = self.locale_run(record, locale)
+        job = None
+        if profile["backend"] == "mlx":
+            tiers = (record.get("sync") or {}).get(locale, [])
+            operation = f"repair:{repair_round}" if repair_round else ":".join(["render", *tiers])
+            scope = f"{locale}:{operation}"
+            routes = record.setdefault("ttsDispatch", {})
+            if scope not in routes:
+                remote = self.remote_config()
+                routes[scope] = {"host": remote["host"] or "local", "remote": remote, "speechSha256": speech_sha,
+                                 "profileSha256": json_sha(profile), "jobs": {}}
+            route = routes[scope]
+            if route["speechSha256"] != speech_sha or route["profileSha256"] != json_sha(profile):
+                raise StageError("identity", "派发后口播稿或配音身份发生变化", stageName=f"{locale_name(locale)}配音")
+            job_key = ids[0] if repair_round else "render"
+            job = route["jobs"].get(job_key)
+            attempt = job.get("attempt", 1) if job else 1
+            jid = tts_remote.job_id(record["production"], locale, repair_round, ids, speech_sha, profile, attempt=attempt)
+            if job is None:
+                job = route["jobs"][job_key] = {"jobId": jid, "host": route["host"], "state": "selected"}
+            if job["jobId"] != jid:
+                raise StageError("identity", "本轮配音的句子与已派发任务不一致", stageName=f"{locale_name(locale)}配音")
+            self.save(record)
+            if job["state"] == "succeeded" and (run / "tts" / tts_remote.MANIFEST).is_file():
+                try:
+                    if tts_receive.verified_ids(run, profile, ids, repair_round=repair_round) == ids:
+                        return job["stdout"]
+                except (tts_receive.ValidationError, OSError) as exc:
+                    raise StageError("identity", f"已收下的配音核验失败：{exc}", stageName=f"{locale_name(locale)}配音") from exc
+            if job["host"] != "local":
+                config = route["remote"]
+                host = self.remote if config == self.remote_config() and self.tts_runtime() == "mlx" else self.render_mac(config)
+                try:
+                    if (retry and job.get("submitIntent") and job.get("remoteState") == "failed"
+                            and job.get("failureKind", "renderer") == "renderer"):
+                        job["retryRequested"] = True
+                        self.save_submit_intent(record)
+                    if job.get("retryRequested"):
+                        self.retry_remote_job(record, locale, profile, run, ids, repair_round, host, job, speech_sha)
+                        jid = job["jobId"]
+                    result = self.remote_audio(record, locale, profile, run, ids, repair_round, host, job, speech_sha)
+                    if result is not None:
+                        return result
+                    reason = "原渲染任务已停止，已核对回传的句子"
+                except tts_remote.RemoteUnavailable as exc:
+                    if job.get("submitIntent"):
+                        if job["state"] != "waiting_remote":
+                            self.notice(record, "tts.remote.waiting", locale=locale, host=host.host, jobId=jid,
+                                        once=f"tts-wait:{jid}")
+                        job.update(state="waiting_remote", reason=str(exc)[:200])
+                        self.worker(record, T(f"{locale_name(locale)}配音", "Dubbing"),
+                                    T("等待原渲染机确认任务并回传音频", "waiting for the original worker and its audio"),
+                                    state=T("等待", "Waiting"))
+                        return None
+                    reason = str(exc)
+                except (tts_remote.RemoteError, tts_receive.ValidationError) as exc:
+                    raise StageError("identity", f"渲染任务核验失败：{exc}", stageName=f"{locale_name(locale)}配音") from exc
+                except OSError as exc:
+                    raise StageError("process", f"渲染任务文件读写失败：{exc}", stageName=f"{locale_name(locale)}配音") from exc
+                self.local_fallback(record, route, job, reason)
+        base = self.tts_command(record, locale, remote=False, profile=profile)
         if not self.memory_admitted(record, locale, base):
+            if job and job.get("fallbackReason") and not any(j.get("localStarted") or j.get("submitIntent")
+                                                            for j in route["jobs"].values()):
+                # Both candidates were busy before anyone ran: try the preferred Mac again next tick.
+                route["host"] = job["host"] = route["remote"]["host"]
+                job["state"] = "waiting_resources"
+                self.save(record)
+            return None
+        if sha256_file(run / "speech.jsonl") != speech_sha:
+            raise StageError("identity", "配音预检后口播稿发生变化", stageName=f"{locale_name(locale)}配音")
+        command = self.audio_command(base, run, locale, profile, ids, repair_round)
+        label = f"重配 {locale} {ids[0]}" if repair_round else f"配音 {locale}"
+        if job is not None:
+            if job.get("fallbackReason") and not job.get("localStarted"):
+                host = route["remote"]["host"]
+                reason = job["fallbackReason"]
+                self.log(record["production"], "tts.remote.fallback", host=host, jobId=job["jobId"], error=reason)
+                self.notice(record, "tts.remote.fallback", locale=locale, host=host, reason=reason[:120],
+                            once=f"tts-fallback:{scope}")
+            job.update(localStarted=True, state="running")
+            self.save(record)
+        def progress():
+            count = sum((run / "tts" / f"{sid}.wav").is_file() for sid in ids)
+            return T(f"{count} / {len(ids)} 句", f"{count} / {len(ids)} sentences")
+        with self.heartbeat(record, T(f"{locale_name(locale)}配音", "Dubbing"), progress):
+            stdout = self.step(record, label, command, cwd=self.work_root)
+        if repair_round:
+            self.repair_receipt(stdout, ids)
+        if job is not None:
+            job.update(state="succeeded", stdout=stdout.strip().splitlines()[-1] if stdout.strip() else "")
+            self.save(record)
+        return stdout
+
+    def stage_l3_tts(self, record: dict, locale: str, *, retry: bool = False) -> str:
+        run, name = self.locale_run(record, locale), locale_name(locale)
+        speech = (run / "speech.jsonl").read_bytes()
+        units = [json.loads(line)["id"] for line in speech.splitlines() if line.strip()]
+        total = len(units)
+        if not total or len(set(units)) != total:
+            raise StageError("process", "口播稿为空或句子标识重复", stageName=f"{name}配音")
+        profile = self.production_voice(record)
+        self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), T(f"共 {total} 句", f"{total} sentences"))
+        out = self.render_units(record, locale, profile, units, speech_sha=hashlib.sha256(speech).hexdigest(), retry=retry)
+        if out is None:
             return "waiting"
-        progress = lambda count: T(f"{count} / {total} 句", f"{count} / {total} sentences")
-        self.worker(record, T(f"{name}配音", f"{name.en} dubbing"), progress(0))
-        with self.heartbeat(record, T(f"{name}配音", f"{name.en} dubbing"), lambda: progress(rendered())):
-            out = self.step(record, f"配音 {locale}", base, cwd=self.work_root)
         with (run / "tts-run.log").open("a", encoding="utf-8") as handle:
             handle.write(out)
+        missing = [unit for unit in units if not (run / "tts" / f"{unit}.wav").is_file()]
+        if missing:
+            raise StageError("process", f"配音缺少句子：{', '.join(missing[:5])}", stageName=f"{name}配音")
         return "done"
 
     def restore_raw(self, run: Path) -> None:
-        """Put every sentence back to the audio the renderer wrote, and drop what trimming and speed fitting
-        recorded, so the next merge trims and fits the whole track again. Both steps are deterministic: a
-        sentence that was not rendered again comes out as it was."""
-        for name in ("tts-raw-before-trim", "tts-before-speed"):       # the earliest copy wins
-            for backup in sorted((run / name).glob("s*.wav")) if (run / name).is_dir() else []:
-                if (run / "tts" / backup.name).is_file():
-                    shutil.copyfile(backup, run / "tts" / backup.name)
-                backup.unlink()
-                (run / "tts-before-speed" / backup.name).unlink(missing_ok=True)
-        for name in ("speed-fit.json", "tts-silence-trim.json"):
-            (run / name).unlink(missing_ok=True)
+        tts_identity.restore_raw(run)
 
-    def stage_l3_repair(self, record: dict, locale: str) -> str:
-        """A track review that asked for changes. Opus rewords the marked sentences the way the reviewer
-        said, the batches they sit in are rendered again, and the following stages merge the track and
-        put it in front of the reviewer again. Nothing here approves anything."""
+    def repair_windows(self, run: Path, profile: dict, changed: list[str]) -> list[list[str]]:
+        if profile["backend"] == "mlx":
+            return [[unit] for unit in dict.fromkeys(changed)]
+        try:
+            batches = torch_windows(run / "tts", profile)
+            windows = []
+            for unit in changed:
+                window = next((ids for ids in batches if unit in ids), None)
+                if not window:
+                    raise ValueError(f"{unit} 不在配音批次记录里")
+                if window not in windows:
+                    windows.append(window)
+            return windows
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise StageError("process", f"无法确认原配音批次：{exc}", stageName="重配") from exc
+
+    def stage_l3_repair(self, record: dict, locale: str, *, retry: bool = False) -> str:
+        """Reword the marked sentences, then verify each new MLX take or original Torch batch."""
         todo = next((item for item in (record.get("repairs") or {}).get(locale) or [] if item["state"] != "done"), None)
         if todo is None:
             return "done"
         run, name = self.locale_run(record, locale), locale_name(locale)
         folder, tag = self.store.production_dir(record["production"]), todo["round"]
-        base = self.tts_command(record, locale)
         if "worded" not in todo:
             self.worker(record, T(f"{name}改句", f"{name.en} fixes"), T(f"Opus 按听审意见改 {todo['issues']} 句", f"Opus rewords {todo['issues']} sentences from the review"))
             out = self.script(record, f"改句 {locale}", "opus_tasks.py", "repair", "--run", run, "--locale", locale,
@@ -1291,31 +1820,35 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.save(record)
         changed = worded["retranslate"] + worded["rerender"]
         if changed:
-            batches = [json.loads(line) for line in (run / "tts" / "tts-batches.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-            windows = []
-            for unit in changed:                            # the batch a sentence was first rendered in, as repair_sentence.py finds it
-                window = next((batch["ids"] for batch in batches if unit in batch["ids"]), None)
-                if window is None:
-                    raise StageError("process", f"{unit} 不在配音批次记录里", stageName=f"{name}重配")
-                if window not in windows:
-                    windows.append(window)
-            if not self.memory_admitted(record, locale, base):
-                return "waiting"
-            self.restore_raw(run)
-            speaker, done = self.speaker(record), todo.setdefault("rendered", [])
+            profile = self.production_voice(record)
+            backend = profile["backend"]
+            windows = self.repair_windows(run, profile, changed)
+            speech_sha = sha256_file(run / "speech.jsonl")
+            done = todo.setdefault("rendered", [])
             for index, window in enumerate(windows):
-                if window[0] in done:
-                    continue
-                self.worker(record, T(f"{name}重配", f"{name.en} re-dub"), T(f"第 {index + 1} / {len(windows)} 批，共 {sum(map(len, windows))} 句",
-                                                                            f"batch {index + 1} of {len(windows)}, {sum(map(len, windows))} sentences in all"))
-                self.step(record, f"重配 {locale} {window[0]}", [base[0], EXP / "repair_sentence.py", "--run", run, "--id", window[0], "--local",
-                                                                "--locale", locale, "--voice", f"{speaker['key']}={base[base.index('--checkpoint') + 1]}", "--apply"],
-                          cwd=self.work_root)
-                for unit in window:                         # the copies kept from before this render no longer belong to this audio
-                    for stale in ("tts-raw-before-trim", "tts-before-speed"):
-                        (run / stale / f"{unit}.wav").unlink(missing_ok=True)
-                done.append(window[0])
+                first = window[0]
+                if first in done and all((run / "tts" / f"{unit}.wav").is_file() for unit in window):
+                    if backend == "torch":
+                        continue
+                    try:
+                        if tts_receive.verified_ids(run, profile, window, repair_round=tag) == window:
+                            continue
+                    except (tts_receive.ValidationError, OSError) as exc:
+                        raise StageError("identity", f"已完成的重配句核验失败：{exc}", stageName=f"{name}重配") from exc
+                progress = (T(f"第 {index + 1} / {len(windows)} 句", f"sentence {index + 1} of {len(windows)}") if backend == "mlx"
+                            else T(f"第 {index + 1} / {len(windows)} 批", f"batch {index + 1} of {len(windows)}"))
+                self.worker(record, T(f"{name}重配", f"{name.en} re-dub"), progress)
+                receipt = self.render_units(record, locale, profile, window, repair_round=tag, speech_sha=speech_sha, retry=retry)
+                if receipt is None:
+                    return "waiting"
+                if not all((run / "tts" / f"{unit}.wav").is_file() for unit in window):
+                    raise StageError("process", f"{first} 的重配收据或音频与请求不一致", stageName=f"{name}重配")
+                if first not in done:
+                    done.append(first)
                 self.save(record)
+            # Only committed takes have retired their backups. Leave every other raw copy in place
+            # until the whole request has succeeded and the next merge can start from raw audio.
+            self.restore_raw(run)
             todo["rerenderedIds"] = sorted({unit for window in windows for unit in window})
         todo["state"] = "done"
         self.save(record)
@@ -1330,11 +1863,50 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.script(record, f"合轨 {locale}", "finish_run.py", "--run", run, *(["--gap", "0.05"] if self.synced(record) else []))
         return "done"
 
+    def resume_sync_render(self, record: dict, locale: str, run: Path, pending: dict) -> str:
+        """Resume the same accepted rewrite before consulting the old schedule."""
+        candidate = run / "sync" / f"{pending['candidateSha']}.candidate.json"
+        review = run / "review.json"
+        try:
+            if sha256_file(candidate) != pending["candidateFileSha256"]:
+                raise StageError("identity", "已接受的同步改写候选文件发生变化")
+            staged_review = read_json(candidate)["review"]
+            if "speechSha256" not in pending:
+                current = read_json(review)
+                # A previous build may already have changed the automatic pronunciations.
+                if (sha256_file(review) != pending["oldReviewSha256"]
+                        and {k: v for k, v in current.items() if k != "spokenForms"}
+                        != {k: v for k, v in staged_review.items() if k != "spokenForms"}):
+                    raise StageError("identity", "同步改写恢复时审核稿发生变化")
+                review_gates.write_json(review, staged_review)
+                self.build_speech(record, run, locale)
+                speech = run / "speech.jsonl"
+                pending["speechSha256"] = sha256_file(speech)
+                sync_file_and_directory(speech)
+                self.save_submit_intent(record)
+            if sha256_file(run / "speech.jsonl") != pending["speechSha256"]:
+                raise StageError("identity", "待重配的口播稿发生变化")
+            self.clear_render(run)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise StageError("process", f"同步重配无法恢复：{exc}", stageName=f"{locale_name(locale)}同步") from exc
+        for prefix in ("l3.tts.", "l3.finish."):
+            record["stages"].pop(prefix + locale, None)
+        del record["syncRebuild"][locale]
+        if not record["syncRebuild"]:
+            del record["syncRebuild"]
+        return "redo"
+
     def stage_l3_sync(self, record: dict, locale: str) -> str:
         """Silence trim and per-sentence speed-up are in finish_run. If the track still lags: Opus says it
         more colloquially, and only then Opus condenses. Each accepted rewrite means a full new render."""
         run, name = self.locale_run(record, locale), locale_name(locale)
-        summary = read_json(run / "schedule.json")["summary"]
+        pending = (record.get("syncRebuild") or {}).get(locale)
+        if pending:
+            return self.resume_sync_render(record, locale, run, pending)
+        schedule = run / "schedule.json"
+        if not schedule.is_file():
+            raise StageError("process", "缺少合轨时间表，先核对本期的合轨状态", stageName=f"{name}同步")
+        summary = read_json(schedule)["summary"]
         gate = {"clean": summary["sentencesOverLag8s"] == 0 and summary["maxLagSeconds"] <= LAG_THRESHOLD,
                 "maxLagSeconds": summary["maxLagSeconds"], "sentencesOverLag8s": summary["sentencesOverLag8s"]}
         tiers = record.setdefault("sync", {}).setdefault(locale, [])
@@ -1353,14 +1925,29 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                                          f"{gate['sentencesOverLag8s']} 句超过 {LAG_THRESHOLD:g} 秒", stageName=f"{name}同步")
             self.worker(record, T(f"{name}同步", f"{name.en} sync"), T("Opus 口语化落后的句子", "Opus makes the lagging sentences more colloquial") if mode == "colloquial"
                         else T("Opus 精简仍然落后的句子", "Opus condenses the sentences that still lag"))
-            accepted = self.rewrite(record, run, locale, mode, "measured")
+            review, speech = run / "review.json", run / "speech.jsonl"
+            basis = [sha256_file(path) for path in (review, speech, schedule)]
+            candidate_sha = json_sha([locale, mode, *basis])
+            candidate = run / "sync" / f"{candidate_sha}.candidate.json"
+            if not candidate.is_file():
+                self.rewrite(record, run, locale, mode, "measured", "--stage-review", candidate)
+            if not candidate.is_file():
+                raise StageError("process", "同步改写没有留下候选文件", stageName=f"{name}同步")
+            if [sha256_file(path) for path in (review, speech, schedule)] != basis:
+                raise StageError("identity", "同步改写期间原审核稿、口播稿或合轨时间表发生变化", stageName=f"{name}同步")
+            staged = read_json(candidate)
+            if (staged.get("schemaVersion") != "sentence-first-sync-review-candidate-v1"
+                    or staged.get("locale") != locale or staged.get("mode") != mode
+                    or staged.get("baseReviewSha256") != basis[0]):
+                raise StageError("identity", "同步改写的候选文件与当前输入不符", stageName=f"{name}同步")
             tiers.append(mode)
-            if accepted:
-                self.build_speech(record, run, locale)
-                self.clear_render(run)
-                for prefix in ("l3.tts.", "l3.finish."):
-                    record["stages"].pop(prefix + locale, None)
-                return "redo"
+            if staged["accepted"]:
+                pending = {"candidateSha": candidate_sha, "candidateFileSha256": sha256_file(candidate),
+                           "oldReviewSha256": basis[0]}
+                record.setdefault("syncRebuild", {})[locale] = pending
+                sync_file_and_directory(candidate)
+                self.save_submit_intent(record)
+                return self.resume_sync_render(record, locale, run, pending)
         review_gates.write_json(run / "lag-loop-report.json", {
             "schemaVersion": "sentence-first-sync-ladder-v1", "threshold": LAG_THRESHOLD, "gate": gate,
             "method": "trim silence, per-sentence speed fit, then Opus colloquial rewrite, then Opus condensing", "rewriteTiers": tiers})
@@ -1512,6 +2099,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         run = self.locale_run(record, locale)
         if decision["bindings"] != self.track_hashes(run):
             raise StageError("stale", T("音轨或译文在提交后变了", "The track or its translation changed after the decision was submitted"))
+        repairs = record.setdefault("repairs", {}).setdefault(locale, [])
+        if any(entry["decisionId"] == item["decisionId"] for entry in repairs):
+            return
         shared = self.events_review(record, item)
         # with review events the marks are everyone's, as computed here; the decision was checked against them
         marks, tag = (shared["marks"] if shared else decision["payload"].get("rows") or {}), f"r{decision['revision']}"
@@ -1523,7 +2113,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "receivedAt": item["receivedAt"], "reviewer": item["reviewer"], "trackHashes": decision["bindings"],
             "listening": shared["listening"] if shared else decision["payload"].get("listening") or {},
             **({"reviewEvents": shared["evidence"]} if shared else {}), "note": decision.get("note"), "rows": rows})
-        record.setdefault("repairs", {}).setdefault(locale, []).append({"round": tag, "decisionId": item["decisionId"], "state": "queued", "issues": len(rows)})
+        repairs.append({"round": tag, "decisionId": item["decisionId"], "state": "queued", "issues": len(rows)})
         for stage in [prefix + locale for prefix in LOCALE_STAGES[1:]] + ["wait.tracks", "l3.verdict", "handoff"]:
             record["stages"].pop(stage, None)
 
@@ -1551,11 +2141,17 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return "done"
 
     # ---- decisions
-    def apply_decisions(self, record: dict) -> None:
-        for item in self.store.pending(record["production"]):
+    def apply_decisions(self, record: dict, *, retry_failed: bool = False) -> None:
+        for item in self.store.pending(record["production"], retry_failed=retry_failed):
             decision, gate_id = item["decision"], item["decision"]["gateId"]
             kind = decision["kind"]
-            done = lambda outcome, **kw: self.store.record_outcome(record["production"], gate_id, item["decisionId"], outcome, **kw)
+
+            def done(outcome, **fields):
+                if outcome == "applied":
+                    # Downstream resets and repair reservations must survive before this decision leaves the queue.
+                    self.save(record)
+                self.store.record_outcome(record["production"], gate_id, item["decisionId"], outcome, **fields)
+
             try:
                 if kind not in ("decisions", "english", "track", "publish", "confirm", "poster"):
                     raise StageError("unsupported", T("这一步还没有接到自动流程", "This step is not handled by the automatic flow yet"))
@@ -1592,7 +2188,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 done("applied", receipt_sha256=receipt, next_stage=following)
                 self.notice(record, "decision.applied", kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"applied:{item['decisionId']}", verdict="批准",
                             reviewer=item["reviewer"].get("name") or item["reviewer"]["login"], next=following)
-            except StageError as exc:
+            except (StageError, OSError) as exc:
+                if isinstance(exc, OSError):
+                    error = type(exc).__name__
+                    exc = StageError("process", T(f"应用审核决定时文件读写失败（{error}）", f"A file operation failed while applying the decision ({error})"))
                 if exc.error_class == "stale":
                     done("rejected_stale", message=exc.message)
                     if not (exc.event == "decision.reopened_by_review" and self.hold_reopened(record, gate_id)):
@@ -1605,9 +2204,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                              "poster": ["gate.poster", "wait.poster"]}[kind]
                     for stage in again + ["l3.verdict", "handoff"]:
                         record["stages"].pop(stage, None)
+                    self.save(record)
                 else:
-                    done("failed", message=exc.message)
-                    self.notice(record, "decision.failed", kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"failed:{item['decisionId']}", reason=exc.message)
+                    retryable = exc.error_class == "process"
+                    done("failed", message=exc.message, retryable=retryable)
+                    reason = (T(f"{exc.message}。故障恢复后可在生产机重试这份决定。",
+                                f"{review_gates.en(exc.message)}. The production Mac can retry this decision after recovery.")
+                              if retryable else exc.message)
+                    self.notice(record, "decision.failed", kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"failed:{item['decisionId']}", reason=reason)
             self.log(record["production"], "decision.handled", decisionId=item["decisionId"], gate=gate_id,
                      outcome=self.store.outcome(record["production"], gate_id, item["decisionId"])["outcome"])
         self.late_review_events(record)
@@ -1797,22 +2401,32 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         folder = self.store.gate_dir(record["production"], decision["gateId"])
         edits_path = folder / f"edits-{item['decisionId']}.json"
         review_gates.write_json(edits_path, edits if edits is not None else (decision["payload"].get("edits") or {}))
+        if not resumed:
+            earlier.mkdir(parents=True, exist_ok=True)
+            # the table last: its copy is what says "this decision's rebuild has started" (english_table_of)
+            for name in ("scripture.json", "english-boundaries.json", "anchor-manifest.json"):
+                if (candidate / name).is_file():
+                    shutil.copyfile(candidate / name, earlier / name)
         try:
-            if not resumed:
-                earlier.mkdir(parents=True, exist_ok=True)
-                # the table last: its copy is what says "this decision's rebuild has started" (english_table_of)
-                for name in ("scripture.json", "english-boundaries.json", "anchor-manifest.json"):
-                    if (candidate / name).is_file():
-                        shutil.copyfile(candidate / name, earlier / name)
-            # from the kept copy, so a run that stopped half way is simply done again
-            if prepared is not None:
-                for name in CANDIDATE_FILES:
-                    (candidate / name).unlink(missing_ok=True)
-                    if (prepared / name).is_file():
-                        shutil.copyfile(prepared / name, candidate / name)
-            else:
-                self.revise_english(record, earlier / "anchor-manifest.json", edits_path, candidate)
-            self.sync_words(candidate / "anchor-manifest.json", layer1 / "words.json")
+            # staged next to the candidate, so it keeps the decision's binding until the new table is complete
+            with tempfile.TemporaryDirectory(prefix=".revised-english-", dir=layer1) as directory:
+                staged = Path(directory)
+                if prepared is None:
+                    # from the kept copy, so a run that stopped half way is simply done again
+                    self.revise_english(record, earlier / "anchor-manifest.json", edits_path, staged)
+                else:
+                    for name in CANDIDATE_FILES:
+                        if (prepared / name).is_file():
+                            shutil.copyfile(prepared / name, staged / name)
+                self.sync_words(staged / "anchor-manifest.json", staged / "words.json")
+                # Preserve the old binding while revising and aligning its replacement.
+                for name in CANDIDATE_FILES[1:]:
+                    if (staged / name).is_file():
+                        (staged / name).replace(candidate / name)
+                    else:
+                        (candidate / name).unlink(missing_ok=True)
+                (staged / "words.json").replace(layer1 / "words.json")
+                (staged / "anchor-manifest.json").replace(candidate / "anchor-manifest.json")
         except StageError as exc:
             raise StageError("process", exc.message) from exc
         applied = read_json(candidate / "english-edits-applied.json")
@@ -1905,7 +2519,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def apply_kickoff(self, record: dict, item: dict) -> tuple[str, str]:
         decision, source = item["decision"], record["source"]
-        if decision["bindings"] != self.kickoff_bindings(record):
+        # A submission made before the switch was about the Torch voices the old page offered.
+        legacy = decision["bindings"] != self.kickoff_bindings(record)
+        if legacy and decision["bindings"] != self.kickoff_bindings(record, legacy=True):
             raise StageError("stale", T("来源文件或页面给出的默认选项在提交后变了", "The source file, or the defaults the page offered, changed after the decision was submitted"))
         payload = decision["payload"]
         chosen, window = payload["decisions"], payload["window"]
@@ -1913,8 +2529,13 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             raise StageError("unsupported", T("片段形态还不能自动处理，请在生产机上按 runbook 手工开工", "Clips can't be processed automatically yet; please start by hand on the production machine, following the runbook"))
         if abs(window["start"]) > 0.01 or abs(window["end"] - source["durationSeconds"]) > 0.01:
             raise StageError("unsupported", T("目前只能自动处理整段媒体；改了起止时间就要在生产机上手工处理", "Only the whole file can be processed automatically for now; a changed start or end has to be handled by hand on the production machine"))
-        speaker = next((o for o in self.speaker_options() if o["value"] == chosen.get("speakerId")), None)
+        options, profiles = self.available_voices("torch" if legacy else self.tts_runtime())
+        speaker = next((o for o in options if o["value"] == chosen.get("speakerId")), None)
         if not speaker or any(locale not in speaker["locales"] for locale in chosen["locales"]) or not speaker["checkpointReady"]:
+            if self.remote is not None and self.remote_error:
+                raise StageError("unsupported", T(
+                    f"渲染机 {self.local.get('ttsHost')} 连不上，先把它叫醒再开工：{self.remote_error[:120]}",
+                    f"The render Mac {self.local.get('ttsHost')} is unreachable; wake it and start again: {self.remote_error[:120]}"))
             raise StageError("unsupported", T("所选讲员的声音不支持某种语言，或声音文件还没有就位", "The chosen speaker's voice does not support one of the languages, or the voice file is not in place"))
         passages = self.kickoff_passages(record, payload)
         answered = self.fields_review(record, item)
@@ -1922,12 +2543,13 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         review_gates.write_json(path, {
             "schemaVersion": "weekly-auto-kickoff-v1", "production": record["production"], "humanApproval": not record.get("rehearsal"),
             "rehearsal": bool(record.get("rehearsal")), "decisions": chosen, "title": payload["title"], "window": window,
-            "passages": passages,
+            "passages": passages, "ttsIdentity": profiles[speaker["value"]],
             "deliverables": payload["deliverables"], "changedFromDefaults": payload.get("changedFromDefaults", []),
             "sourceMediaSha256": source["sha256"], "decidedBy": item["reviewer"], "decidedAt": item["receivedAt"],
             "decisionId": item["decisionId"], "authority": self.config["authorizations"]["pageDecisions"],
             # who chose each value that is not the page's default; the approval is still the one decision above
             **({"reviewEvents": {"answeredBy": answered["answeredBy"], "evidence": answered["evidence"]}} if answered else {})})
+        record["ttsIdentity"] = profiles[speaker["value"]]
         record["episode"].update(speaker=speaker["label"], title=payload["title"]["titles"].get("zh-Hans") or record["episode"].get("title"))
         following = {"rerun": T("按填写的经文段重做读经标记，英文表出新一版后再请批准", "the Scripture marks are redone for the passages entered, and a new version of the English transcript then comes for approval"),
                      "not_applied_english_already_approved": T("英文表已经批准，读经标记没有按新填的经文段重做", "the English transcript was already approved, so the Scripture marks were not redone for the newly entered passages"),
@@ -2012,6 +2634,56 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return summary["receiptSha256"], NEXT_AFTER_ENGLISH if not record.get("rehearsal") else T("演练到此结束", "the rehearsal ends here")
 
     # ---- the loop
+    def legacy_remote_unknown(self, record: dict, stage: str, state: dict) -> bool:
+        """An interrupted pre-job-id SSH render needs to be reconciled on its original worktree."""
+        if state.get("errorClass") == "legacy_remote":
+            return True
+        if (state.get("state") not in ("running", "failed") or not stage.startswith(("l3.tts.", "l3.repair."))
+                or (record.get("ttsIdentity") or {}).get("backend") != "mlx"):
+            return False
+        _, operation, locale = stage.split(".", 2)
+        prefix = f"{locale}:{'render' if operation == 'tts' else 'repair:'}"
+        if any(key.startswith(prefix) for key in record.get("ttsDispatch", {})):
+            return False
+        message = state.get("message", "")
+        if "渲染机回传" in message:
+            return True
+        path = self.store.production_dir(record["production"]) / "events.ndjson"
+        if not path.is_file():
+            return False
+        name = f"配音 {locale}" if operation == "tts" else f"重配 {locale} "
+        unresolved = False
+        fallback = False
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if entry.get("event") == "stage" and entry.get("stage") == stage and entry.get("result") == "done":
+                unresolved = False
+            event, step = entry.get("event"), str(entry.get("step", ""))
+            if event == "tts.remote.fallback":
+                fallback = entry.get("locale", locale) == locale
+            if event == "step.started" and step.startswith(("配音 ", "重配 ")):
+                if step.startswith(name):
+                    unresolved = not fallback and entry.get("host") != "local"
+                fallback = False
+            if step.startswith(name):
+                if event == "step.finished":
+                    unresolved = entry.get("exit") == 255 or (unresolved and entry.get("exit") == 0 and state["state"] == "running")
+        return unresolved
+
+    def waiting_on(self, record: dict, stage: str) -> str:
+        if not stage.startswith(("l3.tts.", "l3.repair.")):
+            return "human review on the review page"
+        locale = stage.split(".", 2)[2]
+        for key, route in record.get("ttsDispatch", {}).items():
+            if key.startswith(locale + ":"):
+                for job in route["jobs"].values():
+                    if job["state"] == "waiting_remote":
+                        return "remote audio transfer" if job.get("remoteState") in ("succeeded", "stopped") else "remote job reconciliation"
+        return "memory"
+
     def advance(self, production: str, *, retry: bool = False) -> dict:
         folder = self.store.production_dir(production)
         with open(folder / "driver.lock", "w") as lock:
@@ -2021,14 +2693,18 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 return self.store.production(production)          # another run of the driver has it
             record = self.store.production(production)
             self.flush_outbox(record)
+            retry_decisions = retry
             while True:
-                self.apply_decisions(record)                        # decisions may arrive while a long stage runs
+                self.apply_decisions(record, retry_failed=retry_decisions)
+                retry_decisions = False                             # each failed decision gets one explicit attempt
                 stage = next((name for name in self.stage_list(record) if record["stages"].get(name, {}).get("state") != "done"), None)
                 if stage is None:
                     break
                 state = record["stages"].get(stage, {})
                 if state.get("state") == "failed" and not retry:
                     break
+                retry_render = (retry and state.get("state") == "failed" and state.get("errorClass") == "process"
+                                and stage.startswith(("l3.tts.", "l3.repair.")))
                 retry = False                                       # a retry covers the one failed stage
                 was_waiting = state.get("state") == "waiting"
                 if not was_waiting:
@@ -2036,7 +2712,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 record["stages"][stage] = {"state": "running", "startedAt": review_gates.now_iso()}
                 self.save(record)
                 try:
-                    result = self.run_stage(record, stage)
+                    if self.legacy_remote_unknown(record, stage, state):
+                        raise StageError("legacy_remote", "旧版渲染任务缺少任务编号，先在原工作树核对并收尾，再继续本期",
+                                         stageName=stage)
+                    result = self.run_stage(record, stage, retry=True) if retry_render else self.run_stage(record, stage)
                 except StageError as exc:
                     self.journal(production, stage, "failed")
                     record["stages"][stage] = {"state": "failed", "at": review_gates.now_iso(), "errorClass": exc.error_class, "message": exc.message}
@@ -2055,8 +2734,11 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 record["stages"][stage] = {"state": "done" if result == "done" else "waiting", "at": review_gates.now_iso()}
                 if result == "done":
                     self.journal(production, stage, "finished")
-                elif not was_waiting:
-                    self.journal(production, stage, "waiting", "memory" if stage.startswith(("l3.tts.", "l3.repair.")) else "human review on the review page")
+                else:
+                    cause = self.waiting_on(record, stage)
+                    record["stages"][stage]["waitingOn"] = cause
+                    if not was_waiting or cause != state.get("waitingOn", cause):
+                        self.journal(production, stage, "waiting", cause)
                 if record.get("state") == "blocked":
                     record["state"] = "running"
                 self.save(record)
@@ -2127,18 +2809,62 @@ def drive_trigger_file_id(record: dict) -> str | None:
     return file.get("id") if isinstance(file, dict) else None
 
 
-def cmd_pending(driver: Driver, args) -> int:
-    known = {}
+def intake_triggers(driver: Driver, trigger_dir: Path, intake: Path) -> None:
+    known = set()
     for name in driver.store.productions():
         file_id = drive_trigger_file_id(driver.store.production(name))
         if file_id:
-            known[file_id] = name
-    triggers = sorted(Path(args.triggers).glob("*.json")) if Path(args.triggers).is_dir() else []
-    for path in triggers:
-        trigger = json.loads(path.read_text(encoding="utf-8"))
-        if trigger.get("schemaVersion") == "sermon-drive-upload-trigger-v1" and trigger["file"]["id"] not in known:
+            known.add(file_id)
+    triggers = []
+    for path in sorted(trigger_dir.glob("*.json")):
+        try:
+            trigger = read_json(path)
+            if not isinstance(trigger, dict) or trigger.get("schemaVersion") != "sermon-drive-upload-trigger-v1":
+                continue
+            file = trigger["file"]
+            if not isinstance(file["id"], str) or not file["id"] or not isinstance(file["name"], str):
+                raise ValueError("invalid file")
+            dt.date.fromisoformat(trigger["window"])
+            dt.date.fromisoformat(trigger["sunday"])
+            size = file.get("sizeBytes")
+            if size is not None and (type(size) is not int or size < 0):
+                raise ValueError("invalid size")
+            triggers.append(trigger)
+        except (OSError, ValueError, KeyError, TypeError):
+            print(f"跳过无效的 Drive 触发器：{path.name}", file=sys.stderr)
+    for trigger in sorted(triggers, key=lambda item: (item["window"], str(item.get("firstSeenPT") or ""), item["file"]["id"])):
+        file_id = trigger["file"]["id"]
+        path = intake / f"{json_sha(file_id)}.json"
+        receipt = read_json(path)
+        if receipt is not None:
+            if receipt.get("outbox"):
+                driver.flush_outbox(receipt)
+                review_gates.write_json(path, receipt)
+            continue
+        if file_id in known:
+            continue
+        receipt = {"schemaVersion": "weekly-drive-intake-v1", "fileId": file_id, "sunday": trigger["sunday"]}
+        try:
+            driver.check_source(trigger)
             record = driver.start(trigger)
-            known[trigger["file"]["id"]] = record["production"]
+        except StageError as exc:
+            if exc.error_class == "source":
+                receipt.update(status="rejected", reason=exc.fields["reason"], production="drive-intake", notices={})
+                driver.notice(receipt, "source.rejected", include_url=False, **exc.fields)
+            elif exc.error_class == "source_conflict":
+                receipt.update(status="week_claimed", **exc.fields)
+            else:
+                raise
+        else:
+            receipt.update(status="accepted", production=record["production"])
+            known.add(file_id)
+        review_gates.write_json(path, receipt)
+
+
+def cmd_pending(driver: Driver, args) -> int:
+    intake = driver.store.root / "drive-intake"
+    with file_lock(intake / "poll.lock"):
+        intake_triggers(driver, Path(args.triggers), intake)
     for name in driver.store.productions():
         record = driver.store.production(name)
         if not drive_trigger_file_id(record):
@@ -2233,7 +2959,7 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--no-run", action="store_true")
     run = commands.add_parser("run", help="move one production on")
     run.add_argument("--production", required=True)
-    run.add_argument("--retry", action="store_true", help="retry the stage that failed, once")
+    run.add_argument("--retry", action="store_true", help="retry a recoverable review decision or a failed stage once")
     apply = commands.add_parser("apply", help="apply stored decisions, then move on (what the review service calls)")
     apply.add_argument("--production", required=True)
     status = commands.add_parser("status")
@@ -2241,6 +2967,9 @@ def build_parser() -> argparse.ArgumentParser:
     reconcile = commands.add_parser("reconcile", help="settle a paid request whose result was unknown")
     reconcile.add_argument("--production", required=True)
     reconcile.add_argument("--outcome", choices=("charged", "not_charged"), required=True)
+    reconcile.add_argument("--entry-id", help="identify one unresolved reservation when the production has more than one")
+    reading_pdf = commands.add_parser("retry-reading-pdf", help="rebuild the local reading PDF and download manifest")
+    reading_pdf.add_argument("--production", required=True)
     rebuild = commands.add_parser("rebuild-english", help="rebuild the sentence table (with machine fixes) and reopen its review")
     rebuild.add_argument("--production", required=True)
     rebuild.add_argument("--fixes", type=Path, help="machine fixes: global / text / merge / drop")
@@ -2271,6 +3000,19 @@ def main(argv=None) -> int:
     if args.command == "archive":
         print(json.dumps(driver.archive(args.production, reason=args.reason), ensure_ascii=False, indent=1))
         return 0
+    if args.command == "retry-reading-pdf":
+        folder = driver.store.production_dir(args.production)
+        with (folder / "driver.lock").open("a+b") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise SystemExit("该期驱动仍在运行，请待它退出后重做阅读版 PDF") from exc
+            record = driver.store.production(args.production)
+            if record.get("stages", {}).get("l4.stage2", {}).get("state") != "done":
+                raise SystemExit("第二份快照尚未准备完成")
+            result = driver.prepare_reading_pdf(record)
+        print(json.dumps(result, ensure_ascii=False, indent=1))
+        return int(result["status"] == "failed")
     if args.command == "start":
         record = driver.start(load_trigger(args), rehearsal=args.rehearsal, production=args.production,
                               through=args.through, limit_units=args.limit_units, quiet=args.quiet)
@@ -2279,13 +3021,23 @@ def main(argv=None) -> int:
     elif args.command in ("run", "apply"):
         record = driver.advance(args.production, retry=getattr(args, "retry", False))
     elif args.command == "reconcile":
-        record = driver.store.production(args.production)
-        budget = driver.budget(record)
-        for entry in budget.unknown():
-            if entry["production"] == args.production:
-                budget.close(entry["id"], "settled" if args.outcome == "charged" else "released",
-                             entry["reservedUsd"] if args.outcome == "charged" else None)
-        driver.log(args.production, "budget.reconciled", outcome=args.outcome)
+        folder = driver.store.production_dir(args.production)
+        if not (folder / "production.json").is_file():
+            folder = driver.store.root / "archive" / args.production
+        if not (folder / "production.json").is_file():
+            raise SystemExit("活动或归档目录里都没有这一期生产")
+        with (folder / "driver.lock").open("a+b") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise SystemExit("该期驱动仍在运行，等驱动退出后再对账") from exc
+            record = read_json(folder / "production.json")
+            try:
+                count = driver.budget(record).reconcile(args.production, charged=args.outcome == "charged", entry_id=args.entry_id)
+            except ValueError as exc:
+                raise SystemExit(str(exc)) from exc
+            driver.log(args.production, "budget.reconciled", event_directory=folder, outcome=args.outcome, entries=count,
+                       entryId=args.entry_id)
     elif args.from_last_request:
         record = driver.store.production(args.production)
         folder = driver.store.gate_dir(args.production, "l1.english-review") / "decisions"

@@ -19,27 +19,36 @@ function mirrorGate(state = 'open', revision = 1, lastDecision = null) {
   };
 }
 
-function setup({ time = Date.UTC(2026, 10, 29) } = {}) {
-  const docs = { productions: new Map(), gates: new Map(), decisions: new Map() };
+function setup({ time = Date.UTC(2026, 10, 29), reviewers = ['Me@Example.com'] } = {}) {
+  const docs = { productions: new Map(), gates: new Map(), decisions: new Map(), receipts: new Map() };
   docs.productions.set(PRODUCTION, { indexJson: JSON.stringify({ schemaVersion: 'sermon-review-index-v1', production: PRODUCTION, gates: [] }), syncedAt: '2026-11-29T03:00:00Z' });
   docs.gates.set(gateKey(PRODUCTION, GATE), mirrorGate());
   const list = (key) => [...docs.decisions.values()].filter((d) => d.gateKey === key).map((d) => structuredClone(d));
+  let transactions = Promise.resolve();
+  let dataReads = 0;
   const store = {
     async latestProduction() { return [...docs.productions.keys()][0] || null; },
     async getProduction(name) { return docs.productions.get(name) || null; },
     async getGate(key) { return docs.gates.get(key) || null; },
+    async getDecision(id) { return docs.decisions.get(id) || null; },
+    async getReceipt(key, id) { return docs.receipts.get(`${key}~${id}`) || null; },
     async listDecisions(key) { return list(key); },
-    async readData() { return { rows: [{ id: 's0001' }] }; },
+    async readData() { dataReads++; return { rows: [{ id: 's0001' }] }; },
     async signedUrl(object) { return `https://storage.googleapis.com/bucket/${object}?sig=1`; },
-    async transaction(callback) {
-      const created = [];
-      const result = await callback({
-        async getDecision(id) { return docs.decisions.get(id) || null; },
-        async getGate(key) { return docs.gates.get(key) || null; },
-        async listDecisions(key) { return list(key); },
-        createDecision(id, value) { assert.equal(docs.decisions.has(id), false); created.push([id, value]); },
+    transaction(callback) {
+      const result = transactions.then(async () => {
+        const writes = [];
+        const accepted = await callback({
+          async getDecision(id) { return docs.decisions.get(id) || null; },
+          async getGate(key) { return docs.gates.get(key) || null; },
+          async listDecisions(key) { return list(key); },
+          createDecision(id, value) { writes.push(() => docs.decisions.set(id, structuredClone(value))); },
+          claimGate(key, activeDecision) { writes.push(() => Object.assign(docs.gates.get(key), { activeDecision })); },
+        });
+        for (const write of writes) write();
+        return accepted;
       });
-      for (const [id, value] of created) docs.decisions.set(id, structuredClone(value));
+      transactions = result.catch(() => {});
       return result;
     },
   };
@@ -47,19 +56,19 @@ function setup({ time = Date.UTC(2026, 10, 29) } = {}) {
   const identities = new Map();
   const service = createService({
     store, now: () => clock.now, random: (n) => Buffer.alloc(n, 7),
-    config: { origin: ORIGIN, oauthClientId: 'id.apps.googleusercontent.com', reviewers: ['Me@Example.com'] },
+    config: { origin: ORIGIN, oauthClientId: 'id.apps.googleusercontent.com', reviewers },
     secrets: { sessionKey: () => KEY },
     verifyGoogleCode: async (code) => identities.get(code),
   });
   const session = (email = 'me@example.com', exp = clock.now + 3600000) => `__session=${signToken(KEY, { t: 'session', email, name: 'Me', exp })}`;
   const call = (request) => service({ method: 'GET', query: {}, ...request });
-  return { service, call, docs, clock, identities, session };
+  return { service, call, docs, clock, identities, session, get dataReads() { return dataReads; } };
 }
 
 function decision(overrides = {}) {
   return { schemaVersion: 'sermon-review-decision-v1', gateId: GATE, kind: 'english', production: PRODUCTION, locale: null,
     revision: 1, bindings: { ...BINDINGS }, verdict: 'approved', checks: {}, payload: { edits: [] }, note: '',
-    idempotencyKey: 'key-0000000000000001', client: { submittedAt: '2026-11-29T04:00:00Z', userAgent: 'test' }, ...overrides };
+    idempotencyKey: 'key-0000000000000001', client: { submittedAt: '2026-11-29T04:00:00Z', userAgent: 'test', viewer: { login: 'me@example.com', source: 'google' } }, ...overrides };
 }
 
 const post = (t, body, extra = {}) => t.call({ method: 'POST', path: '/api/decisions', origin: ORIGIN, contentType: 'application/json',
@@ -86,6 +95,7 @@ test('next after sign-in stays on this site', () => {
 test('every data route needs a reviewer session', async () => {
   const t = setup();
   await rejects(t.call({ path: '/api/gates' }), 401, 'login_required');
+  await rejects(t.call({ path: '/api/decision', query: { production: PRODUCTION, gate: GATE } }), 401, 'login_required');
   await rejects(t.call({ path: '/api/gate', query: { production: PRODUCTION, gate: GATE } }), 401, 'login_required');
   await rejects(t.call({ path: `/files/${PRODUCTION}/${GATE}/clips/s0001.wav` }), 401, 'login_required');
   await rejects(t.call({ path: '/api/gates', cookie: t.session('stranger@example.com') }), 401, 'login_required');
@@ -198,4 +208,71 @@ test('unknown routes are 404', async () => {
   const t = setup();
   await rejects(t.call({ path: '/api/other', cookie: t.session() }), 404, 'not_found');
   await rejects(t.call({ method: 'DELETE', path: '/api/decisions', cookie: t.session() }), 404);
+});
+
+test('browser submissions are bound to the displayed reviewer and frozen decision content', async () => {
+  const t = setup({ reviewers: ['me@example.com', 'other@example.com'] });
+  const original = decision();
+  const other = { ...original.client, viewer: { login: 'other@example.com', source: 'google' } };
+  await rejects(post(t, decision({ client: { submittedAt: 'before', userAgent: 'test' } })), 409, 'reviewer_required');
+  await rejects(post(t, original, { cookie: t.session(other.viewer.login) }), 409, 'reviewer_changed');
+  const first = await post(t, original);
+  assert.deepEqual([first.json.revision, first.json.verdict, first.json.reviewer], [1, 'approved', 'Me']);
+  await rejects(post(t, decision({ client: other }), { cookie: t.session(other.viewer.login) }), 409, 'idempotency_conflict');
+  await rejects(post(t, decision({ verdict: 'changes_requested', note: 'different choice' })), 409, 'idempotency_conflict');
+  const retry = await post(t, decision({ client: { ...original.client, submittedAt: 'later', userAgent: 'new client' } }));
+  assert.deepEqual(first.json, retry.json);
+  assert.equal(t.docs.decisions.size, 1);
+});
+
+test('cloud transactions reserve one gate for different simultaneous submission IDs', async () => {
+  const t = setup();
+  const submissions = await Promise.allSettled([post(t, decision()), post(t, decision({ idempotencyKey: 'another-idempotency-key' }))]);
+  assert.equal(submissions.filter((r) => r.status === 'fulfilled').length, 1);
+  const failed = submissions.find((r) => r.status === 'rejected');
+  assert.equal(failed.reason.code, 'not_open');
+  const [id] = [...t.docs.decisions.keys()];
+  assert.deepEqual(t.docs.gates.get(gateKey(PRODUCTION, GATE)).activeDecision, { revision: 1, decisionId: id });
+});
+
+test('recorded decisions hold the gate and their ID returns the original revision after reopening', async () => {
+  const t = setup();
+  const key = gateKey(PRODUCTION, GATE);
+  const first = await post(t, decision());
+  const receiptQuery = { production: PRODUCTION, gate: GATE, decisionId: first.json.decisionId };
+  const stored = t.docs.decisions.get(first.json.decisionId);
+  const localId = 'd-20261129T040000-1234abcd';
+  Object.assign(stored, { state: 'recorded', localDecisionId: localId });
+  delete t.docs.gates.get(key).activeDecision;  // reservation created before the gate stamp was introduced
+  let gate = await t.call({ path: '/api/gate', query: { production: PRODUCTION, gate: GATE, statusOnly: '1' }, cookie: t.session() });
+  assert.equal(gate.json.state, 'submitted');
+  assert.equal(gate.json.lastDecision.decisionId, first.json.decisionId);
+  assert.equal(Object.hasOwn(gate.json, 'data'), false);
+  assert.equal(t.dataReads, 0);
+  await rejects(post(t, decision({ idempotencyKey: 'different-idempotency-key' })), 409, 'not_open');
+
+  const applied = { ...first.json, decisionId: localId, outcome: 'applied', message: null, receiptSha256: 'f'.repeat(64) };
+  t.docs.gates.set(key, mirrorGate('applied', 1, applied));
+  // The old cloud code could accept B in the time after the Mac recorded A.
+  const bId = 'c-' + 'b'.repeat(24);
+  t.docs.decisions.set(bId, { ...stored, decisionId: bId, receivedAt: '2026-11-30T04:00:00Z',
+    revision: 1, state: 'refused', localDecisionId: null, refusal: { code: 'not_open', message: 'stale' } });
+  gate = await t.call({ path: '/api/gate', query: { production: PRODUCTION, gate: GATE }, cookie: t.session() });
+  assert.equal(gate.json.lastDecision.decisionId, localId);
+  assert.equal(gate.json.lastDecision.outcome, 'applied');
+  const duringRollout = await t.call({ path: '/api/decision', query: receiptQuery, cookie: t.session() });
+  assert.equal(duringRollout.json.outcome, 'applied', 'the new API can read the current old-format mirror');
+
+  t.docs.receipts.set(`${key}~${localId}`, applied);
+  t.docs.gates.set(key, mirrorGate('open', 2));
+  const old = await t.call({ path: '/api/decision', query: receiptQuery, cookie: t.session() });
+  assert.equal(old.json.decisionId, first.json.decisionId);
+  assert.deepEqual([old.json.revision, old.json.outcome, old.json.receiptSha256], [1, 'applied', 'f'.repeat(64)]);
+  const repeat = await post(t, decision());
+  assert.deepEqual(old.json, repeat.json);
+  const refused = await t.call({ path: '/api/decision', query: { ...receiptQuery, decisionId: bId }, cookie: t.session() });
+  assert.deepEqual([refused.json.decisionId, refused.json.outcome], [bId, 'rejected_stale']);
+  await rejects(t.call({ path: '/api/decision', query: { ...receiptQuery, gate: 'l1.another-gate' }, cookie: t.session() }), 404, 'unknown_decision');
+  const second = await post(t, decision({ revision: 2, idempotencyKey: 'second-revision-submission' }));
+  assert.equal(second.json.revision, 2);
 });

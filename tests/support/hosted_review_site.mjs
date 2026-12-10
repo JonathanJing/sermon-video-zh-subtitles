@@ -33,6 +33,7 @@ const store = {
   async latestProduction() { return [...docs.productions.keys()].pop() || null; },
   async getProduction(name) { return copy(docs.productions.get(name)) || null; },
   async getGate(key) { return copy(docs.gates.get(key)) || null; },
+  async getReceipt(key, id) { const doc = docs.decisions.get(`${key}~${id}`); return doc ? copy(doc.receipt) : null; },
   async listDecisions(key) { return decisionsOf(key); },
   async createEvents(list) {
     let made = 0;
@@ -56,13 +57,18 @@ const store = {
   async readData(sha256) { return JSON.parse(docs.objects.get(`objects/${sha256}.json`).bytes.toString("utf8")); },
   async signedUrl(object) { return `/admin/object?name=${encodeURIComponent(object)}`; },
   async transaction(callback) {
-    const fresh = [];
+    const fresh = [], claimed = [];
     const result = await callback({
       async getDecision(id) { return copy(docs.decisions.get(id)) || null; },
       async getGate(key) { return copy(docs.gates.get(key)) || null; },
       async listDecisions(key) { return decisionsOf(key); },
       createDecision(id, value) { if (docs.decisions.has(id)) throw new Error("exists"); fresh.push([id, value]); },
+      claimGate(key, activeDecision) { claimed.push([key, activeDecision]); },
     });
+    for (const [key, activeDecision] of claimed) {
+      const gate = docs.gates.get(key);
+      if (gate) gate.activeDecision = copy(activeDecision);
+    }
     for (const [id, value] of fresh) { docs.decisions.set(id, copy(value)); created.decisions.push(id); }
     return result;
   },
@@ -80,6 +86,8 @@ const admin = {
   put_gate: ({ key, fields }) => { docs.gates.set(key, { ...(docs.gates.get(key) || {}), ...fields }); },
   put_object: ({ name, base64, contentType }) => { if (!docs.objects.has(name)) docs.objects.set(name, { bytes: Buffer.from(base64, "base64"), contentType }); },
   queued_decisions: () => queued(docs.decisions, created.decisions),
+  // The Mac publishes what it did with a decision as a receipt under reviewDecisions/<gateKey>~<decisionId>.
+  put_receipt: ({ key, fields }) => { docs.decisions.set(key, { ...(docs.decisions.get(key) || {}), ...fields }); },
   mark_decision: ({ id, fields }) => { if (!docs.decisions.has(id)) throw new Error("no such decision"); Object.assign(docs.decisions.get(id), fields); },
   queued_events: ({ limit }) => queued(docs.events, created.events).slice(0, limit),
   mark_event: ({ id, fields }) => { if (!docs.events.has(id)) throw new Error("no such event"); Object.assign(docs.events.get(id), fields); },

@@ -67,6 +67,27 @@ class ReadingPdfArchiveTest(unittest.TestCase):
         self.assertEqual(local.parent.parent, self.cfg.run_dir("zh-Hans"))
         self.assertFalse(local.exists())  # the destination is named, not created, here
 
+    def test_pdf_readback_failure_is_separate_from_the_release_checks(self):
+        stage2 = Path(self.tmp.name) / "stage2"
+        public = stage2 / "public"
+        paths = [*self.mod.contract.CATALOG_FILES.values(),
+                 *(f"releases-v2/{self.cfg.page_id}/{locale}.json" for locale in self.cfg.locales),
+                 f"english-reference/{self.cfg.page_id}.json", f"downloads/{self.cfg.page_id}.json",
+                 f"pdf/{self.cfg.page_id}/zh-hans-en-reading.pdf"]
+        for path in paths:
+            target = public / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(path.encode())
+
+        def read(url):
+            path = url.removeprefix(self.cfg.origin() + "/")
+            return (404, b"") if path.startswith("pdf/") else (200, (public / path).read_bytes())
+
+        with mock.patch.object(self.mod, "reader", read):
+            outcome = self.mod.cmd_readback(self.cfg, stage2)
+        self.assertTrue(outcome["ok"])
+        self.assertEqual(outcome["readingPdf"]["status"], "unverified")
+
     def test_bucket_override_and_unsafe_title(self):
         os.environ["TONGXING_ARTIFACT_BUCKET"] = "my-bucket"
         self.cfg.title = "耶稣 / 必再来"

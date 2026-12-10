@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261208-mlx-pr1696",
+  "runs": [
+    {
+      "label": "evidence",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/sentence-first-agent/20261208-mlx-pr1696/final/evidence",
+      "skipped": {}
+    }
+  ],
+  "files": [
+    {
+      "run": "evidence",
+      "path": "merge-receipt.json",
+      "kind": "whole",
+      "bytes": 1362,
+      "truncated": false,
+      "sha256": "e9ab3714aca4bf65106fe12024df165f332d7aed72a347c40f1658f84e2fc323",
+      "redactions": {}
+    },
+    {
+      "run": "evidence",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 273,
+      "truncated": false,
+      "sha256": "9ee64cb6dd98706693423b66a6e2749a0bc4bc29cc5338bfd95339d6986f4295",
+      "redactions": {}
+    },
+    {
+      "run": "evidence",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 3264,
+      "truncated": false,
+      "sha256": "a88112c416be32e0533dc8d0013d7724979407b7abc1c471e671acb8b4e9f136",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

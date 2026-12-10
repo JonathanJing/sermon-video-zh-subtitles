@@ -107,7 +107,7 @@ async function main() {
   const draft = createDraft(gate), saved = draft.load();
   const keep = () => draft.save({ decision: decision.state(), seenLate: [...seenLate] });
   for (const key of (saved && saved.seenLate) || []) if (late().some(item => item.key === key)) seenLate.add(key);
-  decision = setupDecision(gate, { collect, onChange: () => decision && keep() });
+  decision = setupDecision(gate, { collect, draft, onChange: () => decision && keep() });
   if (saved) decision.restore(saved.decision);
   renderLate();
   decision.refresh();

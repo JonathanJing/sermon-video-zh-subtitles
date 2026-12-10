@@ -1,6 +1,6 @@
-# 双人播客制作规范
+# 播客制作规范（双人及多人）
 
-状态：2026-10-21 起，新的双人（两位讲员对谈）播客按本页制作。交付类型为 `four_layer_release`，不是 `live_session`。本页只写双人播客和单讲员周更的不同之处；四层名称、门禁、模型、预算和质检规则以各自的主文档为准，本页不抄录它们的数值。
+状态：2026-10-21 起，新的双人播客按本页制作；2026-12-08 起三人及以上也按本页，差别见「三人及以上」一节。交付类型为 `four_layer_release`，不是 `live_session`。本页只写双人播客和单讲员周更的不同之处；四层名称、门禁、模型、预算和质检规则以各自的主文档为准，本页不抄录它们的数值。
 
 2026-10-03 那一期《如果我有更多时间 · 耶稣配得》（`if-i-had-more-time-jesus-is-worthy`）保留它冻结时的身份，不按本页迁移。它暴露的问题和修复建议见[播客 Layer 1–4 复盘](reports/20261003-podcast-layer1-4-retrospective.zh.md)，本页的门禁都由那些问题倒推出来。
 
@@ -39,6 +39,22 @@
 3. **讲员音色。** 在 Registry 里逐一查两位讲员在本次各目标语言的授权用途和能力状态。没登记的讲员走下文的「新讲员音色」流程。这件事不挡 Layer 1 和 Layer 2。
 4. **发布计划。** 写明目标语言、每种语言用人工审核还是机器质检豁免、只发音频还是也发视频（视频要遵守发行合同的文件数配置），以及多语言页面要不要等齐了再一起发。
 5. **预算。** 按运行配置为当前阶段写预算文件。付费阶段没有已批准的预算就不派发。
+
+## 三人及以上
+
+2026-12-08 的圣诞第一期（Eric Geiger · John Thomas · Esther Chung）是第一次三人生产。四层合同不变，下面这些和双人不同；没有提到的部分照双人做法。
+
+| 环节 | 双人 | 三人及以上 |
+|---|---|---|
+| 匿名标签归属 | 用 API 的已知声音参考直接点名 | 已知讲员仍用参考音；新讲员没有参考音，按**中位基频**把匿名标签聚到一簇，再由人确认。用 `experiments/sentence-first-agent/speaker_route.py`：它测每个标签的基频、按锚点匹配、拒绝在还有标签未定人时继续，并写出 `speaker-route.json`（标签、基频、样本数、映射依据、逐句归属、待确认队列、输入哈希） |
+| 路由收据 | `sermon-podcast-speaker-route-v1`（未在 dev） | `sentence-first-speaker-route-v1`：`status=proposed` 直到有人签字；签了才写 `confirmedBy`/`confirmedAt` |
+| 句表切分 | 换人处切开 | 同双人；三人抢话更多，`--min-share 0.8` 下的待确认句会明显变多（本期 24 句 / 620 句） |
+| Layer 3 渲染 | 每语两位讲员各一路 | 每语 N 路；本机仍然单路串行（`render_lock`），一位讲员一个 checkpoint，按 `--only-speaker` 分开跑 |
+| 时长预算 | 按讲员分别拟合 | 同双人，但句数按人分摊后每人的语速样本更少，`build_speech` 的 `budget` 只能当粗估 |
+| 页面披露 | 两位讲员 + 各自审核状态 | 讲员栏写全 N 位；「AI 合成配音」说明写 N 位；徽章文案要与听审收据一致（`sfa_publish preflight` 现在会核对，见下） |
+| 训练 | 已登记讲员复用 checkpoint | 新讲员按下面的「新讲员音色」走；训练入口 `experiments/sentence-first-agent/train_speaker_voice.py`（本地盘暂存、固定 seed、写训练报告） |
+
+**徽章与听审收据必须一致。** `sfa_publish.py preflight` 会读审核收据的 `reviewMode` 与 `advancedAuthorizationLocales`：整轨听完的语言，徽章要写「已人工审核 / 검토 완료 / revisión」；没有整轨听审的语言要写「提前授权 / 승인 배포 / autorizada」。2026-12-08 上线时三条整轨都听完，韩语和西语徽章却写成了「用户批准发布」，检查补上后才被发现；旧配置可用 `--allow-badge-mismatch` 放行。
 
 ## Layer 1：英文源文、说话人与锚点
 
@@ -158,7 +174,7 @@ PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisper
 
 | 需要的能力 | 现状 | 跟踪 |
 |---|---|---|
-| 说话人区分作为 Layer 1 的独立 producer | 仓库已有 `assign_speakers.py`；区分模型仍是试跑，不是正式 producer | 新增项（待登记） |
+| 说话人区分作为 Layer 1 的独立 producer | 仓库已有 `assign_speakers.py`；区分模型仍是试跑，不是正式 producer。2026-12-08 起标签归属有 `speaker_route.py`（基频匹配 + 人工签字 + `sentence-first-speaker-route-v1` 收据），但区分本身仍不是正式 producer | `DEV-POD-001` |
 | 映射收据的正式入口 | 2026-12-01 起走审核页 `sfa_review.py`（决定 → 哈希核对 → 逐语句表 → `sentence-first-speaker-mapping-v1` 收据）；对话收据仍可用 | `DEV-POD-001` |
 | 说话人路由和按讲员切锚点 | `codex/stage2-activation-packet` 上有 `sermon-podcast-speaker-route-v1`；dev 上没有 | `DEV-L3-001/004`、`DEV-DIAG-017`（复盘 F01、R06） |
 | 多讲员 speech job、双 worker 渲染、播客音频包 | 同一分支上有 job v3/v4-podcast、dual-worker manifest、audio package v2/v3-podcast；dev 的 renderer 和 Spark 8×8 路径都拒绝多讲员 | 同上 |

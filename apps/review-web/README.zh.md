@@ -46,18 +46,20 @@ python3 -m http.server 8797 --bind 127.0.0.1 -d apps/review-web
 
 ## 与生产机的接口
 
-不带 `demo` 参数时，页面用相对地址访问同源的三个接口，由 [`tools/ops/review_gate_server.py`](../../tools/ops/review_gate_server.py) 提供：
+不带 `demo` 参数的页面通过下表中的同源接口与 [`tools/ops/review_gate_server.py`](../../tools/ops/review_gate_server.py) 通信。
 
 | 请求 | 返回或提交 |
 |---|---|
 | `GET api/gates?production=<名称>` | 总览，[`sermon-review-index-v1`](../../schemas/sermon-review-index-v1.schema.json) |
-| `GET api/gate?production=<名称>&gate=<步骤>` | 一个审核任务，[`sermon-review-gate-v1`](../../schemas/sermon-review-gate-v1.schema.json)；媒体文件在任务的 `assetsBase` 下 |
-| `POST api/decisions` | 一个决定，[`sermon-review-decision-v1`](../../schemas/sermon-review-decision-v1.schema.json)；返回决定编号、提交人和处理状态 |
-
+| `GET api/gate?production=<名称>&gate=<步骤>` | 一个审核任务，[`sermon-review-gate-v1`](../../schemas/sermon-review-gate-v1.schema.json)。媒体文件在 `assetsBase` 下。页面检查最新状态时用 `statusOnly=1`，省去逐条内容 |
+| `POST api/decisions` | 一个决定，[`sermon-review-decision-v1`](../../schemas/sermon-review-decision-v1.schema.json)。服务核对页面上的审核身份与当前会话，返回已保存的决定摘要 |
+| `GET api/decision?production=<名称>&gate=<步骤>&decisionId=<编号>` | 按编号查询原决定的审核人、版本、结论和处理状态，步骤打开新版后仍可查询 |
 | `POST api/events` | 一批审核事件（[`sermon-review-event-v1`](../../schemas/sermon-review-event-v1.schema.json)），`{production, gate, events}`；返回存下的和拒收的事件编号。只有身份和格式会让事件被拒收，步骤已提交、出了新版本都照存 |
 | `GET api/events?production=<名称>&gate=<步骤>&cursor=<游标>` | 游标之后所有审核者的事件，带审核人代号和内容键；`more` 为真时接着读 |
 
 页面提交的是决定，不是收据：生产机核对决定里的哈希与当前文件一致后才生成收据。媒体接口需要支持 Range 请求，否则 iPhone 上音频可能无法播放或拖动。
+
+草稿按审核账号和内容版本隔离。同一账号打开多个标签页时，各页分别保存，并在检测到其他标签页写入时提示核对。网络断开或服务器没有返回可核对的摘要时，同一标签页保留这次提交的原始内容，重试沿用同一个提交编号。步骤关闭或换版时，页面会保留草稿并停止继续提交旧版。
 
 ## 逐步保存与多人同时审核
 

@@ -2,6 +2,7 @@
 //   reviewProductions/{production}   written by the Mac's sync: indexJson, syncedAt, updatedAt
 //   reviewGates/{production~gateId}   written by the Mac's sync: gateJson, lastDecisionJson, dataSha256, assets
 //   reviewDecisions/{decisionId}      created here as `queued`; the Mac moves it to recorded or refused
+//   reviewDecisions/{gateKey~localDecisionId}  read-only result mirrored from the production machine
 //   reviewEvents/{production~gateId~eventId~hash}
 //                                     a review event. Created here as `queued` (eventJson, reviewer, queue = the step);
 //                                     the Mac adds its record (recordJson, seq, order) or creates the document itself
@@ -15,6 +16,7 @@ export const eventOrder = (key, seq) => `${key}#${String(seq).padStart(9, '0')}`
 
 export function firestoreStore(db, bucket, { signedUrlMinutes = 360 } = {}) {
   const dataCache = new Map();
+  const decision = (id) => db.doc(`reviewDecisions/${id}`);
   const decisions = (key) => db.collection('reviewDecisions').where('gateKey', '==', key);
   return {
     async latestProduction() {
@@ -28,6 +30,14 @@ export function firestoreStore(db, bucket, { signedUrlMinutes = 360 } = {}) {
     async getGate(key) {
       const snap = await db.doc(`reviewGates/${key}`).get();
       return snap.exists ? snap.data() : null;
+    },
+    async getDecision(id) {
+      const snap = await decision(id).get();
+      return snap.exists ? snap.data() : null;
+    },
+    async getReceipt(key, id) {
+      const snap = await decision(`${key}~${id}`).get();
+      return snap.exists ? snap.data().receipt : null;
     },
     async listDecisions(key) {
       return (await decisions(key).get()).docs.map((doc) => doc.data());
@@ -68,7 +78,7 @@ export function firestoreStore(db, bucket, { signedUrlMinutes = 360 } = {}) {
     transaction(callback) {
       return db.runTransaction(async (tx) => callback({
         async getDecision(id) {
-          const snap = await tx.get(db.doc(`reviewDecisions/${id}`));
+          const snap = await tx.get(decision(id));
           return snap.exists ? snap.data() : null;
         },
         async getGate(key) {
@@ -78,7 +88,8 @@ export function firestoreStore(db, bucket, { signedUrlMinutes = 360 } = {}) {
         async listDecisions(key) {
           return (await tx.get(decisions(key))).docs.map((doc) => doc.data());
         },
-        createDecision(id, value) { tx.create(db.doc(`reviewDecisions/${id}`), value); },
+        createDecision(id, value) { tx.create(decision(id), value); },
+        claimGate(key, activeDecision) { tx.update(db.doc(`reviewGates/${key}`), { activeDecision }); },
       }));
     },
   };

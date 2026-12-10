@@ -361,7 +361,8 @@ async function main() {
   track.src = mediaUrl(gate, data.track.audio, { seconds: data.track.seconds, hz: 330 });
   if (data.track.video && !demo) { $("video-card").hidden = false; $("video").src = mediaUrl(gate, data.track.video); }
 
-  decision = setupDecision(gate, { collect, onRefused, onChange: () => decision && saveDraft(), onSubmitted: () => { closed = true; review.clearLocal(); } });
+  decision = setupDecision(gate, { collect, draft, onRefused, onChange: () => decision && saveDraft(),
+    onSubmitted: () => { closed = true; review.clearLocal(); } });
   if (stored) decision.restore(stored.decision);
   update();
   review.start();

@@ -117,7 +117,7 @@ def test_the_same_two_reviewers_on_the_hosted_site_with_the_mac_syncing_beside_i
     assert len(pending) == 1 and pending[0]["reviewer"] == {"login": "ben@example.com", "name": "Ben", "source": "google"}
     review_events.check_decision(events.state(PRODUCTION, GATE), pending[0]["decision"], actor=None, recheck=True)
     assert store.gate(PRODUCTION, GATE)["state"] == "submitted"
-    [decision] = cloud["decisions"].values()
+    [decision] = [doc for doc in cloud["decisions"].values() if str(doc.get("decisionId", "")).startswith("c-")]  # receipts live in the same collection
     assert decision["state"] == "recorded"
 
 
