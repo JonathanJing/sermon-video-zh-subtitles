@@ -130,6 +130,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import review_events
 from review_gates import LOCALE_NAMES_EN, T, en  # text a reviewer reads: Chinese that carries its English
 from tongxing_production.delivery import snapshot_clone
 
@@ -349,6 +350,45 @@ class PublishStages:
                 **{f"release.{locale}": _sha(folder / "assets" / "releases" / f"{locale}.json") for locale in page["locales"]},
                 "humanReviewVerdictSha256": _sha(verdict)}
 
+    def upstream_late_opinions(self, record: dict) -> list[dict]:
+        """Opinions that reached an approved step after its approval and would have changed its result.
+        They were applied to nothing. The person who authorizes publishing has to have seen each of
+        them: the authorization page lists them as items to acknowledge, and the list is part of what
+        the authorization is about."""
+        events, found = review_events.EventStore(self.store), []
+        for gate in self.store.gates(record["production"]):
+            if gate["kind"] in ("publish", "confirm", "poster") or not events.enabled(gate) or gate["state"] != "applied":
+                continue
+            late = events.late(record["production"], gate["gateId"])
+            if not late["changes"]:
+                continue
+            ids = sorted(item["event"]["eventId"] for item in late["events"])
+            name = self.LOCALE_NAMES.get(gate.get("locale"), gate.get("locale"))
+            found.append({"gateId": gate["gateId"], "kind": gate["kind"], "locale": gate.get("locale"), "revision": gate["revision"],
+                          "label": T(gate["title"] + (f"（{name}）" if name and name not in gate["title"] else ""),
+                                     gate.get("titleEn") or gate["title"]),
+                          "count": len(ids), "by": sorted({item.get("actorName") or item.get("actor") for item in late["events"]}),
+                          "lastAt": max(item.get("receivedAt") or "" for item in late["events"]),
+                          "key": review_events.sha256_json(["late", gate["gateId"], gate["revision"], ids])})
+        return found
+
+    def publish_gate_bindings(self, record: dict) -> dict:
+        """What an authorization is about: the prepared files, and the late opinions its page listed.
+        A deployment is checked against the files only (publish_bindings): an opinion that arrives
+        between two deployments is announced and does not stop a release halfway."""
+        late = [item["key"] for item in self.upstream_late_opinions(record)]
+        return {**self.publish_bindings(record), "upstreamLateOpinionsSha256": review_events.sha256_json(late)}
+
+    def publish_sees_late_opinions(self, record: dict) -> None:
+        """A late opinion arrived while the authorization is waiting: open it again with the new list."""
+        try:
+            gate = self.store.gate(record["production"], "l4.publish.authorization")
+        except Exception:                                    # no authorization step yet
+            return
+        if gate["state"] == "open" and gate["bindings"] != self.publish_gate_bindings(record):
+            for stage in ("gate.publish", "wait.publish"):
+                record["stages"].pop(stage, None)
+
     def planned_deployments(self, record: dict) -> list[dict]:
         page = self.page(record)
         pid, count = page["pageId"], len(page["locales"])
@@ -411,6 +451,7 @@ class PublishStages:
                 {"key": "concurrency", "label": T("同一页面没有其他代理在改", "No other agent is changing this page"), "ok": None,
                  "detail": T("没有机器核对；线上现状在取快照之后如果变了，部署会被拒绝",
                              "No machine check; if the live site changes after the snapshot was taken, the deployment is refused")}],
+            "lateOpinions": self.upstream_late_opinions(record),
             "deliverables": planned,
             "deployments": self.planned_deployments(record),
             "afterPublish": [T("回读线上文件，再过发布完整性门禁；不过就停下并通知", "Reading the live files back, then the release integrity checks; if they fail, everything stops and a notice is sent"),
@@ -419,7 +460,7 @@ class PublishStages:
                             + [self.deliverable_line(row) for row in planned if row["n"] in NOT_AUTOMATED]}
         count = len(data["deployments"])
         gate = self.store.open_gate(record["production"], gate_id="l4.publish.authorization", kind="publish", title=T("发布授权", "Publish authorization"),
-                                    bindings=self.publish_bindings(record), data=data,
+                                    bindings=self.publish_gate_bindings(record), data=data,
                                     summary=T(f"{page['pageId']} · {page['environment']} · {count} 次部署", f"{page['pageId']} · {page['environment']} · {count} deployments"))
         self.notice(record, "gate.opened", kind="publish", gate_id="l4.publish.authorization", revision=gate["revision"],
                     pageId=page["pageId"], deployments=len(data["deployments"]))
@@ -430,10 +471,18 @@ class PublishStages:
 
     def apply_publish(self, record: dict, item: dict) -> tuple[str, str]:
         decision, folder = item["decision"], self.publish_dir(record)
-        if decision["bindings"] != self.publish_bindings(record):
+        files, late = self.publish_bindings(record), self.upstream_late_opinions(record)
+        if {name: decision["bindings"].get(name) for name in files} != files:
             raise self.Error("stale", T("准备好的快照、release 或听审结论在提交后变了", "The prepared snapshot, release or track decisions changed after the decision was submitted"))
-        planned = [row["n"] for row in self.planned_deployments(record)]
         payload = decision["payload"]
+        # An authorization covers the late opinions its sender was shown and acknowledged, and no others:
+        # one that arrived after the page was loaded reopens the step with the new list.
+        if (decision["bindings"].get("upstreamLateOpinionsSha256") != review_events.sha256_json([entry["key"] for entry in late])
+                or sorted(payload.get("acknowledgedLateOpinions") or []) != sorted(entry["key"] for entry in late)):
+            raise self.Error("stale", T("提交之后，已批准的步骤又收到了新的审核意见；发布授权按现在的清单重开",
+                                        "After this was sent, an approved step received a new review opinion; the publish authorization reopens with the current list"),
+                             event="decision.reopened_by_review")
+        planned = [row["n"] for row in self.planned_deployments(record)]
         page = self.page(record)
         if (sorted(payload.get("authorizedDeployments") or []) != planned or payload.get("pageId") != page["pageId"]
                 or payload.get("intentId") != decision["bindings"]["publishIntentId"]
@@ -444,9 +493,11 @@ class PublishStages:
         pdf_paths = list(reading_pdf_paths(page["pageId"]))
         approved_pdf_paths = pdf_paths if all(path in second.get("changes", []) for path in pdf_paths) else []
         path = self.store.production_dir(record["production"]) / "publish-authorization.json"
-        _write(path, {"schemaVersion": "weekly-auto-publish-authorization-v2", "intentId": payload["intentId"], "pageId": payload["pageId"],
-                      "environment": payload["environment"], "authorizedDeployments": planned, "bindings": decision["bindings"],
+        _write(path, {"schemaVersion": "weekly-auto-publish-authorization-v3", "intentId": payload["intentId"], "pageId": payload["pageId"],
+                      "environment": payload["environment"], "authorizedDeployments": planned, "bindings": files,
                       "readingPdfPaths": approved_pdf_paths,
+                      # opinions that arrived after an upstream approval: seen by the person authorizing, applied to nothing
+                      "acknowledgedLateOpinions": [{name: entry[name] for name in ("gateId", "kind", "locale", "revision", "count", "by", "key")} for entry in late],
                       "humanApproval": True, "decisionId": item["decisionId"], "authorizedBy": item["reviewer"], "authorizedAt": item["receivedAt"],
                       "authority": self.config["authorizations"]["pageDecisions"]})
         self.intent(record, authorization={"decisionId": item["decisionId"], "by": item["reviewer"], "at": item["receivedAt"], "deployments": planned})
@@ -689,12 +740,20 @@ class PublishStages:
                           {"key": "english", "label": T("英文对照显示", "The English reference shows"), "required": False},
                           {"key": "app", "label": T("App 里能看到本页", "The page appears in the app"), "required": False}],
                 "notDelivered": [self.deliverable_line(row) for row in self.deliverables_as_planned(record, intent["deliverables"]) if not row["deliver"]]}
+        bindings = {"publishIntentId": intent["id"], "publishGateJsonSha256": _sha(folder / "publish-gate.json")}
         pdf = (_read(folder / "readback.json", {}) or {}).get("readingPdf", {})
         if "zh-Hans" in page["locales"] and pdf.get("status") != "verified":
             data["notDelivered"].append(T("阅读版 PDF 尚未确认上线。页面与 release 已通过发布检查。",
                                           "The reading PDF has no confirmed publication. The page and release passed their publishing checks."))
+        events, index = self.review_events_for("confirm"), None
+        if events:
+            # One answer per language and item, about these published files: reviewers can each take a
+            # language, and the page shows who looked at what. An item nobody answered is normal by default.
+            offered = [{"id": f"{locale}:{item['key']}", "default": "default_ok", "about": bindings, "allowed": ["ok", "problem"]}
+                       for locale in page["locales"] for item in data["items"]]
+            index = review_events.fields_table(data, offered, review_events.EventStore(self.store).indexes(record["production"], "l4.device-confirm"))
         gate = self.store.open_gate(record["production"], gate_id="l4.device-confirm", kind="confirm", title=T("发布后确认", "After-publish check"),
-                                    bindings={"publishIntentId": intent["id"], "publishGateJsonSha256": _sha(folder / "publish-gate.json")}, data=data,
+                                    bindings=bindings, data=data, events=events, index=index,
                                     summary=T(f"{page['pageId']} 已上线，请在手机上确认", f"{page['pageId']} is live; please confirm on a phone"))
         self.notice(record, "gate.opened", kind="confirm", gate_id="l4.device-confirm", revision=gate["revision"], pageId=page["pageId"])
         return "done"
@@ -708,11 +767,20 @@ class PublishStages:
         if decision["bindings"] != {"publishIntentId": intent["id"], "publishGateJsonSha256": _sha(folder / "publish-gate.json")}:
             raise self.Error("stale", T("发布检查的结果在提交后变了", "The release check result changed after the decision was submitted"))
         path = self.store.production_dir(record["production"]) / "device-confirmation.json"
+        answered = self.fields_review(record, item)
+        looked = {}                                          # locale -> item -> who looked, what they saw, on which device
+        for field in (answered or {}).get("fields", []):
+            locale, _, key = field["id"].partition(":")
+            if field["answers"]:
+                looked.setdefault(locale, {})[key] = {"value": field["value"], "answers": field["answers"]}
+        people = sorted({answer["actor"] for items in looked.values() for entry in items.values() for answer in entry["answers"]})
         _write(path, {"schemaVersion": "weekly-auto-device-confirmation-v1", "pageId": self.page(record)["pageId"], "intentId": intent["id"],
                       "humanApproval": True, "checks": decision.get("checks") or {}, "items": decision["payload"], "note": decision.get("note"),
                       "decisionId": item["decisionId"], "confirmedBy": item["reviewer"], "confirmedAt": item["receivedAt"],
                       "authority": self.config["authorizations"]["pageDecisions"],
-                      "scope": "这位审核人在自己的设备上看过页面；不是现场验收，也不是 App 商店版本的验收"})
+                      **({"reviewEvents": {"lookedAt": looked, "reviewers": people, "evidence": answered["evidence"]}} if answered else {}),
+                      "scope": ("每一项由列出的审核人在各自的设备上看过，没有人回答的项目按默认正常记录；不是现场验收，也不是 App 商店版本的验收" if looked
+                                else "这位审核人在自己的设备上看过页面；不是现场验收，也不是 App 商店版本的验收")})
         self.intent(record, confirmation={"decisionId": item["decisionId"], "by": item["reviewer"], "at": item["receivedAt"]})
         return _sha(path), T("完成", "done")
 

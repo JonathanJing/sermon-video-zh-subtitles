@@ -61,6 +61,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "development"))
 import notify  # noqa: E402
 import run_journal  # noqa: E402
 import production_notices as notices  # noqa: E402
+import review_events  # noqa: E402
 import review_gates  # noqa: E402
 from review_gates import T  # noqa: E402  (text a reviewer reads: Chinese that carries its English)
 from review_gate_server import tailnet_name  # noqa: E402
@@ -109,6 +110,7 @@ NEXT_AFTER_TRACKS = T("发布授权（还没有自动化，按 runbook 第 10 �
 def locale_name(locale: str) -> T:
     return T(notices.LOCALE_NAMES.get(locale, locale), review_gates.LOCALE_NAMES_EN.get(locale, locale))
 SUFFIX = {"zh-Hans": "zh", "ko": "ko", "es": "es"}
+NOTICE_GAP_MINUTES = 10                        # one notice per step and kind within this long (several reviewers on one step)
 LOCALE_STAGES = ("l3.tts.", "l3.repair.", "l3.finish.", "l3.sync.", "gate.track.")   # one of each per language, in kickoff order
 LAG_THRESHOLD = 8.0
 
@@ -762,8 +764,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                      {"label": T("发布后确认", "After-publish check"), "when": T("发布之后", "after publishing"), "effort": T("约 10 分钟", "about 10 minutes")}]}
         summary = T("整期 · 三语 · 同步 · 正式页" + ("" if row else " · 标题表里没有这一周"),
                     "Full sermon · three languages · synced · public page" + ("" if row else " · this week is not in the title table"))
+        events, index = self.review_events_for("decisions"), None
+        if events:
+            # Each answer is kept under a key that holds what the page offered: when the title table or a
+            # default changes, the other answers stay and only that one is asked again.
+            offered = review_events.kickoff_offers(data)
+            index = review_events.fields_table(data, offered, review_events.EventStore(self.store).indexes(record["production"], "l0.decisions"))
         gate = self.store.open_gate(record["production"], gate_id="l0.decisions", kind="decisions", title=T("开工确认", "Kickoff decisions"), summary=summary,
-                                    bindings=self.kickoff_bindings(record), data=data, assets_root=assets)
+                                    bindings=self.kickoff_bindings(record), data=data, assets_root=assets, events=events, index=index)
         record["episode"].update(title=(row or {}).get("titles", {}).get("zh-Hans"),
                                  speaker=next((o["label"] for o in speakers if o["value"] == speaker_id), speaker_id))
         self.notice(record, "gate.opened", kind="decisions", gate_id="l0.decisions", revision=gate["revision"],     # each version is announced
@@ -1047,14 +1055,32 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         self.step(record, "英文审核数据", command)
         return "done"
 
+    def review_events_for(self, kind: str) -> dict | None:
+        """Whether steps of this kind save each reviewer's actions as they happen, and under which policy
+        (config review.events; docs/design/multi-reviewer-review-events.zh.md)."""
+        settings = (self.config.get("review") or {}).get("events") or {}
+        if kind not in (settings.get("kinds") or []):
+            return None
+        return {"enabled": True, "policy": dict(settings.get("policy") or {})}
+
     def stage_gate_english(self, record: dict) -> str:
         run = self.source_run(record)
         manifest = read_json(run / "layer1" / "candidate" / "anchor-manifest.json")
         data = read_json(run / "review" / "english" / "rows.json")
         data["video"] = "source/episode.mp4" if (run / "source" / "episode.mp4").is_file() else None
         flagged = sum(1 for row in data["rows"] if row["flags"])
+        events, index = self.review_events_for("english"), None
+        if events:
+            # content keys, computed here and nowhere else; and what each new sentence came from
+            # A table that was aligned again after an edit has every sentence timed anew. An edge that moved
+            # less than what the alignment itself calls "moved" is the same edge: the sentence keeps its key.
+            before = review_events.EventStore(self.store).indexes(record["production"], "l1.english-review")
+            index = review_events.english_table(data, manifest, read_json(run / "layer1" / "candidate" / "scripture.json"),
+                                                record["source"]["sha256"], earlier=before[-1] if before else None,
+                                                tolerance_ms=int(round(float(self.config["transcription"].get("realignReviewSeconds", 0.3)) * 1000)))
+            review_events.prepare_revision(self.store, record["production"], "l1.english-review", "english", data, index)
         gate = self.store.open_gate(record["production"], gate_id="l1.english-review", kind="english", title=T("英文表批准", "English transcript approval"),
-                                    bindings=self.english_bindings(record, manifest),
+                                    bindings=self.english_bindings(record, manifest), events=events, index=index,
                                     data=data, assets_root=run / "review" / "english", summary=T(f"{len(data['rows'])} 句 · {flagged} 句有标记", f"{len(data['rows'])} sentences · {flagged} flagged"))
         self.notice(record, "gate.opened", kind="english", gate_id="l1.english-review", revision=gate["revision"],
                     units=len(data["rows"]), flagged=flagged, minutes=max(10, min(30, round(flagged * 0.3))))
@@ -1972,8 +1998,15 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 "rows": rows}
         flagged = sum(1 for row in rows if row["flags"])
         gate_id = f"l3.review.{locale}"
+        events, index = self.review_events_for("track"), None
+        if events:
+            # Content keys, computed here and nowhere else. A sentence's audio key is the hash of its own WAV, so
+            # listening recorded on an earlier version of the track still counts for every sentence not dubbed again.
+            index = review_events.track_table(
+                data, {row["id"]: sha256_file(run / row["dub"]) for row in rows if row["dub"]}, data["track"]["reviewMp3Sha256"],
+                review_events.EventStore(self.store).indexes(record["production"], gate_id))
         gate = self.store.open_gate(record["production"], gate_id=gate_id, kind="track", locale=locale, title=T("整轨听审", "Audio track review"),
-                                    bindings=self.track_hashes(run), data=data, assets_root=run,
+                                    bindings=self.track_hashes(run), data=data, assets_root=run, events=events, index=index,
                                     summary=T(f"{clock_text(summary['trackSeconds'])} · {flagged} 句有标记 · 最大落后 {summary['maxLagSeconds']:.1f} 秒",
                                               f"{clock_text(summary['trackSeconds']).en} · {flagged} flagged · largest lag {summary['maxLagSeconds']:.1f} s"))
         self.notice(record, "gate.opened", kind="track", locale=locale, gate_id=gate_id, revision=gate["revision"],
@@ -1983,13 +2016,44 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def stage_wait_tracks(self, record: dict) -> str:
         return self.wait_for(record, [f"l3.review.{locale}" for locale in self.kickoff(record)["decisions"]["locales"]])
 
+    def events_review(self, record: dict, item: dict) -> dict | None:
+        """What a decision from a page that saves review events rested on: the state computed here from
+        everyone's events, as `check_against_events` recorded it. None for a decision from a page without
+        events, whose listening is what that one page measured."""
+        decision = item["decision"]
+        if (decision["payload"].get("approval") or {}).get("mode") != "events":
+            return None
+        folder = self.store.gate_dir(record["production"], decision["gateId"])
+        path = folder / f"review-evidence-{item['decisionId']}.json"
+        if path.is_file():
+            kept = read_json(path)
+            return {"listening": kept["listening"], "counts": kept["counts"], "marks": kept["marks"],
+                    "evidence": {"file": path.name, "sha256": sha256_file(path), "eventCount": kept["eventCount"], "eventSetSha256": kept["eventSetSha256"]}}
+        state = review_events.EventStore(self.store).state(record["production"], decision["gateId"])     # nobody had sent an event
+        return {"listening": state["listening"], "counts": state["counts"], "marks": state["marks"], "evidence": None}
+
+    def fields_review(self, record: dict, item: dict) -> dict | None:
+        """For a step made of answers (kickoff, the check after publishing): who answered what, as
+        `check_against_events` recorded it. None for a decision from a page without events."""
+        decision = item["decision"]
+        if (decision["payload"].get("approval") or {}).get("mode") != "events":
+            return None
+        path = self.store.gate_dir(record["production"], decision["gateId"]) / f"review-evidence-{item['decisionId']}.json"
+        if not path.is_file():
+            return {"fields": [], "answeredBy": {}, "evidence": None}      # nobody sent an event: every field took what the page offered
+        kept = read_json(path)
+        return {"fields": kept["fields"], "answeredBy": {field["id"]: field["by"] for field in kept["fields"] if field["by"]},
+                "evidence": {"file": path.name, "sha256": sha256_file(path), "eventCount": kept["eventCount"], "eventSetSha256": kept["eventSetSha256"]}}
+
     def apply_track(self, record: dict, item: dict) -> tuple[str, str]:
         decision = item["decision"]
         locale = decision["locale"]
         run = self.locale_run(record, locale)
         if decision["bindings"] != self.track_hashes(run):
             raise StageError("stale", T("音轨或译文在提交后变了", "The track or its translation changed after the decision was submitted"))
-        listening = decision["payload"].get("listening") or {}
+        shared = self.events_review(record, item)
+        # With review events the listening is everyone's, added up here; the page's own figure is not what is recorded.
+        listening = shared["listening"] if shared else decision["payload"].get("listening") or {}
         rounds = [{"round": entry["round"], "decisionId": entry["decisionId"], "issues": entry["issues"], "rerenderedIds": entry.get("rerenderedIds") or [],
                    "listening": (read_json(run / "repair" / f"issues-{entry['round']}.json") or {}).get("listening") or {}}
                   for entry in (record.get("repairs") or {}).get(locale) or []]
@@ -2008,10 +2072,16 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "rehearsal": bool(record.get("rehearsal")), **self.track_hashes(run),
             "trackSeconds": read_json(run / "schedule.json")["summary"]["trackSeconds"],
             "reviewMode": mode, "reviewModeBasis": listening.get("basis"), "listening": listening,
-            "reviewScope": {"mode": scope.get("mode") or "page_checks", "units": scope.get("units"), "issueUnits": scope.get("issueUnits"),
-                            "heardUnits": scope.get("heardUnits"),
-                            "approvedByDefaultUnits": max(0, scope["units"] - scope["issueUnits"])
-                            if counted and scope.get("mode") == "default_approve_unmarked" else 0},
+            "reviewScope": ({"mode": "review_events", "units": shared["counts"]["rows"], "issueUnits": shared["counts"]["issues"],
+                             "heardUnits": shared["counts"]["heard"],
+                             "approvedByDefaultUnits": max(0, shared["counts"]["rows"] - shared["counts"]["issues"]),
+                             # "combined": several reviewers' listening put together reached the whole track and none of them did alone
+                             "listeningScope": listening["scope"], "listeners": [entry["actor"] for entry in listening["reviewers"]],
+                             "evidence": shared["evidence"]} if shared else
+                            {"mode": scope.get("mode") or "page_checks", "units": scope.get("units"), "issueUnits": scope.get("issueUnits"),
+                             "heardUnits": scope.get("heardUnits"),
+                             "approvedByDefaultUnits": max(0, scope["units"] - scope["issueUnits"])
+                             if counted and scope.get("mode") == "default_approve_unmarked" else 0}),
             "perSentence": decision["payload"].get("rows") or {}, "decisionId": item["decisionId"],
             "earlierRounds": rounds,
             "reviewer": item["reviewer"], "approvedAt": item["receivedAt"],
@@ -2032,14 +2102,17 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         repairs = record.setdefault("repairs", {}).setdefault(locale, [])
         if any(entry["decisionId"] == item["decisionId"] for entry in repairs):
             return
-        marks, tag = decision["payload"].get("rows") or {}, f"r{decision['revision']}"
+        shared = self.events_review(record, item)
+        # with review events the marks are everyone's, as computed here; the decision was checked against them
+        marks, tag = (shared["marks"] if shared else decision["payload"].get("rows") or {}), f"r{decision['revision']}"
         rows = {unit: {"tags": (marks.get(unit) or {}).get("tags") or [], "note": (marks.get(unit) or {}).get("note") or ""}
                 for unit in decision["payload"]["issueIds"]}
         (run / "repair").mkdir(exist_ok=True)
         review_gates.write_json(run / "repair" / f"issues-{tag}.json", {
             "schemaVersion": "weekly-auto-track-issues-v1", "locale": locale, "revision": decision["revision"], "decisionId": item["decisionId"],
             "receivedAt": item["receivedAt"], "reviewer": item["reviewer"], "trackHashes": decision["bindings"],
-            "listening": decision["payload"].get("listening") or {}, "note": decision.get("note"), "rows": rows})
+            "listening": shared["listening"] if shared else decision["payload"].get("listening") or {},
+            **({"reviewEvents": shared["evidence"]} if shared else {}), "note": decision.get("note"), "rows": rows})
         repairs.append({"round": tag, "decisionId": item["decisionId"], "state": "queued", "issues": len(rows)})
         for stage in [prefix + locale for prefix in LOCALE_STAGES[1:]] + ["wait.tracks", "l3.verdict", "handoff"]:
             record["stages"].pop(stage, None)
@@ -2051,14 +2124,19 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         rehearsal = bool(record.get("rehearsal"))
         out = self.work_root / "artifacts" / "sentence-first-agent" / f"{record['production']}-review" / "human-review-verdict.json"
         first = next(iter(reviews.values()))
+        scope_of = lambda review: (review.get("reviewScope") or {}).get("listeningScope")
+        combined = [locale for locale, review in reviews.items() if scope_of(review) == "combined"]
         review_gates.write_json(out, {
             "schemaVersion": "sentence-first-human-review-verdict-v1", "pageId": None,
             "verdict": "rehearsal" if rehearsal else "approved",
             "reviewer": f"{first['reviewer'].get('name') or first['reviewer']['login']} ({first['reviewer']['source']}, review page)",
             "reviewedAt": max(review["approvedAt"] for review in reviews.values()),
-            "note": ("演练，不是人工听审，不能用于发布。" if rehearsal else "每种语言的结论在审核页提交；听审方式按页面实测记录，见各语言。"),
+            "note": ("演练，不是人工听审，不能用于发布。" if rehearsal else "每种语言的结论在审核页提交；听审方式按页面实测记录，见各语言。"
+                     + ("其中 " + "、".join(combined) + " 的整轨是几位审核人听过的部分合计，没有一位审核人单独听完整轨。" if combined else "")),
             "reviewMode": "whole_track" if all(mode == "whole_track" for mode in modes) else "flagged_only" if all(mode in ("whole_track", "flagged_only") for mode in modes) else "partial",
-            "locales": {locale: {key: review[key] for key in ("trackWavSha256", "trackSeconds", "reviewMp3Sha256", "reviewMode", "reviewModeBasis", "approvedAt", "decisionId")}
+            "locales": {locale: {**{key: review[key] for key in ("trackWavSha256", "trackSeconds", "reviewMp3Sha256", "reviewMode", "reviewModeBasis", "approvedAt", "decisionId")},
+                                 **({"listeningScope": scope_of(review), "listeners": len(review["reviewScope"]["listeners"])}
+                                    if (review.get("reviewScope") or {}).get("mode") == "review_events" else {})}
                         for locale, review in reviews.items()}})
         return "done"
 
@@ -2077,6 +2155,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             try:
                 if kind not in ("decisions", "english", "track", "publish", "confirm", "poster"):
                     raise StageError("unsupported", T("这一步还没有接到自动流程", "This step is not handled by the automatic flow yet"))
+                self.check_against_events(record, item)
                 if decision["verdict"] == "changes_requested":
                     edits = (decision["payload"].get("edits") or {}) if kind == "english" else {}
                     count = sum(len(edits.get(name) or []) for name in ("replace", "splitBefore", "mergeWithPrevious", "drop"))
@@ -2114,6 +2193,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     error = type(exc).__name__
                     exc = StageError("process", T(f"应用审核决定时文件读写失败（{error}）", f"A file operation failed while applying the decision ({error})"))
                 if exc.error_class == "stale":
+                    done("rejected_stale", message=exc.message)
+                    if not (exc.event == "decision.reopened_by_review" and self.hold_reopened(record, gate_id)):
+                        self.notice(record, exc.event if exc.event.startswith("decision.") else "decision.rejected_stale",
+                                    kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"stale:{item['decisionId']}")
                     # the notice says "open the new version": build that version from what the files are now
                     again = {"decisions": ["gate.decisions", "wait.review"], "english": ["l1.scripture", "l1.rows", "gate.english", "wait.review"],
                              "track": [f"gate.track.{decision.get('locale')}", "wait.tracks"],
@@ -2122,8 +2205,6 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     for stage in again + ["l3.verdict", "handoff"]:
                         record["stages"].pop(stage, None)
                     self.save(record)
-                    done("rejected_stale", message=exc.message)
-                    self.notice(record, "decision.rejected_stale", kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"stale:{item['decisionId']}")
                 else:
                     retryable = exc.error_class == "process"
                     done("failed", message=exc.message, retryable=retryable)
@@ -2133,6 +2214,131 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     self.notice(record, "decision.failed", kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"failed:{item['decisionId']}", reason=reason)
             self.log(record["production"], "decision.handled", decisionId=item["decisionId"], gate=gate_id,
                      outcome=self.store.outcome(record["production"], gate_id, item["decisionId"])["outcome"])
+        self.late_review_events(record)
+        try:
+            self.review_step_notices(record)
+        except Exception as exc:  # noqa: BLE001 - telling people about a step never stops the production
+            self.log(record["production"], "notice.failed", noticeEvent="review.step_notices", error=type(exc).__name__)
+
+    def check_against_events(self, record: dict, item: dict) -> None:
+        """Before acting on a decision of a step that saves review events: compute the shared state
+        again and compare. A different opinion that arrived after the decision was accepted reopens
+        the step at its current content; an approval never covers an objection its sender did not
+        see. Then write what the decision rested on, once, next to the gate.
+
+        The check only reads the page data of the decision's own revision. When the driver already
+        moved on (a crash after the edits were applied) there is nothing left to compare with."""
+        decision, production, gate_id = item["decision"], record["production"], item["decision"]["gateId"]
+        events = review_events.EventStore(self.store)
+        gate = self.store.gate(production, gate_id)
+        if not events.enabled(gate) or gate["revision"] != decision["revision"]:
+            return
+        evidence_path = self.store.gate_dir(production, gate_id) / f"review-evidence-{item['decisionId']}.json"
+        if evidence_path.is_file():
+            return                                             # checked and recorded before an interruption
+        state = events.state(production, gate_id)
+        try:
+            review_events.check_decision(state, decision, actor=None, recheck=True)
+        except review_gates.GateError as error:
+            self.log(production, "decision.events_differ", decisionId=item["decisionId"], gate=gate_id, code=error.code, details=error.details)
+            raise StageError("stale", T("提交之后又有不同的审核意见，这一步按现在的内容重开", "A different review opinion arrived after the decision was sent, so the step reopens at its current content"),
+                             event="decision.reopened_by_review") from error
+        if state["eventCount"]:
+            records, _ = events.records(production, gate_id)
+            review_gates.write_once(evidence_path, review_events.evidence(
+                state, records, gate=gate, decision_record=item, roster_sha=review_events.Roster.load(self.store).sha256()))
+
+    def late_review_events(self, record: dict) -> None:
+        """Opinions that arrived after a step was approved are kept and applied to nothing. When they
+        would have changed the result, the publish authorization lists them at once and the owner is
+        told: one notice per step for a burst, with the count as it is when the notice goes out."""
+        events = review_events.EventStore(self.store)
+        told, shown, fresh = record.setdefault("lateReviewEvents", {}), record.setdefault("lateOpinionsShown", {}), False
+        for gate in self.store.gates(record["production"]):
+            if not events.enabled(gate) or gate["state"] != "applied":
+                continue
+            late = events.late(record["production"], gate["gateId"])
+            count = len(late["events"])
+            if not late["changes"]:
+                continue
+            if count > shown.get(gate["gateId"], 0):
+                shown[gate["gateId"]], fresh = count, True
+            if count <= told.get(gate["gateId"], 0):
+                continue
+            slot = self.notice_slot(record, gate["gateId"], "late")
+            if self.told_recently(slot):
+                continue                                       # more within a few minutes: the next pass tells it with the rest
+            slot["at"], told[gate["gateId"]] = review_gates.now_iso(), count
+            self.log(record["production"], "decision.late_opinions", gate=gate["gateId"], count=count)
+            self.notice(record, "decision.late_opinions", kind=gate["kind"], gate_id=gate["gateId"], locale=gate.get("locale"),
+                        once=f"late:{gate['gateId']}:{gate['revision']}:{count}", count=count)
+        if fresh:
+            self.publish_sees_late_opinions(record)
+
+    # ---- notices about several reviewers on one step: one per step for a burst
+    def notice_slot(self, record: dict, gate_id: str, name: str) -> dict:
+        return record.setdefault("reviewNotices", {}).setdefault(gate_id, {}).setdefault(name, {})
+
+    def told_recently(self, slot: dict) -> bool:
+        """Whether this step got this kind of notice within the last few minutes (config
+        review.events.noticeGapMinutes). What is held back goes out with the driver's next pass
+        after that; the driver's LaunchAgent runs every five minutes."""
+        minutes = ((self.config.get("review") or {}).get("events") or {}).get("noticeGapMinutes", NOTICE_GAP_MINUTES)
+        at = slot.get("at")
+        return bool(at) and dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(at) < dt.timedelta(minutes=float(minutes))
+
+    def hold_reopened(self, record: dict, gate_id: str) -> bool:
+        """A step that was reopened by a new opinion a few minutes ago and is reopened again: the
+        second notice waits (review_step_notices sends one for all of them if the step still waits)."""
+        slot = self.notice_slot(record, gate_id, "reopened")
+        if self.told_recently(slot):
+            slot["held"] = slot.get("held", 0) + 1
+            self.log(record["production"], "notice.held", noticeEvent="decision.reopened_by_review", gate=gate_id, held=slot["held"])
+            return True
+        slot.update(at=review_gates.now_iso(), held=0)
+        return False
+
+    def review_step_notices(self, record: dict) -> None:
+        """What the people who are not on the page have to hear about a step that several reviewers
+        work on: that two of them disagree and somebody has to settle it (once per new place, one
+        notice per step for a burst), that the step was reopened again (held back by hold_reopened),
+        and that somebody's saved actions are not counted because the roster does not list them."""
+        events, production = review_events.EventStore(self.store), record["production"]
+        for gate in self.store.gates(production):
+            if not events.enabled(gate):
+                continue
+            gate_id, about = gate["gateId"], {"kind": gate["kind"], "gate_id": gate["gateId"], "locale": gate.get("locale")}
+            records, _ = events.records(production, gate_id)
+            for login, count in sorted(review_events.unlisted(records).items()):
+                tag = hashlib.sha256(login.encode("utf-8")).hexdigest()[:12]         # the sign-in itself stays out of the log
+                key = f"unlisted:{gate_id}:{tag}"
+                if key in record.setdefault("notices", {}):
+                    continue
+                self.log(production, "review.unlisted_reviewer", gate=gate_id, signIn=tag, count=count)
+                self.notice(record, "review.unlisted_reviewer", **about, once=key, who=review_events.masked_login(login), count=count)
+            held = (record.get("reviewNotices") or {}).get(gate_id, {}).get("reopened") or {}
+            if gate["state"] == "applied":
+                held.pop("held", None)                         # it went through since: nothing left to say
+            if gate["state"] != "open":
+                continue
+            now = review_gates.now_iso()
+            if held.get("held") and not self.told_recently(held):
+                held.update(at=now, held=0, told=held.get("told", 0) + 1)
+                self.notice(record, "decision.reopened_by_review", **about, once=f"reopened:{gate_id}:{held['told']}")
+            if not records:
+                continue
+            places = review_events.disagreements(events.state(production, gate_id))
+            slot = (record.get("reviewNotices") or {}).get(gate_id, {}).get("disagreement") or {}
+            if not places and not slot:
+                continue
+            slot = self.notice_slot(record, gate_id, "disagreement")
+            # a place that was settled and is disputed again is news again; one that stays disputed is not
+            known = [place for place in slot.get("places", []) if place in places] if slot.get("revision") == gate["revision"] else []
+            slot.update(revision=gate["revision"], places=known)
+            if set(places) - set(known) and not self.told_recently(slot):
+                slot.update(places=places, at=now, told=slot.get("told", 0) + 1)
+                self.log(production, "review.disagreement", gate=gate_id, revision=gate["revision"], count=len(places))
+                self.notice(record, "review.disagreement", **about, once=f"disagreement:{gate_id}:{slot['told']}", count=len(places))
 
     def realigns(self, manifest: dict) -> bool:
         """A table built on the gpt-transcribe base is aligned again after its text is edited (DEV-L1-007)."""
@@ -2166,6 +2372,23 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                                   *self.crosscheck_args(layer1, manifest)])
         return read_json(out / "english-realign.json")
 
+    def english_table_of(self, record: dict, item: dict) -> Path:
+        """The table an English decision is about: the candidate, or the copy an earlier run of this
+        same decision kept in candidates/r<N> before it started to rebuild the candidate and stopped.
+
+        Without the second case a rebuild that was interrupted left other hashes on disk than the
+        decision's; the next run called the decision stale and the reviewers' edits looked lost. The
+        copy is only ever made for a decision on that revision, and a decision is taken off the list
+        once its outcome is recorded, so a pending decision bound to the copy is that same decision."""
+        run, decision = self.source_run(record), item["decision"]
+        candidate = run / "layer1" / "candidate" / "anchor-manifest.json"
+        if decision["bindings"] == self.english_bindings(record, read_json(candidate)):
+            return candidate
+        kept = run / "layer1" / "candidates" / f"r{decision['revision']}" / "anchor-manifest.json"
+        if kept.is_file() and decision["bindings"] == self.english_bindings(record, read_json(kept)):
+            return kept
+        raise StageError("stale", T("句表在提交后变了", "The transcript changed after the decision was submitted"))
+
     def rebuild_english(self, record: dict, item: dict, edits: dict | None = None, prepared: Path | None = None) -> None:
         """Apply the edits of a request for changes to the candidate it was about, and queue the next review round.
 
@@ -2173,37 +2396,45 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         re-alignment moved a boundary): its files become the next candidate as they are."""
         run, decision = self.source_run(record), item["decision"]
         layer1, candidate = run / "layer1", run / "layer1" / "candidate"
-        manifest = read_json(candidate / "anchor-manifest.json")
-        if decision["bindings"] != self.english_bindings(record, manifest):
-            raise StageError("stale", T("句表在提交后变了", "The transcript changed after the decision was submitted"))
+        earlier = layer1 / "candidates" / f"r{decision['revision']}"
+        resumed = self.english_table_of(record, item) != candidate / "anchor-manifest.json"
         folder = self.store.gate_dir(record["production"], decision["gateId"])
         edits_path = folder / f"edits-{item['decisionId']}.json"
         review_gates.write_json(edits_path, edits if edits is not None else (decision["payload"].get("edits") or {}))
-        earlier = layer1 / "candidates" / f"r{decision['revision']}"
-        earlier.mkdir(parents=True, exist_ok=True)
-        for name in ("anchor-manifest.json", "scripture.json", "english-boundaries.json"):
-            if (candidate / name).is_file():
-                shutil.copyfile(candidate / name, earlier / name)
-        with tempfile.TemporaryDirectory(prefix=".revised-english-", dir=layer1) as directory:
-            staged = Path(directory)
-            if prepared is None:
-                self.revise_english(record, earlier / "anchor-manifest.json", edits_path, staged)
-            else:
-                for name in CANDIDATE_FILES:
-                    if (prepared / name).is_file():
-                        shutil.copyfile(prepared / name, staged / name)
-            self.sync_words(staged / "anchor-manifest.json", staged / "words.json")
-            # Preserve the old binding while revising and aligning its replacement.
-            for name in CANDIDATE_FILES[1:]:
-                if (staged / name).is_file():
-                    (staged / name).replace(candidate / name)
+        if not resumed:
+            earlier.mkdir(parents=True, exist_ok=True)
+            # the table last: its copy is what says "this decision's rebuild has started" (english_table_of)
+            for name in ("scripture.json", "english-boundaries.json", "anchor-manifest.json"):
+                if (candidate / name).is_file():
+                    shutil.copyfile(candidate / name, earlier / name)
+        try:
+            # staged next to the candidate, so it keeps the decision's binding until the new table is complete
+            with tempfile.TemporaryDirectory(prefix=".revised-english-", dir=layer1) as directory:
+                staged = Path(directory)
+                if prepared is None:
+                    # from the kept copy, so a run that stopped half way is simply done again
+                    self.revise_english(record, earlier / "anchor-manifest.json", edits_path, staged)
                 else:
-                    (candidate / name).unlink(missing_ok=True)
-            (staged / "words.json").replace(layer1 / "words.json")
-            (staged / "anchor-manifest.json").replace(candidate / "anchor-manifest.json")
+                    for name in CANDIDATE_FILES:
+                        if (prepared / name).is_file():
+                            shutil.copyfile(prepared / name, staged / name)
+                self.sync_words(staged / "anchor-manifest.json", staged / "words.json")
+                # Preserve the old binding while revising and aligning its replacement.
+                for name in CANDIDATE_FILES[1:]:
+                    if (staged / name).is_file():
+                        (staged / name).replace(candidate / name)
+                    else:
+                        (candidate / name).unlink(missing_ok=True)
+                (staged / "words.json").replace(layer1 / "words.json")
+                (staged / "anchor-manifest.json").replace(candidate / "anchor-manifest.json")
+        except StageError as exc:
+            raise StageError("process", exc.message) from exc
         applied = read_json(candidate / "english-edits-applied.json")
-        with (layer1 / "reviewer-edits-history.ndjson").open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"decisionId": item["decisionId"], "receivedAt": item["receivedAt"], **applied}, ensure_ascii=False) + "\n")
+        history = layer1 / "reviewer-edits-history.ndjson"
+        recorded = history.is_file() and any(f'"decisionId": "{item["decisionId"]}"' in line for line in history.read_text(encoding="utf-8").splitlines())
+        if not recorded:
+            with history.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"decisionId": item["decisionId"], "receivedAt": item["receivedAt"], **applied}, ensure_ascii=False) + "\n")
         for stage in ("l1.scripture", "l1.rows", "gate.english", "wait.review", "handoff"):
             record["stages"].pop(stage, None)
 
@@ -2217,25 +2448,24 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         (apply_english takes the prepared files). Otherwise the aligned table is the next candidate and
         only the moved sentences are flagged for the reviewer (True); Scripture answers follow the verses."""
         run, decision = self.source_run(record), item["decision"]
-        candidate = run / "layer1" / "candidate"
-        manifest = read_json(candidate / "anchor-manifest.json")
         edits = decision["payload"].get("edits") or {}
-        if not edits.get("replace") or not self.realigns(manifest):
+        if not edits.get("replace"):
             return False
-        if decision["bindings"] != self.english_bindings(record, manifest):
-            raise StageError("stale", T("句表在提交后变了", "The transcript changed after the decision was submitted"))
+        table = self.english_table_of(record, item)                # stale unless it is this decision's table
+        if not self.realigns(read_json(table)):
+            return False
         check = self.realign_check_dir(record, item)
         shutil.rmtree(check, ignore_errors=True)
         check.mkdir(parents=True)
         edits_path = self.store.gate_dir(record["production"], decision["gateId"]) / f"edits-{item['decisionId']}.json"
         review_gates.write_json(edits_path, edits)
         try:
-            report = self.revise_english(record, candidate / "anchor-manifest.json", edits_path, check)
+            report = self.revise_english(record, table, edits_path, check)
         except StageError as exc:
             raise StageError("process", exc.message) from exc
         if not report or not report["movedUnits"]:
             return False
-        scripture = read_json(candidate / "scripture.json")
+        scripture = read_json(table.parent / "scripture.json")     # the spans the answers were given on, also when this run goes on from the kept copy
         answers = ((decision["payload"].get("scripture") or {}).get("spans")) or {}
         if scripture and answers:
             spans = {span["spanId"]: span for span in scripture["spans"]}
@@ -2308,6 +2538,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     f"The render Mac {self.local.get('ttsHost')} is unreachable; wake it and start again: {self.remote_error[:120]}"))
             raise StageError("unsupported", T("所选讲员的声音不支持某种语言，或声音文件还没有就位", "The chosen speaker's voice does not support one of the languages, or the voice file is not in place"))
         passages = self.kickoff_passages(record, payload)
+        answered = self.fields_review(record, item)
         path = self.store.production_dir(record["production"]) / "kickoff.json"
         review_gates.write_json(path, {
             "schemaVersion": "weekly-auto-kickoff-v1", "production": record["production"], "humanApproval": not record.get("rehearsal"),
@@ -2315,7 +2546,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "passages": passages, "ttsIdentity": profiles[speaker["value"]],
             "deliverables": payload["deliverables"], "changedFromDefaults": payload.get("changedFromDefaults", []),
             "sourceMediaSha256": source["sha256"], "decidedBy": item["reviewer"], "decidedAt": item["receivedAt"],
-            "decisionId": item["decisionId"], "authority": self.config["authorizations"]["pageDecisions"]})
+            "decisionId": item["decisionId"], "authority": self.config["authorizations"]["pageDecisions"],
+            # who chose each value that is not the page's default; the approval is still the one decision above
+            **({"reviewEvents": {"answeredBy": answered["answeredBy"], "evidence": answered["evidence"]}} if answered else {})})
         record["ttsIdentity"] = profiles[speaker["value"]]
         record["episode"].update(speaker=speaker["label"], title=payload["title"]["titles"].get("zh-Hans") or record["episode"].get("title"))
         following = {"rerun": T("按填写的经文段重做读经标记，英文表出新一版后再请批准", "the Scripture marks are redone for the passages entered, and a new version of the English transcript then comes for approval"),
@@ -2390,6 +2623,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                        "--root", str(self.work_root), "--out", str(layer1 / "english-source.json"),
                        "--timing-model", timing_model, "--timing-note", self.timeline_notes(layer1, manifest)["zh"],
                        "--text-model", text["model"]]
+            evidence_path = folder / f"review-evidence-{item['decisionId']}.json"
+            if evidence_path.is_file():
+                command += ["--review-evidence", str(evidence_path)]
             summary = json.loads(self.step(record, "英文来源包", command + (["--rehearsal"] if record.get("rehearsal") else [])).strip().splitlines()[-1])
         except StageError as exc:
             raise StageError("process", exc.message) from exc

@@ -15,12 +15,12 @@ FIELDS = dict(candidates=2, sunday="2026-11-29", fileName="Saturday_530pm_Live__
               units="457", flagged="41", minutes="15", toCheck="21", trackMinutes="36", maxLag="4.9", locales="中文、韩语、西班牙语",
               pageId="page-20261129", deployments="3", waited="45 分钟", verdict="批准", reviewer="reviewer@example.com", next="翻译",
               count="3", errorClass="process", message="退出码 1", age="16 分钟", jobId="job-abc", host="jonathans-mbp-14.local", available="11.2", required="15", failed="2",
-              title="示例讲题", wall="3 小时 5 分", waiting="1 小时 40 分")
+              title="示例讲题", wall="3 小时 5 分", waiting="1 小时 40 分", who="c***@example.com")
 DRIVER_EVENTS = [event for event, spec in notices.EVENTS.items() if spec[0] == "driver" and event != "gate.opened"]
 
 
 def needs_kind(event):
-    return event.startswith(("gate.", "decision."))
+    return event.startswith(("gate.", "decision.")) or notices.EVENTS[event][2] == "gate"
 
 
 @pytest.mark.parametrize("event", DRIVER_EVENTS)

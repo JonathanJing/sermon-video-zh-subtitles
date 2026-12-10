@@ -102,6 +102,15 @@ EVENTS = {
     "decision.rejected_stale": ("driver", "timeSensitive", "gate", "决定没有生效 · {gateName}",
                                 "你提交的时候文件刚好变了，这一版作废，没有产生批准。麻烦打开新版本再审一次。"),
     "decision.failed": ("driver", "timeSensitive", "index", "决定没能应用 · {gateName}", "{reason}。决定已经保存，不用重新提交。"),
+    # Several reviewers on one step (docs/design/multi-reviewer-review-events.zh.md)
+    "decision.reopened_by_review": ("driver", "timeSensitive", "gate", "按新意见重开 · {gateName}",
+                                    "提交之后又收到不同的审核意见，这次提交没有生效，没有产生批准。已有的审核记录都在，打开页面只需要看标出的那几处。"),
+    "decision.late_opinions": ("driver", "timeSensitive", "gate", "批准之后收到新意见 · {gateName}",
+                           "有 {count} 条审核意见是在批准之后到的。它们已保存，没有改动任何已生效的内容。发布授权之前到的，发布授权页会把它列为要确认的一项。要不要采纳由你决定：采纳英文表的意见，各语言的翻译和配音都要重做；采纳音轨的意见，这种语言要改句重配、再听审一次；开工决定和发布后确认的意见不会自动重做任何事。"),
+    "review.disagreement": ("driver", "active", "gate", "审核意见不一致 · {gateName}",
+                            "这一步有 {count} 处，审核人的意见不一样。页面上标出了这几处和各自的意见，要由负责人或名单上能裁决的人在页面上定下来，这一步才能批准。之后几分钟里再出现的分歧会合成一条通知。"),
+    "review.unlisted_reviewer": ("driver", "active", "gate", "有审核操作没有计入 · {gateName}",
+                                 "{who} 登录后在这一步保存了 {count} 条审核操作，但审核人名单没有把这个身份列为这一步的审核人，所以这些操作已保存、没有计入结果。要计入，把这个身份加进名单，已保存的会一起算上；不需要计入就不用处理。"),
     # Machine stages
     "stage.failed": ("driver", "timeSensitive", "index", "失败 · {stageName}", "{errorClass}：{message}。已停在这一步，不会自动重试。"),
     "stage.stalled": ("driver", "timeSensitive", "index", "可能卡住 · {stageName}", "最后一次进展是 {age} 前。先查进程，不要重启整条流程。"),

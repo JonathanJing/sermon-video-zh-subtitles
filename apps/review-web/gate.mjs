@@ -98,6 +98,12 @@ const REFUSALS = {
   no_production: () => t("现在还没有进行中的制作。", "No production is under way yet."),
   unknown_production: () => t("没有找到这一期制作，请确认链接是否完整。", "This production was not found. Please check that the link is complete."),
   unknown_gate: () => t("没有找到这一步审核，请从总览重新进入。", "This review step was not found. Please open it again from the overview."),
+  state_changed: () => t("在提交的这一刻，审核内容有了变化（例如另一位审核者刚改了一句）。没有提交任何东西；变化的地方已在页面上标出，请看过之后再提交。",
+    "The review changed at the moment of submitting (another reviewer may just have edited a sentence). Nothing was submitted; what changed is marked on the page. Please look at it and submit again."),
+  page_outdated: () => t("这个页面的版本比制作系统旧。已做的审核都已保存，请刷新页面后再提交。", "This page is older than the production system. Everything reviewed so far is saved; please refresh the page and submit again."),
+  late_opinions_unacknowledged: () => t("已批准的步骤刚刚又收到了新的审核意见。没有提交任何东西，请刷新页面，把新列出的意见看过并勾选之后再授权。",
+    "An approved step has just received a new review opinion. Nothing was submitted; please refresh the page, read and tick the newly listed opinion, then authorize."),
+  events_disabled: () => t("这一步没有启用逐步保存，请刷新页面。", "Step-by-step saving is not on for this step. Please refresh the page."),
 };
 const refusal = (reply, fallback) => (REFUSALS[reply && reply.code] ? REFUSALS[reply.code]() : (reply && reply.message) || fallback);
 
@@ -106,6 +112,7 @@ class ReviewRequestError extends Error {
     super(refusal(reply, fallback));
     this.status = response.status;
     this.code = reply?.code || (response.status === 401 ? "login_required" : "");
+    this.reply = reply;                                     // a page may show what the service says differs
   }
 }
 
@@ -147,6 +154,16 @@ export async function loadGate(kind) {
     `This link belongs to a different kind of step (${gate.kind}). Please open it from the overview.`));
   renderShell(gate);
   return gate;
+}
+
+// Ask the Mac again what state this step is in (someone else may have decided it), and show it.
+export async function refreshGate(gate) {
+  const fresh = await getJson(`api/gate?production=${encodeURIComponent(gate.production)}&gate=${encodeURIComponent(gate.gateId)}`);
+  gate.state = fresh.state;
+  gate.lastDecision = fresh.lastDecision;
+  renderState(gate);
+  if (fresh.lastDecision && fresh.revision === gate.revision) renderResult(gate, fresh.lastDecision);
+  return fresh;
 }
 
 export function renderState(gate) {
@@ -258,11 +275,13 @@ function isReceipt(reply) {
 }
 
 // The decision bar every gate page ends with.
-//   collect(verdict) -> { payload, client?, summary: [lines], blocked?: "why approving is not possible", ready?: "hint when it is" }
+//   collect(verdict, { acknowledged }) -> { payload, client?, summary: [lines or elements], blocked?: "why approving is not possible",
+//     ready?: "hint when it is", acknowledge?: "what has to be confirmed in the dialog before sending" }
+//   onRefused(reply) is told what the service answered when it refused the decision, so the page can mark what differs.
 // What approving confirms is listed as [data-affirm] items: approving is the one action that confirms
 // all of the visible ones (nothing has to be ticked first), and the decision records each as true.
 // Requesting changes records them as false. Checkboxes inside #checks are still honoured if a page has any.
-export function setupDecision(gate, { collect, draft, onChange }) {
+export function setupDecision(gate, { collect, draft, onChange, onRefused, onSubmitted }) {
   const approve = $("approve"), reject = $("request-changes"), note = $("note"), hint = $("hint");
   const dialog = $("confirm-dialog"), sendButton = $("confirm-send"), back = $("confirm-cancel"), errorText = $("submit-error");
   const status = h("p", { role: "status" });
@@ -283,7 +302,7 @@ export function setupDecision(gate, { collect, draft, onChange }) {
   let attempt = saved?.attempt ?? null;
   let receipt = isReceipt(saved?.receipt) ? saved.receipt : null;
   let shownPeerDecision = JSON.stringify(gate.lastDecision);
-  let proposal = null, busy = false, invalid = "", timer, polling = false;
+  let proposal = null, busy = false, invalid = "", acknowledged = false, timer, polling = false;
   const gateQuery = new URLSearchParams({ production: gate.production, gate: gate.gateId }).toString();
   const latestHref = () => pageHref(location.pathname, gate.gateId, gate.production);
   const overviewHref = () => pageHref("index.html", null, gate.production);
@@ -298,7 +317,7 @@ export function setupDecision(gate, { collect, draft, onChange }) {
   function refresh(save = true) {
     const editable = gate.state === "open" && !invalid && !attempt;
     const unticked = boxes.filter(box => !box.checked && visible(box)).length;
-    const result = editable ? collect("approved") : null;
+    const result = editable ? collect("approved", { acknowledged }) : null;
     const blocked = result?.blocked || (invalid ? REFUSALS[invalid]() : "");
     approve.disabled = !editable || Boolean(blocked) || unticked > 0;
     reject.disabled = !editable;
@@ -346,7 +365,8 @@ export function setupDecision(gate, { collect, draft, onChange }) {
   const defaultBackText = back.textContent;
   function open(verdict) {
     if (dialog.open || (verdict === "approved" ? approve.disabled : reject.disabled)) return;
-    const result = collect(verdict);
+    acknowledged = false;                                   // nothing is confirmed until the dialog says so
+    const result = collect(verdict, { acknowledged });
     if (verdict === "changes_requested" && !note.value.trim() && !result.hasIssues) {
       hint.textContent = t("请先在备注里写明原因或需要改的地方（也可以在具体条目上标出问题），然后再提交", "Before submitting, please give the reason or what needs changing in the note (or mark the problem on the item itself)");
       note.focus();
@@ -356,11 +376,20 @@ export function setupDecision(gate, { collect, draft, onChange }) {
       verdict, checks: result.checks || checks(verdict), payload: result.payload, note: note.value.trim(), client: result.client,
     }) };
     $("confirm-title").textContent = verdict === "approved" ? approve.textContent.trim() : reject.textContent.trim();
-    $("confirm-summary").replaceChildren(...result.summary.map(line => h("li", { text: line })));
+    $("confirm-summary").replaceChildren(...result.summary.map(line => h("li", {}, line)));
+    // Something the person has to confirm in so many words before this can be sent (for example:
+    // other reviewers have not finished). One press, shown in the dialog, recorded in the decision.
+    const ask = $("confirm-acknowledge");
+    if (ask) {
+      ask.hidden = !result.acknowledge;
+      ask.textContent = result.acknowledge || "";
+      ask.setAttribute("aria-pressed", "false");
+    }
     errorText.textContent = "";
     status.textContent = "";
     sendButton.textContent = defaultSendText;
     back.textContent = defaultBackText;
+    sendButton.disabled = Boolean(result.acknowledge);
     dialog.showModal();
   }
 
@@ -373,6 +402,14 @@ export function setupDecision(gate, { collect, draft, onChange }) {
 
   async function send() {
     if (busy || (!attempt && (!proposal || invalid || gate.state !== "open"))) return;
+    if (!attempt) {
+      // The acknowledgement is given in the dialog, after the body was frozen: the decision is built again
+      // with the answer, so what is sent says whether this person confirmed it.
+      const answer = collect(proposal.verdict, { acknowledged });
+      proposal = { verdict: proposal.verdict, revision: proposal.revision, body: freezeDecision(gate, {
+        verdict: proposal.verdict, checks: answer.checks || checks(proposal.verdict), payload: answer.payload, note: note.value.trim(), client: answer.client,
+      }) };
+    }
     const sending = attempt || proposal;
     if (demo) {
       dialog.close();
@@ -407,7 +444,9 @@ export function setupDecision(gate, { collect, draft, onChange }) {
       }
       showReceipt(reply);
       $("result").scrollIntoView({ behavior: "smooth" });
+      if (onSubmitted) onSubmitted(reply);
     } catch (error) {
+      if (onRefused && error.reply) onRefused(error.reply);
       const code = error.code;
       if (code === "login_required" || code === "reviewer_changed") {
         showAttempt();
@@ -434,7 +473,8 @@ export function setupDecision(gate, { collect, draft, onChange }) {
     } finally {
       status.textContent = "";
       busy = false;
-      sendButton.disabled = false;
+      // A dialog still waiting for the person to say they confirmed something keeps the send button off.
+      sendButton.disabled = Boolean(collect(sending.verdict, { acknowledged }).acknowledge) && !acknowledged;
       back.disabled = false;
       schedulePoll(0);
     }
@@ -510,6 +550,11 @@ export function setupDecision(gate, { collect, draft, onChange }) {
   approve.addEventListener("click", () => open("approved"));
   reject.addEventListener("click", () => open("changes_requested"));
   sendButton.addEventListener("click", send);
+  if ($("confirm-acknowledge")) $("confirm-acknowledge").addEventListener("click", event => {
+    acknowledged = !acknowledged;
+    event.currentTarget.setAttribute("aria-pressed", String(acknowledged));
+    sendButton.disabled = !acknowledged;
+  });
   back.addEventListener("click", () => {
     if (busy) return;
     if (attempt) location.assign(overviewHref());

@@ -165,6 +165,8 @@ def make(tmp_path, monkeypatch):
         path = tmp_path / "config.json"
         path.write_text(json.dumps(config))
         install_voice(monkeypatch, tmp_path / "ckpt", backend or "mlx")
+        # the kickoff asks whether the voice is on this machine: answer from the test's own folder, not from the home of whoever runs it
+        (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
         driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": BASE, "ttsPython": "tts-python", "ttsMlxPython": "tts-mlx-python", "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable, "coherePython": sys.executable},
                                     run=TrackRun(**run_options), opener=Opener(), notifier=Notifier(), python=sys.executable,
                                     sleep=lambda seconds: None)

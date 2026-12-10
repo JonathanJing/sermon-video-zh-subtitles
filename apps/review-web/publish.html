@@ -41,6 +41,12 @@
     <ul class="status-list" id="preconditions"></ul>
   </section>
 
+  <section class="card" id="late-card" aria-labelledby="late-title" hidden>
+    <header><h2 id="late-title" data-en="Opinions that came in after an approval">批准之后收到的意见</h2><span class="flag warn" id="late-count"></span></header>
+    <p class="lead" data-en="These review opinions reached a step after it was approved. They are saved and changed nothing that was approved: what gets published is the approved version. Look at each one and tick it before authorizing; to act on one instead, hold publishing and reopen that step.">这些审核意见是在那一步批准之后才到的。它们已保存，没有改动任何已经批准的内容：发布的仍是批准时的版本。授权之前请逐项看过并勾选；如果要采纳其中一条，请先「暂不发布」，再重开那一步。</p>
+    <div class="rows" id="late-opinions"></div>
+  </section>
+
   <section class="card" aria-labelledby="deliverables-title">
     <header><h2 id="deliverables-title" data-en="What gets delivered (seven items)">交付范围（七项）</h2></header>
     <ul class="status-list" id="deliverables"></ul>

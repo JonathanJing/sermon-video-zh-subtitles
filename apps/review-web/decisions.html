@@ -33,6 +33,7 @@
   <section class="card" aria-labelledby="choices-title">
     <header><h2 id="choices-title" data-en="Kickoff decisions">开工决定</h2></header>
     <p class="lead" data-en="Every item is pre-filled with its default; change one only if this week is different. Changing any of them after kickoff means later steps have to be redone.">每一项都已按默认值填好，没有特殊情况不用改。开工之后再改任何一项，后面的步骤都要重做。</p>
+    <div class="review-people" id="people" aria-live="polite"></div>
     <div class="rows" id="choices"></div>
   </section>
 
@@ -40,6 +41,7 @@
     <header><h2 id="title-title" data-en="Title">标题</h2><span class="flag" id="title-basis"></span></header>
     <dl class="kv" id="title-facts"></dl>
     <div class="grid-2" id="titles"></div>
+    <div class="field-note" id="note-title"></div>
     <div class="seg" id="title-format" role="group" aria-label="页面主标题格式" data-en-aria-label="Main title format">
       <button type="button" data-format="title_only" aria-pressed="false" data-en="Sermon title only">只显示讲题</button>
       <button type="button" data-format="series_dot_title" aria-pressed="false" data-en="Series · Sermon title">系列名 · 讲题</button>
@@ -53,6 +55,7 @@
     <label class="field"><span data-en="Passages (separate several with semicolons)">经文段（多段用分号隔开）</span>
       <input type="text" id="passages" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 启 21:9–21；传 3:11" data-en-placeholder="e.g. Revelation 21:9-21; Ecclesiastes 3:11"></label>
     <p class="small muted" id="passages-read" role="status"></p>
+    <div class="field-note" id="note-passages"></div>
   </section>
 
   <section class="card" aria-labelledby="window-title">
@@ -64,12 +67,14 @@
     </div>
     <div class="row-tools" id="window-tools"></div>
     <p class="small muted" id="window-note"></p>
+    <div class="field-note" id="note-window"></div>
   </section>
 
   <section class="card" aria-labelledby="deliverables-title">
     <header><h2 id="deliverables-title" data-en="What gets delivered (seven items)">交付范围（七项）</h2></header>
     <p class="lead" data-en="A Sunday sermon is a full release by default, with all seven items. If an item is left out this round, please give the reason.">周日证道默认完整发布，七项都做。这一轮不做的项目，请写明原因。</p>
     <div class="rows" id="deliverables"></div>
+    <div class="field-note" id="note-deliverables"></div>
   </section>
 
   <details class="card explain">
@@ -106,6 +111,7 @@
 <dialog id="confirm-dialog" aria-labelledby="confirm-title">
   <h2 id="confirm-title"></h2>
   <ul id="confirm-summary"></ul>
+  <button type="button" class="small" id="confirm-acknowledge" aria-pressed="false" hidden></button>
   <p class="error" id="submit-error" role="alert"></p>
   <div class="buttons">
     <button type="button" id="confirm-cancel" data-en="Back">返回</button>

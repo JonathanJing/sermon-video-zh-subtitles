@@ -7,6 +7,8 @@
       gates/<gateId>/data-<revision>.json   what the page shows for a revision
       gates/<gateId>/decisions/<id>.json    every accepted decision, never rewritten
       gates/<gateId>/outcomes/<id>.json     what the driver did with it
+      gates/<gateId>/revisions/r<N>.json    what revision N showed, with its content keys (review_events.py)
+      gates/<gateId>/events.ndjson          what each reviewer did, as it happened (review_events.py)
 
 The review server (review_gate_server.py) writes decisions; the driver (weekly_auto.py) opens
 gates and writes outcomes. A decision is accepted only for the open revision and only when it
@@ -30,6 +32,7 @@ import json
 import os
 import re
 import tempfile
+import threading
 from pathlib import Path
 
 ROOT_NAME = Path("artifacts") / "weekly-auto"
@@ -120,9 +123,9 @@ def with_english(value):
 class GateError(Exception):
     """A request the store refuses. `status` is the HTTP status the server answers with."""
 
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, details: dict | None = None):
         super().__init__(message)
-        self.status, self.code, self.message = status, code, message
+        self.status, self.code, self.message, self.details = status, code, message, details
 
 
 def now_iso() -> str:
@@ -136,6 +139,8 @@ def read_json(path: Path):
 def write_json(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = json.dumps(value, ensure_ascii=False, indent=1) + "\n"
+    # One unique name per write: the server is threaded and the driver is another process, so two
+    # writers of the same file must not share a temporary file (the loser's rename used to fail).
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
                                      prefix=f".{path.name}.", suffix=".tmp", delete=False) as handle:
         temporary = Path(handle.name)
@@ -145,6 +150,17 @@ def write_json(path: Path, value) -> None:
             os.replace(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
+
+
+def write_once(path: Path, value) -> bool:
+    """Write a file that is never rewritten. False when it is already there."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(path, "x", encoding="utf-8") as handle:
+            handle.write(json.dumps(value, ensure_ascii=False, indent=1) + "\n")
+    except FileExistsError:
+        return False
+    return True
 
 
 def _order(gate_id: str) -> tuple[int, str]:
@@ -218,6 +234,7 @@ class Store:
     def __init__(self, work_root: Path):
         self.work_root = Path(work_root).resolve()
         self.root = self.work_root / ROOT_NAME
+        self._held = threading.local()                   # folders this thread already locks
 
     # ---- productions
     def production_dir(self, production: str) -> Path:
@@ -251,10 +268,22 @@ class Store:
     def _gate_lock(self, folder: Path):
         if not folder.is_dir():
             raise GateError(404, "unknown_gate", "没有这个审核任务")
+        held = getattr(self._held, "folders", None)
+        if held is None:
+            held = self._held.folders = set()
+        key = str(folder)
+        if key in held:                                   # a check inside a write reads the same step
+            yield
+            return
         # HTTP, the cloud bridge and the driver are separate processes on the same work root.
         with (folder / ".gate.lock").open("a+b") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            yield
+            held.add(key)
+            try:
+                yield
+            finally:
+                held.discard(key)
+                fcntl.flock(lock, fcntl.LOCK_UN)
 
     @staticmethod
     def _gate_file(folder: Path) -> dict:
@@ -262,6 +291,17 @@ class Store:
         if not path.is_file():
             raise GateError(404, "unknown_gate", "没有这个审核任务")
         return read_json(path)
+
+    @contextmanager
+    def locked(self, production: str, gate_id: str):
+        """One writer at a time for a step's decisions and events, across threads and processes.
+
+        With it, an event is either stored before a decision (and the decision is checked against
+        it) or after (and it is marked as having arrived after)."""
+        folder = self.gate_dir(production, gate_id)
+        folder.mkdir(parents=True, exist_ok=True)
+        with self._gate_lock(folder):
+            yield
 
     @staticmethod
     def _records(folder: Path) -> list[dict]:
@@ -308,6 +348,14 @@ class Store:
         with self._gate_lock(folder):
             return self._snapshot(folder)[0]
 
+    def gate_data(self, production: str, gate_id: str) -> dict:
+        """What the page shows for the step's current revision (the v2 record keeps one file per revision)."""
+        folder = self.gate_dir(production, gate_id)
+        with self._gate_lock(folder):
+            gate = self._snapshot(folder)[0]
+            data_file = f"data-{gate['revision']}.json" if gate.get("schemaVersion") == "sermon-review-gate-record-v2" else "data.json"
+            return read_json(folder / data_file)
+
     def _gate_folders(self, production: str) -> list[Path]:
         folder = self.production_dir(production) / "gates"
         gates = (path for path in folder.iterdir() if (path / "gate.json").is_file()) if folder.is_dir() else ()
@@ -318,8 +366,11 @@ class Store:
 
     def open_gate(self, production: str, *, gate_id: str, kind: str, title: str, bindings: dict, data: dict,
                   assets_root: Path | None = None, locale: str | None = None, summary: str | None = None,
-                  state: str = "open") -> dict:
-        """Open a step for review. Different bindings make a new revision; the same ones change nothing."""
+                  state: str = "open", events: dict | None = None, index: dict | None = None) -> dict:
+        """Open a step for review. Different bindings make a new revision; the same ones change nothing.
+
+        `events` turns on step-by-step saving for this step ({"enabled": True, "policy": {...}});
+        `index` is what this revision shows with its content keys, kept per revision and never rewritten."""
         if kind not in KINDS:
             raise ValueError(f"unknown gate kind {kind}")
         if not bindings or any(not isinstance(value, str) or not value for value in bindings.values()):
@@ -338,7 +389,13 @@ class Store:
                                  "revision": revision, "openedAt": now_iso() if state == "open" else None,
                                  "bindings": bindings, "summary": summary, "episode": record.get("episode") or {},
                                  "assetsRoot": str(Path(assets_root).resolve()) if assets_root else None})
+            if events:
+                gate["events"] = events
             page_data = with_english(data)
+            if index is not None:
+                write_once(folder / "revisions" / f"r{revision}.json",
+                           {**index, "production": production, "gateId": gate_id, "revision": revision,
+                            "bindings": bindings, "writtenAt": now_iso()})
             write_json(folder / f"data-{revision}.json", page_data)
             write_json(path, gate)                           # the commit point for the new revision
             write_json(folder / "data.json", page_data)      # compatibility for checkouts reading the old path
@@ -360,8 +417,12 @@ class Store:
         with self._gate_lock(folder):
             return self._result(folder, decision_id)
 
-    def record_decision(self, decision: dict, reviewer: dict) -> dict:
-        """Accept one decision for the open revision or return a genuine replay of that decision."""
+    def record_decision(self, decision: dict, reviewer: dict, check=None) -> dict:
+        """Accept one decision for the open revision or return a genuine replay of that decision.
+
+        `check(gate, decision)` may refuse it (a GateError) after the shape and the bindings passed:
+        the server uses it to compare the decision with the shared review state. Two decisions sent
+        at the same moment are taken one after the other, so the second finds the step no longer open."""
         if not isinstance(decision, dict):
             raise GateError(400, "invalid_decision", "决定必须是一个 JSON 对象")
         validate_viewer(decision, reviewer)
@@ -377,6 +438,8 @@ class Store:
                         raise GateError(409, "idempotency_conflict", "这个提交编号已绑定到另一份决定")
                     return earlier
             validate_decision(gate, decision)
+            if check is not None:
+                check(gate, decision)
             received = now_iso()
             digest = hashlib.sha256(decision["idempotencyKey"].encode()).hexdigest()[:24]
             decision_id = f"d-{received[:19].replace('-', '').replace(':', '')}-{digest}"
@@ -472,7 +535,10 @@ class Store:
         return {key: value for key, value in receipt.items() if key not in ("schemaVersion", "revision", "retryable")}
 
     # ---- what the pages load
-    def descriptor(self, production: str, gate_id: str, viewer: dict, *, status_only: bool = False) -> dict:
+    def descriptor(self, production: str, gate_id: str, viewer: dict, events: dict | None = None, *,
+                   status_only: bool = False) -> dict:
+        """`events` is what review_events.EventStore.describe says about this step for this viewer.
+        `status_only` leaves out the page data, for a page checking whether the step changed."""
         folder = self.gate_dir(production, gate_id)
         with self._gate_lock(folder):
             gate, current = self._snapshot(folder)
@@ -486,6 +552,8 @@ class Store:
                         "episode": gate.get("episode") or {},
                         "viewer": viewer, "assetsBase": f"files/{production}/{gate_id}/",
                         "lastDecision": self._gate_summary(folder, current)}
+            if events:
+                snapshot["events"] = events
             if not status_only:
                 data_file = f"data-{gate['revision']}.json" if gate["schemaVersion"] == "sermon-review-gate-record-v2" else "data.json"
                 snapshot["data"] = read_json(folder / data_file)
