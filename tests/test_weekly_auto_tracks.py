@@ -348,6 +348,25 @@ def test_ready_language_starts_dubbing_while_another_translation_is_in_flight(ma
     assert all(record["stages"][f"gate.track.{locale}"]["state"] == "done" for locale in weekly_auto.SUFFIX)
 
 
+def test_local_renderer_finishes_a_ready_review_before_starting_the_next_track(make, monkeypatch):
+    driver = make()
+    start(driver)
+    step = driver.step
+    events = []
+
+    def trace(record, name, command, **kwargs):
+        script = Path(command[1]).name
+        if script in ("tts_mlx.py", "finish_run.py"):
+            events.append((script, name.split()[-1]))
+        return step(record, name, command, **kwargs)
+
+    monkeypatch.setattr(driver, "step", trace)
+    record = approve_layer1(driver)
+    first = events[0][1]
+    assert events[:3] == [("tts_mlx.py", first), ("finish_run.py", first), ("finish_run.py", first)]
+    assert all(record["stages"][f"gate.track.{locale}"]["state"] == "done" for locale in weekly_auto.SUFFIX)
+
+
 def test_a_live_opus_child_waits_for_its_own_locale_and_resumes(make, monkeypatch):
     driver = make()
     start(driver)

@@ -704,6 +704,18 @@ def test_legacy_render_uncertainty_reserves_the_slot_during_a_regular_tick(both_
     assert other not in updated["stages"]
 
 
+def test_fallback_can_yield_before_starting_the_local_renderer(both_macs, box, monkeypatch):
+    driver, record, _ = both_macs
+    monkeypatch.setattr(driver.remote, "find_checkpoint", lambda _: None)
+    driver.defer_local_render = True
+    with pytest.raises(weekly_auto.LocalRenderDeferred):
+        driver.run_stage(record, "l3.tts.zh-Hans")
+    assert not box.renders and not box.submits
+    driver.defer_local_render = False
+    assert driver.run_stage(record, "l3.tts.zh-Hans") == "done"
+    assert len(box.renders) == 1 and not was_remote(box.renders[0], box)
+
+
 def test_repair_fallback_stays_local_for_every_sentence_in_that_round(both_macs, box, monkeypatch):
     driver, record, run = both_macs
     assert driver.run_stage(record, "l3.tts.zh-Hans") == "done"

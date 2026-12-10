@@ -113,6 +113,7 @@ SUFFIX = {"zh-Hans": "zh", "ko": "ko", "es": "es"}
 L2_STAGES = ("l2.translate", "l2.audit", "l2.scripture", "l2.speech")
 LOCALE_STAGES = ("l3.tts.", "l3.repair.", "l3.finish.", "l3.sync.", "l3.preview.", "gate.track.")
 RENDER_STAGES = ("l3.tts.", "l3.repair.")
+TRACK_FINISH_STAGES = ("l3.finish.", "l3.sync.", "l3.preview.", "gate.track.")
 L2_WORKERS = 2  # Each locale stage can use up to three simultaneous Opus requests.
 LAG_THRESHOLD = 8.0
 
@@ -131,6 +132,10 @@ class RemoteRenderRunning(Exception):
 
 class OpusStageRunning(Exception):
     """A previous driver left a live child processing this locale's files."""
+
+
+class LocalRenderDeferred(Exception):
+    """The coordinator first needs to finish a track that is ready for assembly."""
 
 
 def sha256_file(path: Path) -> str:
@@ -339,6 +344,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         self._remote: tts_remote.RemoteTts | None | bool = False
         self.remote_error: str | None = None
         self.poll_remote_once = False
+        self.defer_local_render = False
 
     @property
     def remote(self) -> "tts_remote.RemoteTts | None":
@@ -1841,6 +1847,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 except OSError as exc:
                     raise StageError("process", f"渲染任务文件读写失败：{exc}", stageName=f"{locale_name(locale)}配音") from exc
                 self.local_fallback(record, route, job, reason)
+        if self.defer_local_render:
+            raise LocalRenderDeferred
         base = self.tts_command(record, locale, remote=False, profile=profile)
         if not self.memory_admitted(record, locale, base):
             if job and job.get("fallbackReason") and not any(j.get("localStarted") or j.get("submitIntent")
@@ -2726,6 +2734,12 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             retry_decisions = False
             ready = self.ready_stages(record)
             renderer = self.render_reservation(record, ready)
+            finishing = any(stage.startswith(TRACK_FINISH_STAGES)
+                            and record["stages"].get(stage, {}).get("state") not in ("failed", "waiting")
+                            for stage in ready)
+            if (renderer in tried and not finishing
+                    and record["stages"][renderer].get("waitingOn") == "finishing the previous track"):
+                tried.discard(renderer)
             # Hand the vacated renderer to the next ready language before merging the previous take.
             ready.sort(key=lambda stage: (stage != renderer, not self.requires_renderer(record, stage)))
             for stage in ready:
@@ -2749,6 +2763,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     # L2 workers write only their own locale artefacts. The coordinator owns the production record.
                     futures[stage] = pool.submit(self.run_stage, dict(record), stage), prior
                 else:
+                    self.defer_local_render = finishing and self.requires_renderer(record, stage)
                     try:
                         if self.legacy_remote_unknown(record, stage, prior):
                             raise StageError("legacy_remote", "旧版渲染任务缺少任务编号，先在原工作树核对并收尾，再继续本期",
@@ -2760,9 +2775,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     except OpusStageRunning:
                         self.finish_stage(record, stage, prior, "waiting", waiting_on="previous Opus task")
                         tried.add(stage)
+                    except LocalRenderDeferred:
+                        self.finish_stage(record, stage, prior, "waiting", waiting_on="finishing the previous track")
+                        tried.add(stage)
                     except StageError as exc:
                         self.fail_stage(record, stage, exc)
                         tried.add(stage)
+                    finally:
+                        self.defer_local_render = False
                 break
             else:
                 rendering = renderer and record["stages"].get(renderer, {}).get("waitingOn") == "remote render running"
