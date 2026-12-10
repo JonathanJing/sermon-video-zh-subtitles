@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "exitCode": 0,
+  "revision": "6bc924c9876d62f5a3ea2e58ee0c5109cb7c886e",
+  "startedAt": "2026-12-09T16:18:30-08:00",
+  "endedAt": "2026-12-09T16:32:01-08:00",
+  "scope": "isolated reliability regression and local HTTP browser test"
+}
