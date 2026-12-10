@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "layer3-elevenlabs-poc-plan-v1",
+  "frozenAt": "2026-12-08",
+  "provider": "elevenlabs",
+  "modelId": "eleven_v4",
+  "voiceId": "DKVAGbidI2sOx8jioYa1",
+  "voiceType": "probe",
+  "seed": 42,
+  "outputFormat": "pcm_24000",
+  "speaker": {
+    "speakerId": "eric_geiger",
+    "displayName": "Eric Geiger"
+  },
+  "purpose": "Same-language probe: does the cloned voice keep Eric's timbre in English?",
+  "status": {
+    "productionEligible": false,
+    "humanApproval": false
+  },
+  "units": [
+    {
+      "id": "en-u001",
+      "locale": "en",
+      "variant": "probe",
+      "text": "There's the religious leaders, the scribes, the Sadducees, the Pharisees. And the lowest of all are the shepherds.",
+      "targetTextSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}
