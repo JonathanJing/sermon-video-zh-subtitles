@@ -601,7 +601,7 @@ def test_explicit_retry_reuses_verified_takes_after_confirmed_terminal_renderer_
         both_macs, box, monkeypatch, offline_during_retry):
     driver, record, run = both_macs
     stage = "l3.tts.zh-Hans"
-    monkeypatch.setattr(driver, "stage_list", lambda record: [stage])
+    monkeypatch.setattr(driver, "ready_stages", lambda record: [stage])
     monkeypatch.setattr(driver, "notice", lambda *args, **kwargs: None)
     submit = driver.remote.submit_job
 
@@ -679,10 +679,29 @@ def test_unsettled_legacy_ssh_render_is_not_resubmitted_on_retry(both_macs, box,
     driver.log(NAME, "step.finished", step="配音 zh-Hans", exit=255)
     driver.save(record)
     driver = make_driver(driver.work_root, box, ttsHost=configured_host)
-    monkeypatch.setattr(driver, "stage_list", lambda _: [stage])
+    monkeypatch.setattr(driver, "ready_stages", lambda _: [stage])
     updated = driver.advance(NAME, retry=True)
     assert updated["stages"][stage]["errorClass"] == "legacy_remote"
     assert not box.submits and not box.renders
+
+
+def test_legacy_render_uncertainty_reserves_the_slot_during_a_regular_tick(both_macs, monkeypatch):
+    driver, record, _ = both_macs
+    prior, other, merge = "l3.tts.zh-Hans", "l3.tts.es", "l3.finish.ko"
+    record["stages"][prior] = {"state": "failed", "errorClass": "process", "message": "渲染机回传中断"}
+    driver.save(record)
+    calls = []
+    monkeypatch.setattr(driver, "ready_stages", lambda _: [prior, other, merge])
+
+    def run_stage(record, stage):
+        calls.append(stage)
+        return "done"
+
+    monkeypatch.setattr(driver, "run_stage", run_stage)
+    updated = driver.advance(record["production"])
+    assert calls == [merge]
+    assert updated["stages"][prior]["state"] == "failed"
+    assert other not in updated["stages"]
 
 
 def test_repair_fallback_stays_local_for_every_sentence_in_that_round(both_macs, box, monkeypatch):

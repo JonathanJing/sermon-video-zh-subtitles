@@ -22,6 +22,7 @@ from urllib.request import Request, urlopen
 
 from . import backend as _delivery
 from . import contract
+from .hosting_incremental import FILE_HASH_BINDING
 from . import publication as publisher
 
 
@@ -43,6 +44,14 @@ def hosting_target(environment):
                 'channel': 'production_web', 'lease_bucket': 'ai-for-god-sermon-media-prod'}
     return {'project': PROJECT, 'site': SITE, 'origin': ORIGIN,
             'channel': 'dev', 'lease_bucket': LEASE_BUCKET}
+
+
+def cache_matches(receipt, target):
+    return (isinstance(receipt, dict) and receipt.get('status') == 'complete_verified_not_deployed'
+            and all(receipt.get(key) == target[key] for key in ('project', 'site', 'origin', 'channel'))
+            and receipt.get('schemaVersion') in ('sermon-dev-simulated-baseline-v1', 'sermon-production-live-baseline-v1')
+            and receipt.get('fileHashBinding', FILE_HASH_BINDING) == FILE_HASH_BINDING
+            and isinstance(receipt.get('rows'), list))
 
 
 def read(path):
@@ -218,9 +227,13 @@ def baseline(out, *, cache_public=None, cache_receipt=None, environment='dev', a
     cached = {}
     if cache_receipt:
         contract.require(cache_public is not None, 'Cache public root is required')
-        prior = read(cache_receipt)
-        for row in prior.get('rows', []):
-            cached[row['path']] = row
+        try:
+            prior = read(cache_receipt)
+        except (OSError, ValueError):
+            prior = None
+        if cache_matches(prior, deployment_target):
+            cached = {row['path']: row for row in prior['rows']
+                      if isinstance(row, dict) and isinstance(row.get('path'), str) and row.get('managed') is False}
     out.mkdir(parents=True)
     write(out / 'live-version.json', detail)
     write(out / 'live-version-files.json', {'version': version, 'files': rows})
@@ -236,17 +249,19 @@ def baseline(out, *, cache_public=None, cache_receipt=None, environment='dev', a
         prior = cached.get(row['path'])
         cached_path = Path(cache_public) / relative if cache_public else None
         if (not managed and prior and prior.get('liveGzipSha256', prior.get('gzipSha256')) == row['hash']
-                and cached_path.is_file() and not cached_path.is_symlink()
-                and digest(cached_path) == prior.get('rawSha256') and cached_path.stat().st_size == prior.get('rawBytes')):
-            shutil.copyfile(cached_path, target)
-            mode = 'verified_cached_bytes_live_version_hash_join'
-            raw_sha = prior['rawSha256']
-        else:
-            compressed = target.with_suffix(target.suffix + '.download')
-            # A file of a version deployed seconds ago may 404 or still serve the previous bytes.
-            return publisher.await_propagation(lambda: fetch(row, relative, target, compressed, managed))
-        return {'path': row['path'], 'rawSha256': raw_sha, 'rawBytes': target.stat().st_size,
-                'liveGzipSha256': row['hash'], 'sourceKind': mode, 'managed': managed}
+                and cached_path.is_file() and not cached_path.is_symlink()):
+            try:
+                shutil.copyfile(cached_path, target)
+                size = target.stat().st_size
+                if size == prior.get('rawBytes') and digest(target) == prior.get('rawSha256'):
+                    return {'path': row['path'], 'rawSha256': prior['rawSha256'], 'rawBytes': size,
+                            'liveGzipSha256': row['hash'], 'sourceKind': 'verified_cached_bytes_live_version_hash_join',
+                            'managed': False}
+            except OSError:
+                pass                                       # a vanished cache is only a miss
+        compressed = target.with_suffix(target.suffix + '.download')
+        # A file of a version deployed seconds ago may 404 or still serve the previous bytes.
+        return publisher.await_propagation(lambda: fetch(row, relative, target, compressed, managed))
 
     def fetch(row, relative, target, compressed, managed):
         for leftover in (compressed, target):
@@ -306,9 +321,12 @@ def baseline(out, *, cache_public=None, cache_receipt=None, environment='dev', a
                'baselineVersion': version, 'catalogSha256': report['catalogSha256'], 'liveConfig': detail.get('config', {}),
                'firebaseJsonSha256': digest(out / 'firebase.json'), 'configSemanticEqual': config_semantics(config) == config_semantics(firebase_config(detail.get('config', {}), environment=environment)), 'liveFileCount': len(rows),
                'publicFileCount': len(report['files']), 'managedFileCount': sum(r['managed'] for r in verified),
-               'rows': verified, 'modelCalls': 0, 'deployment': 'not_started'}
+               'rows': verified, 'fileHashBinding': FILE_HASH_BINDING, 'modelCalls': 0, 'deployment': 'not_started',
+               'cachedBytes': sum(r['rawBytes'] for r in verified if r['sourceKind'] == 'verified_cached_bytes_live_version_hash_join'),
+               'cachedFiles': sum(r['sourceKind'] == 'verified_cached_bytes_live_version_hash_join' for r in verified)}
     write(out / 'baseline-receipt.json', receipt)
-    return {k: receipt[k] for k in ('status', 'baselineVersion', 'liveFileCount', 'publicFileCount', 'managedFileCount')}
+    return {k: receipt[k] for k in ('status', 'baselineVersion', 'liveFileCount', 'publicFileCount', 'managedFileCount',
+                                    'cachedBytes', 'cachedFiles')}
 
 
 def publication_config(base, out, *, environment='dev'):

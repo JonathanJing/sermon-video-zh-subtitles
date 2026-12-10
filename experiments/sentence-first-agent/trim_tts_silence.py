@@ -17,6 +17,18 @@ from pathlib import Path
 
 LEAD_KEEP = 0.02
 TAIL_KEEP = 0.05
+THRESHOLD_RATIO = 0.02
+
+
+def edge_bounds(pcm: array.array, rate: int, threshold_ratio: float) -> tuple[int, int] | None:
+    """Return the retained frame range, or None when the sample is entirely silent."""
+    peak = max(1, max(abs(sample) for sample in pcm))
+    threshold = peak * threshold_ratio
+    first = next((i for i, sample in enumerate(pcm) if abs(sample) > threshold), None)
+    if first is None:
+        return None
+    last = next(i for i in range(len(pcm) - 1, -1, -1) if abs(pcm[i]) > threshold)
+    return max(0, first - int(LEAD_KEEP * rate)), min(len(pcm), last + 1 + int(TAIL_KEEP * rate))
 
 
 def trim(path: Path, threshold_ratio: float) -> tuple[float, float, float]:
@@ -27,21 +39,10 @@ def trim(path: Path, threshold_ratio: float) -> tuple[float, float, float]:
         pcm.frombytes(handle.readframes(frames))
     if width != 2 or channels != 1:
         raise SystemExit(f"{path}: need PCM16 mono")
-    peak = max(1, max(abs(s) for s in pcm))
-    threshold = peak * threshold_ratio
-    first, last = None, None
-    for i, value in enumerate(pcm):
-        if abs(value) > threshold:
-            first = i
-            break
-    if first is None:
+    bounds = edge_bounds(pcm, rate, threshold_ratio)
+    if bounds is None:
         return 0.0, 0.0, frames / rate
-    for i in range(len(pcm) - 1, -1, -1):
-        if abs(pcm[i]) > threshold:
-            last = i
-            break
-    keep_from = max(0, first - int(LEAD_KEEP * rate))
-    keep_to = min(len(pcm), last + 1 + int(TAIL_KEEP * rate))
+    keep_from, keep_to = bounds
     original = frames / rate
     trimmed = (keep_to - keep_from) / rate
     if trimmed >= original - 1e-3:
@@ -61,7 +62,7 @@ def trim(path: Path, threshold_ratio: float) -> tuple[float, float, float]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run", type=Path, required=True)
-    parser.add_argument("--threshold-ratio", type=float, default=0.02)
+    parser.add_argument("--threshold-ratio", type=float, default=THRESHOLD_RATIO)
     args = parser.parse_args()
     tts = args.run / "tts"
     entries, total = [], 0.0

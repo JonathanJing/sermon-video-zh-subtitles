@@ -57,11 +57,17 @@ EXP = Path(__file__).resolve().parent
 if str(EXP) not in sys.path:
     sys.path.insert(0, str(EXP))
 import l2_scripture  # noqa: E402  (pinned scripture verses are left alone by every rewrite)
+from opus_dispatch_guard import (WEEKLY_OPUS_UNRESOLVED, WeeklyOpusUnknown, marker_path,
+                                 run_guarded, sync_weekly_unknown)  # noqa: E402
+import speech_timing  # noqa: E402
+from tts_mlx import lang_code  # noqa: E402
 
 TERMINOLOGY = ROOT / "docs" / "series-terminology.zh.md"
 ESTABLISHED = EXP / "established-terms.json"            # renderings already used on published pages
 MODEL = "opus"
 DIGITS = re.compile(r"\d+")
+WEEKLY_OPUS_BUSY = 76
+WEEKLY_COMMAND_LOCK = ".weekly-opus-command.lock"
 
 LOCALES = {
     "zh-Hans": {
@@ -238,11 +244,15 @@ def write_json(path: Path, value) -> None:
 def run_claude(prompt: str, *, timeout: int = 3600, model: str = MODEL) -> dict:
     """One CLI call from the checkout root. The CLI writes its own output file; we read the last reply line."""
     binary = os.environ.get("SFA_CLAUDE_BIN", "claude")
+    argv = [binary, "-p", prompt, "--model", model, "--permission-mode", "acceptEdits"]
+    marker = marker_path()
     started = time.time()
     try:
-        done = subprocess.run([binary, "-p", prompt, "--model", model, "--permission-mode", "acceptEdits"],
-                              capture_output=True, text=True, timeout=timeout, cwd=str(ROOT))
-        code, out, err = done.returncode, done.stdout or "", done.stderr or ""
+        if marker is None:
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=str(ROOT))
+            code, out, err = done.returncode, done.stdout or "", done.stderr or ""
+        else:
+            code, out, err = run_guarded(argv, timeout, marker, cwd=ROOT)
     except subprocess.TimeoutExpired:
         code, out, err = 124, "", "timeout"
     except OSError as exc:
@@ -448,7 +458,8 @@ def cmd_audit(args) -> int:
 
 # ---------------------------------------------------------------- rewrite (sync)
 
-def select_rows(run: Path, how: str, *, margin: float = 0.3, limit: int = 160) -> list[dict]:
+def select_rows(run: Path, how: str, *, margin: float = 0.3, limit: int = 160,
+                timing_profile: dict | None = None) -> list[dict]:
     """Sentences whose dub is longer than its English slot, worst first, at most `limit`.
 
     estimate: from speech.jsonl before any rendering (estimatedSeconds against budgetSeconds).
@@ -457,8 +468,21 @@ def select_rows(run: Path, how: str, *, margin: float = 0.3, limit: int = 160) -
     sentences = load_jsonl(run / "sentences.jsonl")
     targets = effective_targets(run)
     if how == "estimate":
-        timing = {row["id"]: (float(row.get("budgetSeconds") or 0), float(row.get("estimatedSeconds") or 0), 0.0)
-                  for row in load_jsonl(run / "speech.jsonl")}
+        timing = {}
+        calibration = timing_profile or {}
+        model = calibration.get("model") if calibration.get("method") == "scale" else None
+        for row in load_jsonl(run / "speech.jsonl"):
+            estimate = float(row.get("estimatedSeconds") or 0)
+            if model:
+                locale = calibration["locale"]
+                speaker = calibration["renderIdentity"]["speakerKey"]
+                language = speech_timing.DEFAULTS[locale][0]
+                if (row.get("speaker") != speaker or (row.get("voice") or speaker) != speaker
+                        or lang_code(row["language"]) != lang_code(language)):
+                    raise ValueError("frozen speech timing profile does not match the speech voice or language")
+                if speech_timing.standard_estimate(row, locale) is not None:
+                    estimate = speech_timing.adjusted(estimate, model)
+            timing[row["id"]] = (float(row.get("budgetSeconds") or 0), estimate, 0.0)
     else:
         schedule = json.loads((run / "schedule.json").read_text(encoding="utf-8"))["sentences"]
         timing = {row["id"]: (float(row.get("sourceSeconds") or 0), float(row.get("dubSeconds") or 0), float(row.get("lagSeconds") or 0))
@@ -497,27 +521,40 @@ def check_rewrite(mode: str, before: dict, row: dict) -> str | None:
 
 
 def cmd_rewrite(args) -> int:
+    if bool(args.timing_profile) != bool(args.timing_profile_sha256):
+        raise ValueError("a speech timing profile and its SHA-256 must be supplied together")
+    timing_profile = None
+    if args.timing_profile:
+        if args.select != "estimate" or args.margin != speech_timing.MARGIN_SECONDS:
+            raise ValueError("speech timing calibration requires estimate selection and a 0.5-second margin")
+        timing_profile, _ = speech_timing.read_profile(args.timing_profile, args.locale,
+                                                       expected_sha=args.timing_profile_sha256)
     if not args.stage_review:
-        return rewrite(args)
+        return rewrite(args, timing_profile)
     args.stage_review.parent.mkdir(parents=True, exist_ok=True)
     with args.stage_review.with_suffix(".lock").open("a+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if args.stage_review.is_file():
             candidate = json.loads(args.stage_review.read_text(encoding="utf-8"))
+            if candidate.get("timingProfileSha256") != args.timing_profile_sha256:
+                raise ValueError("staged rewrite used a different speech timing profile")
             print(json.dumps({"accepted": len(candidate["accepted"])}))
             return 0
-        return rewrite(args)
+        return rewrite(args, timing_profile)
 
 
-def rewrite(args) -> int:
+def rewrite(args, timing_profile: dict | None = None) -> int:
     spec = LOCALES[args.locale]
     folder = args.run / "sync"
     folder.mkdir(exist_ok=True)
-    selected = select_rows(args.run, args.select, margin=args.margin, limit=args.limit)
+    selected = select_rows(args.run, args.select, margin=args.margin, limit=args.limit, timing_profile=timing_profile)
     selected.sort(key=lambda row: row["id"])
     tag = f"{args.mode}-{args.select}"
     report = {"schemaVersion": "sentence-first-sync-rewrite-v1", "locale": args.locale, "mode": args.mode, "select": args.select,
               "selected": len(selected), "accepted": [], "rejected": [], "unchanged": 0, "attempts": []}
+    timing_evidence = ({"timingProfileSha256": args.timing_profile_sha256, "timingMethod": timing_profile["method"]}
+                       if timing_profile is not None else {})
+    report.update(timing_evidence)
     review_path = args.run / "review.json"
     review_bytes = review_path.read_bytes() if args.stage_review else None
     review = json.loads(review_bytes) if review_bytes is not None else None
@@ -569,7 +606,8 @@ def rewrite(args) -> int:
         write_json(args.stage_review, {"schemaVersion": "sentence-first-sync-review-candidate-v1",
                                       "locale": args.locale, "mode": args.mode,
                                       "baseReviewSha256": hashlib.sha256(review_bytes).hexdigest(),
-                                      "accepted": report["accepted"], "review": review})
+                                      "selectedIds": [row["id"] for row in selected],
+                                      "accepted": report["accepted"], "review": review, **timing_evidence})
     print(json.dumps({"locale": args.locale, "mode": args.mode, "select": args.select, "selected": report["selected"],
                       "accepted": len(report["accepted"]), "rejected": len(report["rejected"]), "unchanged": report["unchanged"]}, ensure_ascii=False))
     return 0
@@ -706,6 +744,8 @@ def build_parser() -> argparse.ArgumentParser:
     rewrite.add_argument("--workers", type=int, default=3)
     rewrite.add_argument("--timeout", type=int, default=3600)
     rewrite.add_argument("--stage-review", type=Path, help="write a candidate and leave review.json unchanged")
+    rewrite.add_argument("--timing-profile", type=Path, help="frozen locale and voice timing calibration for estimate selection")
+    rewrite.add_argument("--timing-profile-sha256", help="SHA-256 of the frozen timing calibration")
     repair = commands.add_parser("repair", help="the sentences a track reviewer sent back: a new wording, or render again")
     repair.add_argument("--run", type=Path, required=True)
     repair.add_argument("--locale", choices=sorted(LOCALES), required=True)
@@ -719,7 +759,24 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    return {"brief": cmd_brief, "translate": cmd_translate, "audit": cmd_audit, "rewrite": cmd_rewrite, "repair": cmd_repair}[args.command](args)
+    command = {"brief": cmd_brief, "translate": cmd_translate, "audit": cmd_audit, "rewrite": cmd_rewrite,
+               "repair": cmd_repair}[args.command]
+    try:
+        marker = marker_path()
+        if marker is None:
+            return command(args)
+        with (args.run.resolve() / WEEKLY_COMMAND_LOCK).open("a+b") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print(json.dumps({"state": "busy", "error": "another weekly Opus command owns this run"}), file=sys.stderr)
+                return WEEKLY_OPUS_BUSY
+            if sync_weekly_unknown(marker):
+                raise WeeklyOpusUnknown("the previous Opus request has an unresolved outcome")
+            return command(args)
+    except WeeklyOpusUnknown as exc:
+        print(json.dumps({"state": "unknown", "error": str(exc)}), file=sys.stderr)
+        return WEEKLY_OPUS_UNRESOLVED
 
 
 if __name__ == "__main__":

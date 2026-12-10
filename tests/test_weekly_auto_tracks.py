@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
@@ -27,7 +29,7 @@ class TrackRun(Run):
         super().__init__()
         self.lags = {locale: list(values) for locale, values in (lags or {}).items()}
         self.memory = list(memory or [])
-        self.count = {"tts": {}, "finish": {}, "repair": {}}
+        self.count = {"tts": {}, "finish": {}, "preview": {}, "repair": {}}
         self.opus = []
         self.sfa = None
 
@@ -128,6 +130,11 @@ class TrackRun(Run):
             return done(out=json.dumps({"repairedIds": window}) + "\n")
         if script == "finish_run.py":
             run = Path(arg("--run"))
+            if "--video-only" in command:
+                assert (run / "schedule.json").is_file() and (run / "track.wav").is_file()
+                self.count["preview"][run.name] = self.count["preview"].get(run.name, 0) + 1
+                (run / "dub-preview-640.mp4").write_bytes(b"mp4")
+                return done()
             n = self.count["finish"][run.name] = self.count["finish"].get(run.name, 0) + 1
             locale = json.loads((run / "review.json").read_text())["locale"]
             lag = (self.lags.get(locale) or [2.0]).pop(0) if len(self.lags.get(locale) or []) > 1 else (self.lags.get(locale) or [2.0])[0]
@@ -143,7 +150,8 @@ class TrackRun(Run):
                                                                        "sentencesOverLag8s": 2 if lag > 8 else 0, "gapSeconds": 0.05}, "sentences": rows}))
             (run / "track.wav").write_bytes(f"track {run.name} {n}".encode())
             (run / "review.mp3").write_bytes(f"mp3 {run.name} {n}".encode())
-            (run / "dub-preview-640.mp4").write_bytes(b"mp4")
+            if "--no-video" not in command:
+                (run / "dub-preview-640.mp4").write_bytes(b"mp4")
             self.finish = command
             return done()
         return super().__call__(command, **kwargs)
@@ -286,6 +294,7 @@ def test_after_the_english_table_the_run_goes_on_to_three_track_reviews(make, tm
     assert "--batch-size" not in tts and "--device" not in tts and "--gap" in run.finish
     # the sync ladder: Chinese needed both rewrites, Spanish one, Korean was rewritten before its first render
     assert run.count["tts"] == {f"{NAME}-zh": 3, f"{NAME}-ko": 1, f"{NAME}-es": 2}
+    assert run.count["preview"] == {f"{NAME}-zh": 1, f"{NAME}-ko": 1, f"{NAME}-es": 1}
     assert record["sync"] == {"zh-Hans": ["colloquial", "condense"], "ko": ["colloquial"], "es": ["colloquial"]}
     runs = tmp_path / "artifacts" / "sentence-first-agent"
     assert json.loads((runs / f"{NAME}-ko" / "speech-ready.json").read_text())["colloquialBeforeRender"] == 1
@@ -307,10 +316,186 @@ def test_after_the_english_table_the_run_goes_on_to_three_track_reviews(make, tm
     assert gate["data"]["sync"] == {"mode": "synced", "maxLagSeconds": 2.0, "over8s": 0} and gate["data"]["track"]["video"] == "dub-preview-640.mp4"
     assert driver.store.asset(NAME, "l3.review.zh-Hans", "tts/s0003.wav").read_bytes() == b"dub"
     titles = driver.notifier().titles()
-    assert titles[-3:] == ["[同行] 可审 · 中文音轨", "[同行] 可审 · 韩语音轨", "[同行] 可审 · 西班牙语音轨"]
-    assert driver.notifier().messages[-1].url == f"{BASE}/track.html?production={NAME}&gate=l3.review.es"
+    assert set(titles[-3:]) == {"[同行] 可审 · 中文音轨", "[同行] 可审 · 韩语音轨", "[同行] 可审 · 西班牙语音轨"}
+    assert f"{BASE}/track.html?production={NAME}&gate=l3.review.es" in [notice.url for notice in driver.notifier().messages]
     journal = [json.loads(line) for line in (tmp_path / "artifacts/weekly-auto" / NAME / "journal.ndjson").read_text().splitlines()]
-    assert sum(1 for row in journal if row["stage"] == "l3.tts.zh-Hans" and row["event"] == "started") == 3, "each new render is journalled as a new start"
+    assert sum(1 for row in journal if row["stage"] == "l3.tts.zh-Hans" and row["event"] == "started") == 3
+
+
+def test_ready_language_starts_dubbing_while_another_translation_is_in_flight(make, monkeypatch):
+    driver = make()
+    start(driver)
+    korean_started, chinese_started = Event(), Event()
+    translate, dub = driver.stage_l2_translate, driver.stage_l3_tts
+
+    def hold_translation(record, locale):
+        if locale == "ko":
+            korean_started.set()
+            assert chinese_started.wait(timeout=15)
+        return translate(record, locale)
+
+    def verify_overlap(record, locale, *, retry=False):
+        if locale == "zh-Hans":
+            assert korean_started.is_set()
+            assert record["stages"]["l2.translate.ko"]["state"] == "running"
+            assert record["stages"]["l2.speech.zh-Hans"]["state"] == "done"
+            chinese_started.set()
+        return dub(record, locale, retry=retry)
+
+    monkeypatch.setattr(driver, "stage_l2_translate", hold_translation)
+    monkeypatch.setattr(driver, "stage_l3_tts", verify_overlap)
+    record = approve_layer1(driver)
+    assert all(record["stages"][f"gate.track.{locale}"]["state"] == "done" for locale in weekly_auto.SUFFIX)
+
+
+def test_a_live_opus_child_waits_for_its_own_locale_and_resumes(make, monkeypatch):
+    driver = make()
+    start(driver)
+    translate = driver.stage_l2_translate
+    busy = True
+
+    def hold_translation(record, locale):
+        if locale == "ko" and busy:
+            raise weekly_auto.OpusStageRunning
+        return translate(record, locale)
+
+    monkeypatch.setattr(driver, "stage_l2_translate", hold_translation)
+    pending = approve_layer1(driver)
+    assert pending["stages"]["l2.translate.ko"]["waitingOn"] == "previous Opus task"
+    assert pending["stages"]["gate.track.zh-Hans"]["state"] == "done"
+    assert "l3.tts.ko" not in pending["stages"]
+    busy = False
+    done = driver.advance(NAME)
+    assert done["stages"]["gate.track.ko"]["state"] == "done"
+
+
+def test_local_l2_io_failure_does_not_stop_another_locale(make, monkeypatch):
+    driver = make()
+    start(driver)
+    translate = driver.stage_l2_translate
+
+    def fail_chinese(record, locale):
+        if locale == "zh-Hans":
+            raise OSError("fixture temporary filesystem problem")
+        return translate(record, locale)
+
+    monkeypatch.setattr(driver, "stage_l2_translate", fail_chinese)
+    record = approve_layer1(driver)
+    assert record["state"] == "blocked" and record["stages"]["l2.translate.zh-Hans"]["errorClass"] == "process"
+    assert "l3.tts.zh-Hans" not in record["stages"]
+    assert record["stages"]["gate.track.ko"]["state"] == record["stages"]["gate.track.es"]["state"] == "done"
+
+
+def test_preflight_retry_keeps_the_frozen_speech_candidate(make, monkeypatch):
+    driver = make()
+    start(driver)
+    script = driver.script
+    failed_once = False
+
+    def fail_preflight(record, label, module, *args):
+        nonlocal failed_once
+        if label == "预检 ko" and not failed_once:
+            failed_once = True
+            raise weekly_auto.StageError("process", "fixture preflight failure")
+        return script(record, label, module, *args)
+
+    monkeypatch.setattr(driver, "script", fail_preflight)
+    record = approve_layer1(driver)
+    run = driver.locale_run(record, "ko")
+    prepared = json.loads((run / "speech-preparation.json").read_text())
+    assert record["stages"]["l2.speech.ko"]["state"] == "failed"
+    assert record["stages"]["gate.track.zh-Hans"]["state"] == "done"
+    assert "l3.tts.ko" not in record["stages"]
+    assert prepared["colloquialBeforeRender"] > 0
+    estimate = [cmd for cmd in driver.run_command.opus if "estimate" in cmd and "ko" in cmd]
+    assert len(estimate) == 1
+    assert estimate[0][estimate[0].index("--timing-profile-sha256") + 1] == prepared["timingProfileSha256"]
+    done = driver.advance(NAME, retry=True)
+    assert done["stages"]["gate.track.ko"]["state"] == "done"
+    assert [cmd for cmd in driver.run_command.opus if "estimate" in cmd and "ko" in cmd] == estimate
+
+
+def test_weekly_opus_wires_the_shared_guard_and_reconciles_an_exact_receipt(make, monkeypatch, capsys):
+    driver = make()
+    record = start(driver)
+    marker = driver.opus_unknown_path()
+
+    def unresolved(argv, **kwargs):
+        assert kwargs["env"]["WEEKLY_OPUS_GUARDED"] == "1"
+        assert kwargs["env"]["WEEKLY_OPUS_UNKNOWN_PATH"] == str(marker)
+        marker.write_text('{"schemaVersion":"weekly-opus-unknown-v1","state":"unknown","requests":[]}')
+        return subprocess.CompletedProcess(argv, 75, stdout="", stderr="fixture unresolved request")
+
+    monkeypatch.setattr(driver, "run_command", unresolved)
+    with pytest.raises(weekly_auto.StageError) as failed:
+        driver.script(record, "翻译 ko", "opus_tasks.py", "translate")
+    assert failed.value.error_class == "opus_unknown_outcome"
+    args = SimpleNamespace(receipt_sha256=None)
+    assert weekly_auto.cmd_reconcile_opus(driver, args) == 0
+    message = json.loads(capsys.readouterr().out)
+    assert message["status"] == "unknown"
+    with pytest.raises(SystemExit, match="收据已变化"):
+        weekly_auto.cmd_reconcile_opus(driver, SimpleNamespace(receipt_sha256="wrong"))
+    digest = weekly_auto.sha256_file(marker)
+    assert weekly_auto.cmd_reconcile_opus(driver, SimpleNamespace(receipt_sha256=digest)) == 0
+    assert not marker.exists() and (marker.parent / "opus-reconciled" / f"{digest}.json").is_file()
+
+
+def test_a_published_legacy_record_still_polls_its_pending_poster(make, monkeypatch):
+    driver = make()
+    record = start(driver)
+    monkeypatch.setattr(driver, "publishes", lambda record: True)
+    driver.config["automation"]["poster"] = True
+    record["state"] = "published"
+    record["stages"].update({"gate.confirm": {"state": "done"}, "handoff": {"state": "done"},
+                             "wait.poster": {"state": "waiting"}})
+    assert "posterQueued" not in record and driver.pending_posters(record)
+    record["stages"].update({stage: {"state": "done"} for stage in weekly_auto.weekly_auto_publish.POSTER_STAGES})
+    assert not driver.pending_posters(record)
+
+
+@pytest.mark.parametrize("unknown", [False, True])
+def test_remote_render_reserves_its_slot_but_does_not_block_another_track_merge(make, monkeypatch, unknown):
+    driver = make()
+    record = start(driver)
+    locales = list(weekly_auto.SUFFIX)
+    monkeypatch.setattr(driver, "kickoff", lambda record: {"decisions": {"locales": locales}})
+    completed_inputs = [*weekly_auto.STAGES[:-1], "l2.start", "l2.brief", "l3.tts.zh-Hans"]
+    completed_inputs.extend(f"{phase}.{locale}" for locale in locales for phase in weekly_auto.L2_STAGES)
+    record["stages"].update({stage: {"state": "done"} for stage in completed_inputs})
+    driver.save(record)
+    calls = []
+    recovered = False
+
+    def run_stage(record, stage, **kwargs):
+        calls.append(stage)
+        if stage == "l3.tts.ko":
+            route = record.setdefault("ttsDispatch", {}).setdefault("ko:render", {"jobs": {}})
+            job = route["jobs"].setdefault("render", {"jobId": "ko-original", "submitIntent": True})
+            if (unknown and not recovered) or "l3.finish.zh-Hans" not in calls:
+                job.update(state="waiting_remote" if unknown else "running", remoteState="running")
+                return "waiting"
+            job.update(state="succeeded", remoteState="succeeded")
+        elif stage == "l3.finish.zh-Hans":
+            assert calls[0] == "l3.tts.ko"
+            job = record["ttsDispatch"]["ko:render"]["jobs"]["render"]
+            assert job["state"] == ("waiting_remote" if unknown else "running")
+        elif stage == "l3.tts.es":
+            assert record["stages"]["l3.tts.ko"]["state"] == "done"
+        elif stage == "wait.tracks":
+            return "waiting"
+        return "done"
+
+    monkeypatch.setattr(driver, "run_stage", run_stage)
+    record = driver.advance(NAME)
+    assert record["stages"]["gate.track.zh-Hans"]["state"] == "done"
+    if unknown:
+        assert record["stages"]["l3.tts.ko"]["waitingOn"] == "remote job reconciliation"
+        assert "l3.tts.es" not in calls
+        recovered = True
+        record = driver.advance(NAME)
+    assert record["stages"]["gate.track.es"]["state"] == "done"
+    assert calls.count("l3.tts.ko") == 2
 
 
 def test_track_approvals_write_the_verdict_and_a_request_without_marked_sentences_waits(make, tmp_path):
@@ -367,21 +552,24 @@ def test_a_track_that_still_lags_after_both_rewrites_stops_and_says_so(make):
     start(driver)
     record = approve_layer1(driver)
     assert record["state"] == "blocked" and record["stages"]["l3.sync.zh-Hans"]["errorClass"] == "sync"
-    message = driver.notifier().messages[-1]
+    message = next(message for message in driver.notifier().messages if message.title == "[同行] 失败 · 中文同步")
     assert message.title == "[同行] 失败 · 中文同步" and "口语化和精简之后配音仍然跟不上视频" in message.body and "12.0 秒" in message.body
-    assert driver.run_command.count["tts"] == {f"{NAME}-zh": 3} and "l3.tts.ko" not in record["stages"]
-    assert driver.store.gates(NAME)[-1]["kind"] == "english", "no track is offered for review while it lags"
+    assert driver.run_command.count["tts"][f"{NAME}-zh"] == 3
+    assert f"{NAME}-zh" not in driver.run_command.count["preview"]
+    assert "gate.track.zh-Hans" not in record["stages"]
+    assert record["stages"]["gate.track.ko"]["state"] == record["stages"]["gate.track.es"]["state"] == "done"
 
 
 def test_too_little_memory_waits_and_tries_again(make):
     driver = make(memory=[False, True])
     start(driver)
     record = approve_layer1(driver)
-    assert record["stages"]["l3.tts.zh-Hans"]["state"] == "waiting" and record["state"] == "running"
+    stage, = [stage for stage in record["stages"] if stage.startswith("l3.tts.")]
+    assert record["stages"][stage]["state"] == "waiting" and record["state"] == "running"
     message = driver.notifier().messages[-1]
     assert message.title == "[同行] 配音没有开始 · 内存不够" and "6.5 GiB" in message.body and "8 GiB" in message.body
     record = driver.advance(NAME)
-    assert record["stages"]["l3.tts.zh-Hans"]["state"] == "done" and record["stages"]["wait.tracks"]["state"] == "waiting"
+    assert record["stages"][stage]["state"] == "done" and record["stages"]["wait.tracks"]["state"] == "waiting"
     assert driver.notifier().titles().count("[同行] 配音没有开始 · 内存不够") == 1
 
 
@@ -706,11 +894,12 @@ def test_another_render_on_the_machine_makes_dubbing_wait_not_fail(make, tmp_pat
     driver = make(memory=["busy", True])
     start(driver)
     record = approve_layer1(driver)
-    assert record["stages"]["l3.tts.zh-Hans"]["state"] == "waiting" and record["state"] != "blocked"
+    stage, = [stage for stage in record["stages"] if stage.startswith("l3.tts.")]
+    assert record["stages"][stage]["state"] == "waiting" and record["state"] != "blocked"
     assert record["worker"]["detail"].startswith("这台机器上另一条配音还在跑") and driver.run_command.count["tts"] == {}
     assert not [title for title in driver.notifier().titles() if "失败" in title or "内存" in title], "it ends by itself: nobody is called"
     record = driver.advance(NAME)
-    assert record["stages"]["l3.tts.zh-Hans"]["state"] == "done" and record["stages"]["wait.tracks"]["state"] == "waiting"
+    assert record["stages"][stage]["state"] == "done" and record["stages"]["wait.tracks"]["state"] == "waiting"
 
 
 def test_hearing_only_the_changes_counts_only_when_the_earlier_version_was_heard_properly(make, tmp_path):

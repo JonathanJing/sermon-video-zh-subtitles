@@ -50,7 +50,7 @@ import sys
 import tempfile
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 import urllib.error
 import urllib.request
@@ -71,6 +71,7 @@ import l2_scripture  # noqa: E402
 import tts_identity  # noqa: E402
 import tts_remote  # noqa: E402
 import tts_receive  # noqa: E402
+import weekly_tts_timing  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EXP = ROOT / "experiments" / "sentence-first-agent"
@@ -109,7 +110,10 @@ NEXT_AFTER_TRACKS = T("发布授权（还没有自动化，按 runbook 第 10 �
 def locale_name(locale: str) -> T:
     return T(notices.LOCALE_NAMES.get(locale, locale), review_gates.LOCALE_NAMES_EN.get(locale, locale))
 SUFFIX = {"zh-Hans": "zh", "ko": "ko", "es": "es"}
-LOCALE_STAGES = ("l3.tts.", "l3.repair.", "l3.finish.", "l3.sync.", "gate.track.")   # one of each per language, in kickoff order
+L2_STAGES = ("l2.translate", "l2.audit", "l2.scripture", "l2.speech")
+LOCALE_STAGES = ("l3.tts.", "l3.repair.", "l3.finish.", "l3.sync.", "l3.preview.", "gate.track.")
+RENDER_STAGES = ("l3.tts.", "l3.repair.")
+L2_WORKERS = 2  # Each locale stage can use up to three simultaneous Opus requests.
 LAG_THRESHOLD = 8.0
 
 
@@ -119,6 +123,14 @@ class StageError(Exception):
     def __init__(self, error_class: str, message: str, *, event: str = "stage.failed", **fields):
         super().__init__(message)
         self.error_class, self.message, self.event, self.fields = error_class, message, event, fields
+
+
+class RemoteRenderRunning(Exception):
+    """The existing detached job still holds the renderer slot."""
+
+
+class OpusStageRunning(Exception):
+    """A previous driver left a live child processing this locale's files."""
 
 
 def sha256_file(path: Path) -> str:
@@ -326,6 +338,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         self._notifier = notifier
         self._remote: tts_remote.RemoteTts | None | bool = False
         self.remote_error: str | None = None
+        self.poll_remote_once = False
 
     @property
     def remote(self) -> "tts_remote.RemoteTts | None":
@@ -396,13 +409,24 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def source_run(self, record: dict) -> Path:
         return self.work_root / record["sourceRun"]
 
+    def opus_unknown_path(self) -> Path:
+        return self.store.root / "opus-unknown.json"
+
     def step(self, record: dict, name: str, command: list[str], *, cwd: Path | None = None, env: dict | None = None) -> str:
         """Run one child step from the code checkout; a non-zero exit is a failed stage."""
+        opus = len(command) > 1 and Path(command[1]).name == "opus_tasks.py"
+        if opus:
+            env = {**(env or {}), "WEEKLY_OPUS_GUARDED": "1", "WEEKLY_OPUS_UNKNOWN_PATH": str(self.opus_unknown_path())}
         self.log(record["production"], "step.started", step=name)
         done = self.run_command([str(part) for part in command], cwd=str(cwd or ROOT), capture_output=True, text=True, check=False,
                                 env={**os.environ, "PATH": f"{AGENT_PATH}:{os.environ.get('PATH', '')}",
                                      "PYTHONPATH": f"{ROOT / 'packages' / 'production' / 'src'}:{ROOT}", **(env or {})})
         self.log(record["production"], "step.finished", step=name, exit=done.returncode)
+        if opus and done.returncode == 75:
+            raise StageError("opus_unknown_outcome", "Opus 请求结果待核对。请在生产机运行 reconcile-opus 查看收据。",
+                             stageName=name)
+        if opus and done.returncode == 76:
+            raise OpusStageRunning
         if done.returncode != 0:
             tail = (done.stderr or done.stdout or "").strip().splitlines()[-1:] or [""]
             raise StageError("process", f"{name} 退出码 {done.returncode}：{tail[0][:160]}", stageName=name)
@@ -541,7 +565,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                   "source": {"fileId": file["id"], "name": file["name"], "sizeBytes": file.get("sizeBytes"),
                              "mime": file.get("mime"), "url": file.get("url"), "folderUrl": trigger.get("folderUrl"),
                              "uploadedAt": file.get("latestTimePT")},
-                  "stages": {}, "notices": {}, "reminders": {}, "state": "running", "worker": {}}
+                  "trackPlanVersion": 2, "stages": {}, "notices": {}, "reminders": {}, "state": "running", "worker": {}}
         if quiet:
             if not rehearsal:
                 raise SystemExit("--quiet is for rehearsals only")
@@ -1150,25 +1174,55 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return (self.through(record) == "publish" and not record.get("rehearsal")
                 and (kickoff.get("decisions") or {}).get("publish") in weekly_auto_publish.ENVIRONMENT)
 
-    def stage_list(self, record: dict) -> list[str]:
-        stages = list(STAGES[:-1])
-        if self.to_tracks(record) and self.kickoff(record):
-            stages += ["l2.start", "l2.brief", "l2.translate", "l2.audit", "l2.scripture", "l2.speech"]
-            for locale in self.kickoff(record)["decisions"]["locales"]:
-                stages += [prefix + locale for prefix in LOCALE_STAGES]
-            stages += ["wait.tracks", "l3.verdict"]
-            if self.publishes(record):
-                stages += list(weekly_auto_publish.PUBLISH_STAGES)
-                if (self.config.get("automation") or {}).get("poster"):     # posters come after the page is live and before the last wait
-                    at = stages.index("wait.confirm")
-                    stages[at:at] = list(weekly_auto_publish.POSTER_STAGES)
-        return stages + ["handoff"]
+    def locale_pipeline(self, record: dict) -> bool:
+        return record.get("trackPlanVersion") == 2
+
+    def track_chain(self, record: dict, locale: str) -> list[str]:
+        stages = [f"{stage}.{locale}" for stage in L2_STAGES] if self.locale_pipeline(record) else []
+        track_gate = record["stages"].get(f"gate.track.{locale}", {}).get("state")
+        for prefix in LOCALE_STAGES:
+            # A track already sent for review by an older checkout has its original preview.
+            if prefix != "l3.preview." or track_gate != "done":
+                stages.append(prefix + locale)
+        return stages
+
+    def poster_enabled(self, record: dict) -> bool:
+        return self.publishes(record) and bool((self.config.get("automation") or {}).get("poster"))
+
+    def ready_stages(self, record: dict) -> list[str]:
+        """One ready stage per independent chain, keeping the release joins explicit."""
+        stages = record["stages"]
+
+        def first(chain):
+            return [name for name in chain if stages.get(name, {}).get("state") != "done"][:1]
+
+        source = first(STAGES[:-1])
+        if source:
+            return source
+        kickoff = self.kickoff(record)
+        if not self.to_tracks(record) or not kickoff:
+            return first(("handoff",))
+        shared = first(("l2.start", "l2.brief") + (() if self.locale_pipeline(record) else L2_STAGES))
+        if shared:
+            return shared
+        tracks = [name for locale in kickoff["decisions"]["locales"] for name in first(self.track_chain(record, locale))]
+        if tracks:
+            return tracks
+        approved = first(("wait.tracks", "l3.verdict"))
+        if approved:
+            return approved
+        if not self.publishes(record):
+            return first(("handoff",))
+        core = first((*weekly_auto_publish.PUBLISH_STAGES, "handoff"))
+        if stages.get("gate.confirm", {}).get("state") == "done" and self.pending_posters(record):
+            return core + first(weekly_auto_publish.POSTER_STAGES)
+        return core
 
     def run_stage(self, record: dict, stage: str, *, retry: bool = False) -> str:
-        for prefix in LOCALE_STAGES:
+        for prefix in (*LOCALE_STAGES, *(name + "." for name in L2_STAGES)):
             if stage.startswith(prefix):
                 handler = getattr(self, "stage_" + prefix.rstrip(".").replace(".", "_"))
-                if retry and prefix in ("l3.tts.", "l3.repair."):
+                if retry and prefix in RENDER_STAGES:
                     return handler(record, stage[len(prefix):], retry=True)
                 return handler(record, stage[len(prefix):])
         return getattr(self, "stage_" + stage.replace(".", "_").replace("-", "_"))(record)
@@ -1331,7 +1385,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             for future in [pool.submit(work, locale) for locale in locales]:
                 future.result()
 
-    def stage_l2_translate(self, record: dict) -> str:
+    def stage_l2_translate(self, record: dict, locale: str | None = None) -> str:
         folder = self.store.production_dir(record["production"])
 
         def one(locale: str) -> None:
@@ -1344,12 +1398,15 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                         "--episode", folder / "episode.json", "--brief", folder / "episode-brief.json", "--workers", "3")
             self.script(record, f"合并译文 {locale}", "translate_parts.py", "merge", "--run", run, "--locale", locale)
 
-        self.worker(record, T("翻译", "Translation"), T("Opus 逐句翻译，每种语言 4 片", "Opus translates sentence by sentence, four parts per language"))
-        with self.heartbeat(record, T("翻译", "Translation"), lambda: T("Opus 逐句翻译中", "Opus is translating sentence by sentence")):
-            self.each_locale(record, one, workers=2)
+        if locale is not None:
+            one(locale)
+        else:
+            self.worker(record, T("翻译", "Translation"), T("Opus 逐句翻译，每种语言 4 片", "Opus translates sentence by sentence, four parts per language"))
+            with self.heartbeat(record, T("翻译", "Translation"), lambda: T("Opus 逐句翻译中", "Opus is translating sentence by sentence")):
+                self.each_locale(record, one, workers=L2_WORKERS)
         return "done"
 
-    def stage_l2_audit(self, record: dict) -> str:
+    def stage_l2_audit(self, record: dict, locale: str | None = None) -> str:
         folder, key = self.store.production_dir(record["production"]), self.speaker(record)["key"]
 
         def one(locale: str) -> None:
@@ -1360,18 +1417,22 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 self.script(record, f"独立审计 {locale}", "opus_tasks.py", "audit", "--run", run, "--locale", locale,
                             "--episode", folder / "episode.json", "--brief", folder / "episode-brief.json", "--apply")
 
-        self.worker(record, T("独立审计", "Independent audit"), T("另一个 Opus 逐句对照英文", "a second Opus checks each sentence against the English"))
-        with self.heartbeat(record, T("独立审计", "Independent audit"), lambda: T("审计中", "auditing")):
-            self.each_locale(record, one, workers=3)
+        if locale is not None:
+            one(locale)
+        else:
+            self.worker(record, T("独立审计", "Independent audit"), T("另一个 Opus 逐句对照英文", "a second Opus checks each sentence against the English"))
+            with self.heartbeat(record, T("独立审计", "Independent audit"), lambda: T("审计中", "auditing")):
+                self.each_locale(record, one, workers=3)
         return "done"
 
-    def stage_l2_scripture(self, record: dict) -> str:
+    def stage_l2_scripture(self, record: dict, selected: str | None = None) -> str:
         """Confirmed whole-verse readings take the locale's pinned edition (zh-Hans: CUV), before the speech rows."""
         layer1 = self.source_run(record) / "layer1"
         receipt = layer1 / "scripture-review.json"
         if not receipt.is_file() or record.get("rehearsal"):    # a rehearsal approves nothing, so nothing is replaced
             return "done"
-        for locale in self.kickoff(record)["decisions"]["locales"]:
+        locales = [selected] if selected else self.kickoff(record)["decisions"]["locales"]
+        for locale in locales:
             run = self.locale_run(record, locale)
             out = run / f"scripture-{locale}.json"
             if out.is_file():
@@ -1395,26 +1456,99 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                           "--locale", locale, "--mode", mode, "--select", select, *extra)
         return int(json.loads(out.strip().splitlines()[-1])["accepted"])
 
-    def stage_l2_speech(self, record: dict) -> str:
+    def timing_history(self, record: dict, locale: str):
+        for production in self.store.productions():
+            if production == record["production"]:
+                continue
+            prior = self.store.production(production)
+            if (not prior.get("rehearsal") and prior.get("state") in ("tracks_ready", "published")
+                    and prior.get("stages", {}).get("l3.verdict", {}).get("state") == "done"):
+                yield self.locale_run(prior, locale)
+
+    def prepare_speech(self, record: dict, run: Path, locale: str) -> dict:
+        """Apply one frozen estimate pass, leaving a resume point before final preflight."""
+        path = run / "speech-preparation.json"
+        review, speech = run / "review.json", run / "speech.jsonl"
+        profile_path = run / weekly_tts_timing.PROFILE
+        prepared = read_json(path)
+        if prepared is None:
+            self.script(record, f"一致性检查 {locale}", "consistency_check.py", "--run", run, "--locale", locale)
+            self.build_speech(record, run, locale)
+            prepared = {"schemaVersion": "weekly-speech-preparation-v1", "locale": locale,
+                        "baseReviewSha256": sha256_file(review), "baseSpeechSha256": sha256_file(speech),
+                        "timingProfileSha256": None}
+            if self.synced(record):
+                profile = record.get("ttsIdentity") or self.kickoff(record).get("ttsIdentity") or {}
+                try:
+                    _, timing_sha = weekly_tts_timing.freeze_profile(run, locale, profile, self.timing_history(record, locale))
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    raise StageError("identity", f"无法核对口播时长校准：{exc}", stageName=f"{locale_name(locale)}口播稿") from exc
+                prepared["timingProfileSha256"] = timing_sha
+            review_gates.write_json(path, prepared)
+            sync_file_and_directory(path)
+        if prepared.get("schemaVersion") != "weekly-speech-preparation-v1" or prepared.get("locale") != locale:
+            raise StageError("identity", "口播预备收据对应的是另一项任务")
+        timing_sha = prepared["timingProfileSha256"]
+        if timing_sha and (not profile_path.is_file() or sha256_file(profile_path) != timing_sha):
+            raise StageError("identity", "本语冻结的口播时长校准发生变化")
+        if "speechSha256" in prepared:
+            if (sha256_file(speech) != prepared["speechSha256"] or sha256_file(review) != prepared["reviewSha256"]):
+                raise StageError("identity", "送预检的口播稿或审核稿发生变化")
+            return prepared
+
+        accepted = 0
+        if timing_sha:
+            basis = [locale, prepared["baseReviewSha256"], prepared["baseSpeechSha256"], timing_sha]
+            candidate = run / "sync" / f"estimate-{json_sha(basis)}.candidate.json"
+            if not candidate.is_file():
+                if (prepared.get("candidateSha256") or sha256_file(review) != basis[1] or sha256_file(speech) != basis[2]):
+                    raise StageError("identity", "首配口语化的冻结输入或候选文件发生变化")
+                self.rewrite(record, run, locale, "colloquial", "estimate", "--margin", "0.5", "--limit", "1000",
+                             "--stage-review", candidate, "--timing-profile", profile_path, "--timing-profile-sha256", timing_sha)
+            staged = read_json(candidate) or {}
+            if (staged.get("schemaVersion") != "sentence-first-sync-review-candidate-v1" or staged.get("locale") != locale
+                    or staged.get("mode") != "colloquial" or staged.get("baseReviewSha256") != basis[1]
+                    or staged.get("timingProfileSha256") != timing_sha):
+                raise StageError("identity", "首配口语化候选与冻结输入不符")
+            digest = sha256_file(candidate)
+            if prepared.setdefault("candidateSha256", digest) != digest:
+                raise StageError("identity", "已采用的首配口语化候选发生变化")
+            sync_file_and_directory(candidate)
+            review_gates.write_json(path, prepared)
+            sync_file_and_directory(path)
+            accepted = len(staged["accepted"])
+            if accepted:
+                current, revised = read_json(review), staged["review"]
+                if (sha256_file(review) != basis[1]
+                        and {key: value for key, value in current.items() if key != "spokenForms"}
+                        != {key: value for key, value in revised.items() if key != "spokenForms"}):
+                    raise StageError("identity", "恢复首配口语化时审核稿发生变化")
+                review_gates.write_json(review, revised)
+                self.build_speech(record, run, locale)
+        if not accepted and (sha256_file(review) != prepared["baseReviewSha256"]
+                             or sha256_file(speech) != prepared["baseSpeechSha256"]):
+            raise StageError("identity", "准备预检时审核稿或口播稿发生变化")
+        prepared.update(speechSha256=sha256_file(speech), reviewSha256=sha256_file(review),
+                        colloquialBeforeRender=accepted)
+        review_gates.write_json(path, prepared)
+        sync_file_and_directory(path)
+        return prepared
+
+    def stage_l2_speech(self, record: dict, selected: str | None = None) -> str:
         rehearsal = bool(record.get("rehearsal"))
         package = self.source_run(record) / "layer1" / "english-source.json"
-        for locale in self.kickoff(record)["decisions"]["locales"]:
+        locales = [selected] if selected else self.kickoff(record)["decisions"]["locales"]
+        for locale in locales:
             run = self.locale_run(record, locale)
             if (run / "speech-ready.json").is_file():
                 continue
-            self.worker(record, T("口播稿", "Spoken script"), locale_name(locale))
-            self.script(record, f"一致性检查 {locale}", "consistency_check.py", "--run", run, "--locale", locale)
-            self.build_speech(record, run, locale)
-            accepted = 0
-            if self.synced(record):                         # before any rendering: sentences that will not fit, said the way one would say them
-                # every sentence estimated not to fit, not only the worst ones: a sentence left out here would be
-                # condensed later without ever having been said more simply first (the order the user fixed)
-                accepted = self.rewrite(record, run, locale, "colloquial", "estimate", "--margin", "0.5", "--limit", "1000")
-                if accepted:
-                    self.build_speech(record, run, locale)
+            if selected is None:
+                self.worker(record, T("口播稿", "Spoken script"), locale_name(locale))
+            prepared = self.prepare_speech(record, run, locale)
             self.script(record, f"预检 {locale}", "preflight.py", "--stage", "full", "--run", run, "--locale", locale,
                         *([] if rehearsal else ["--english-package", package]))
-            review_gates.write_json(run / "speech-ready.json", {"at": review_gates.now_iso(), "colloquialBeforeRender": accepted})
+            review_gates.write_json(run / "speech-ready.json", {"at": review_gates.now_iso(),
+                                    **{key: prepared[key] for key in ("colloquialBeforeRender", "timingProfileSha256", "speechSha256")}})
         return "done"
 
     def clear_render(self, run: Path, *, keep_takes: bool = False) -> None:
@@ -1425,7 +1559,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     shutil.rmtree(run / name)
                 except FileNotFoundError:
                     pass
-        for name in ("speed-fit.json", "tts-silence-trim.json", "track.wav", "schedule.json", "review.mp3", "dub.mp4", "dub-preview-640.mp4"):
+        for name in ("speed-fit.json", "tts-silence-trim.json", "track.wav", "schedule.json", "review.mp3",
+                     "dub.mp4", "dub-preview-640.mp4", "video-preview-receipt.json"):
             (run / name).unlink(missing_ok=True)
 
     def production_voice(self, record: dict) -> dict:
@@ -1575,12 +1710,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.save_submit_intent(record)
             status = host.submit_job(jid)
         while status["state"] == "running":
-            job["state"] = "running"
+            job.update(state="running", remoteState="running")
             committed = status.get("committedCount")
             progress = (T(f"{committed} / {len(ids)} 句", f"{committed} / {len(ids)} sentences")
                         if not repair_round and type(committed) is int and 0 <= committed <= len(ids)
                         else T("渲染机正在配音", "the render Mac is dubbing"))
             self.worker(record, T(f"{locale_name(locale)}配音", "Dubbing"), progress)
+            if self.poll_remote_once:
+                raise RemoteRenderRunning
             self.sleep(3)
             status = host.poll_job(jid)
         if status.get("jobId") != jid:
@@ -1686,6 +1823,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     if result is not None:
                         return result
                     reason = "原渲染任务已停止，已核对回传的句子"
+                except RemoteRenderRunning:
+                    return None
                 except tts_remote.RemoteUnavailable as exc:
                     if job.get("submitIntent"):
                         if job["state"] != "waiting_remote":
@@ -1831,11 +1970,21 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def stage_l3_finish(self, record: dict, locale: str) -> str:
         run, name = self.locale_run(record, locale), locale_name(locale)
-        for stale in ("dub.mp4", "dub-preview-640.mp4"):    # finish_run keeps an existing video even after a new render
+        for stale in ("dub.mp4", "dub-preview-640.mp4", "video-preview-receipt.json"):
             (run / stale).unlink(missing_ok=True)
         self.worker(record, T(f"{name}合轨", f"{name.en} track assembly"), T("去静音、逐句对齐、合并、出审听文件", "trimming silence, aligning each sentence, merging, writing the review files"))
         with self.heartbeat(record, T(f"{name}合轨", f"{name.en} track assembly"), lambda: T("合并与编码中", "merging and encoding")):
-            self.script(record, f"合轨 {locale}", "finish_run.py", "--run", run, *(["--gap", "0.05"] if self.synced(record) else []))
+            self.script(record, f"合轨 {locale}", "finish_run.py", "--run", run, "--no-video",
+                        *(["--gap", "0.05"] if self.synced(record) else []))
+        return "done"
+
+    def stage_l3_preview(self, record: dict, locale: str) -> str:
+        run, name = self.locale_run(record, locale), locale_name(locale)
+        label = T(f"{name}听审预览", f"{name.en} review preview")
+        detail = T("编码已过同步检查的音轨预览", "encoding the preview for the checked track")
+        self.worker(record, label, detail)
+        with self.heartbeat(record, label, lambda: detail):
+            self.script(record, f"听审预览 {locale}", "finish_run.py", "--run", run, "--video-only")
         return "done"
 
     def resume_sync_render(self, record: dict, locale: str, run: Path, pending: dict) -> str:
@@ -1868,7 +2017,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             raise StageError("identity", f"无法核验同步重配前的逐句音频：{exc}", stageName=f"{locale_name(locale)}同步") from exc
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise StageError("process", f"同步重配无法恢复：{exc}", stageName=f"{locale_name(locale)}同步") from exc
-        for prefix in ("l3.tts.", "l3.finish."):
+        for prefix in ("l3.tts.", "l3.finish.", "l3.preview."):
             record["stages"].pop(prefix + locale, None)
         del record["syncRebuild"][locale]
         if not record["syncRebuild"]:
@@ -2068,8 +2217,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return "done"
 
     # ---- decisions
-    def apply_decisions(self, record: dict, *, retry_failed: bool = False) -> None:
-        for item in self.store.pending(record["production"], retry_failed=retry_failed):
+    def apply_decisions(self, record: dict, *, retry_failed: bool = False) -> bool:
+        pending = self.store.pending(record["production"], retry_failed=retry_failed)
+        for item in pending:
             decision, gate_id = item["decision"], item["decision"]["gateId"]
             kind = decision["kind"]
 
@@ -2124,7 +2274,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                              "track": [f"gate.track.{decision.get('locale')}", "wait.tracks"],
                              "publish": ["gate.publish", "wait.publish"], "confirm": ["gate.confirm", "wait.confirm"],
                              "poster": ["gate.poster", "wait.poster"]}[kind]
-                    for stage in again + ["l3.verdict", "handoff"]:
+                    for stage in again + ([] if kind == "poster" else ["l3.verdict", "handoff"]):
                         record["stages"].pop(stage, None)
                     self.save(record)
                     done("rejected_stale", message=exc.message)
@@ -2138,6 +2288,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     self.notice(record, "decision.failed", kind=kind, gate_id=gate_id, locale=decision.get("locale"), once=f"failed:{item['decisionId']}", reason=reason)
             self.log(record["production"], "decision.handled", decisionId=item["decisionId"], gate=gate_id,
                      outcome=self.store.outcome(record["production"], gate_id, item["decisionId"])["outcome"])
+        return bool(pending)
 
     def realigns(self, manifest: dict) -> bool:
         """A table built on the gpt-transcribe base is aligned again after its text is edited (DEV-L1-007)."""
@@ -2443,7 +2594,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return unresolved
 
     def waiting_on(self, record: dict, stage: str) -> str:
-        if not stage.startswith(("l3.tts.", "l3.repair.")):
+        if not stage.startswith(RENDER_STAGES):
             return "human review on the review page"
         locale = stage.split(".", 2)[2]
         for key, route in record.get("ttsDispatch", {}).items():
@@ -2451,7 +2602,178 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 for job in route["jobs"].values():
                     if job["state"] == "waiting_remote":
                         return "remote audio transfer" if job.get("remoteState") in ("succeeded", "stopped") else "remote job reconciliation"
+                    if job["state"] == "running" and job.get("submitIntent"):
+                        return "remote render running"
         return "memory"
+
+    def requires_renderer(self, record: dict, stage: str) -> bool:
+        if stage.startswith("l3.tts."):
+            return True
+        if not stage.startswith("l3.repair."):
+            return False
+        locale = stage.split(".", 2)[2]
+        return any(item["state"] != "done" for item in (record.get("repairs") or {}).get(locale, []))
+
+    def render_reservation(self, record: dict, ready: list[str]) -> str | None:
+        """Retain the admitted job's slot across polls, including ambiguous remote outcomes."""
+        for stage in ready:
+            if not self.requires_renderer(record, stage):
+                continue
+            state = record["stages"].get(stage, {})
+            if state.get("state") in ("running", "waiting") or state.get("errorClass") == "legacy_remote":
+                return stage
+            if state.get("state") == "failed":
+                if self.legacy_remote_unknown(record, stage, state):
+                    return stage
+                _, action, locale = stage.split(".", 2)
+                prefix = f"{locale}:{'render' if action == 'tts' else 'repair:'}"
+                if any(job.get("submitIntent") and job.get("state") not in ("succeeded", "failed")
+                       for key, route in record.get("ttsDispatch", {}).items() if key.startswith(prefix)
+                       for job in route["jobs"].values()):
+                    return stage
+        return None
+
+    def start_stage(self, record: dict, stage: str) -> dict:
+        prior = record["stages"].get(stage, {})
+        if prior.get("state") != "waiting":
+            self.journal(record["production"], stage, "started")
+        record["stages"][stage] = {"state": "running", "startedAt": prior.get("startedAt") or review_gates.now_iso()}
+        self.save(record)
+        return prior
+
+    def finish_stage(self, record: dict, stage: str, prior: dict, result: str, *, waiting_on: str | None = None) -> None:
+        production = record["production"]
+        if result == "redo":
+            self.journal(production, stage, "finished")
+            record["stages"].pop(stage, None)
+        elif result == "done":
+            self.journal(production, stage, "finished")
+            record["stages"][stage] = {"state": "done", "at": review_gates.now_iso()}
+            if stage == "gate.confirm" and self.poster_enabled(record):
+                record["posterQueued"] = True
+        else:
+            cause = waiting_on or self.waiting_on(record, stage)
+            record["stages"][stage] = {"state": "waiting", "at": review_gates.now_iso(), "waitingOn": cause,
+                                       "startedAt": record["stages"][stage]["startedAt"]}
+            if cause != prior.get("waitingOn"):
+                # A positively observed render is compute even while the coordinator yields its slot.
+                if cause != "remote render running":
+                    self.journal(production, stage, "waiting", cause)
+                elif prior.get("state") == "waiting":
+                    self.journal(production, stage, "resumed")
+        self.log(production, "stage", stage=stage, result=result)
+        self.save(record)
+
+    def fail_stage(self, record: dict, stage: str, exc: StageError) -> None:
+        self.journal(record["production"], stage, "failed")
+        record["stages"][stage] = {"state": "failed", "at": review_gates.now_iso(),
+                                   "errorClass": exc.error_class, "message": exc.message}
+        if record.get("state") != "published":
+            record["state"] = "blocked"
+        self.worker(record, stage, exc.message, state=T("停下了", "Stopped"))
+        fields = {"stageName": stage, "errorClass": exc.error_class, "message": exc.message, **exc.fields}
+        fields = {name: value for name, value in fields.items() if "{" + name + "}" in "".join(filter(None, notices.EVENTS[exc.event][3:5]))}
+        self.notice(record, exc.event, once=f"{exc.event}:{stage}:{record['stages'][stage]['at']}", **fields)
+
+    def update_l2_summary(self, record: dict) -> None:
+        """Keep the existing overview's aggregate phases in step with the per-language receipts."""
+        if not self.locale_pipeline(record):
+            return
+        kickoff = self.kickoff(record)
+        if not kickoff:
+            return
+        stages = record["stages"]
+        for name in L2_STAGES:
+            phases = [stages.get(f"{name}.{locale}", {}).get("state") for locale in kickoff["decisions"]["locales"]]
+            if all(state == "done" for state in phases):
+                state = "done"
+            elif "failed" in phases:
+                state = "failed"
+            elif any(phases):
+                state = "running"
+            else:
+                continue
+            if stages.get(name, {}).get("state") != state:
+                stages[name] = {"state": state, "at": review_gates.now_iso(), "aggregate": True}
+
+    def pending_posters(self, record: dict) -> bool:
+        stages = record["stages"]
+        planned = record.get("posterQueued") or any(stage in stages for stage in weekly_auto_publish.POSTER_STAGES)
+        return bool(planned and self.poster_enabled(record)
+                    and any(stages.get(stage, {}).get("state") != "done" for stage in weekly_auto_publish.POSTER_STAGES))
+
+    def coordinate(self, record: dict, pool: ThreadPoolExecutor, *, retry: bool) -> None:
+        futures = {}
+        tried = set()
+        retry_decisions = retry
+        review_waits = {"wait.review", "wait.tracks", "wait.publish", "wait.confirm", "wait.poster"}
+        while True:
+            for stage, (future, prior) in list(futures.items()):
+                if future.done():
+                    del futures[stage]
+                    try:
+                        self.finish_stage(record, stage, prior, future.result())
+                    except OpusStageRunning:
+                        self.finish_stage(record, stage, prior, "waiting", waiting_on="previous Opus task")
+                        tried.add(stage)
+                    except StageError as exc:
+                        self.fail_stage(record, stage, exc)
+                    except OSError as exc:
+                        self.fail_stage(record, stage, StageError("process", f"语种准备的本机文件操作失败（{type(exc).__name__}）"))
+            self.update_l2_summary(record)
+            if self.apply_decisions(record, retry_failed=retry_decisions):
+                tried.difference_update(review_waits)
+            retry_decisions = False
+            ready = self.ready_stages(record)
+            renderer = self.render_reservation(record, ready)
+            # Hand the vacated renderer to the next ready language before merging the previous take.
+            ready.sort(key=lambda stage: (stage != renderer, not self.requires_renderer(record, stage)))
+            for stage in ready:
+                state = record["stages"].get(stage, {}).get("state")
+                if state == "done" or stage in futures or (stage in tried and state in ("waiting", "failed")):
+                    continue
+                if state == "failed" and not retry:
+                    continue
+                if renderer and stage != renderer and self.requires_renderer(record, stage):
+                    continue
+                localized_l2 = stage.rsplit(".", 1)[0] in L2_STAGES
+                if len(futures) == L2_WORKERS and (localized_l2 or stage.startswith("l3.sync.")
+                                                   or (stage.startswith("l3.repair.") and self.requires_renderer(record, stage))):
+                    continue
+                prior = self.start_stage(record, stage)
+                retry_render = (retry and state == "failed" and prior.get("errorClass") == "process"
+                                and stage.startswith(RENDER_STAGES))
+                if state == "failed":
+                    retry = False
+                if localized_l2:
+                    # L2 workers write only their own locale artefacts. The coordinator owns the production record.
+                    futures[stage] = pool.submit(self.run_stage, dict(record), stage), prior
+                else:
+                    try:
+                        if self.legacy_remote_unknown(record, stage, prior):
+                            raise StageError("legacy_remote", "旧版渲染任务缺少任务编号，先在原工作树核对并收尾，再继续本期",
+                                             stageName=stage)
+                        result = self.run_stage(record, stage, retry=True) if retry_render else self.run_stage(record, stage)
+                        self.finish_stage(record, stage, prior, result)
+                        if result == "waiting":
+                            tried.add(stage)
+                    except OpusStageRunning:
+                        self.finish_stage(record, stage, prior, "waiting", waiting_on="previous Opus task")
+                        tried.add(stage)
+                    except StageError as exc:
+                        self.fail_stage(record, stage, exc)
+                        tried.add(stage)
+                break
+            else:
+                rendering = renderer and record["stages"].get(renderer, {}).get("waitingOn") == "remote render running"
+                if futures:
+                    wait([future for future, _ in futures.values()], timeout=3 if rendering else 30, return_when=FIRST_COMPLETED)
+                elif rendering:
+                    self.sleep(3)
+                else:
+                    break
+                if rendering:
+                    tried.discard(renderer)
 
     def advance(self, production: str, *, retry: bool = False) -> dict:
         folder = self.store.production_dir(production)
@@ -2462,58 +2784,20 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 return self.store.production(production)          # another run of the driver has it
             record = self.store.production(production)
             self.flush_outbox(record)
-            retry_decisions = retry
-            while True:
-                self.apply_decisions(record, retry_failed=retry_decisions)
-                retry_decisions = False                             # each failed decision gets one explicit attempt
-                stage = next((name for name in self.stage_list(record) if record["stages"].get(name, {}).get("state") != "done"), None)
-                if stage is None:
-                    break
-                state = record["stages"].get(stage, {})
-                if state.get("state") == "failed" and not retry:
-                    break
-                retry_render = (retry and state.get("state") == "failed" and state.get("errorClass") == "process"
-                                and stage.startswith(("l3.tts.", "l3.repair.")))
-                retry = False                                       # a retry covers the one failed stage
-                was_waiting = state.get("state") == "waiting"
-                if not was_waiting:
-                    self.journal(production, stage, "started")
-                record["stages"][stage] = {"state": "running", "startedAt": review_gates.now_iso()}
-                self.save(record)
-                try:
-                    if self.legacy_remote_unknown(record, stage, state):
-                        raise StageError("legacy_remote", "旧版渲染任务缺少任务编号，先在原工作树核对并收尾，再继续本期",
-                                         stageName=stage)
-                    result = self.run_stage(record, stage, retry=True) if retry_render else self.run_stage(record, stage)
-                except StageError as exc:
-                    self.journal(production, stage, "failed")
-                    record["stages"][stage] = {"state": "failed", "at": review_gates.now_iso(), "errorClass": exc.error_class, "message": exc.message}
-                    record["state"] = "blocked"
-                    self.worker(record, stage, exc.message, state=T("停下了", "Stopped"))
-                    fields = {"stageName": stage, "errorClass": exc.error_class, "message": exc.message, **exc.fields}
-                    fields = {name: value for name, value in fields.items() if "{" + name + "}" in "".join(filter(None, notices.EVENTS[exc.event][3:5]))}
-                    self.notice(record, exc.event, once=f"{exc.event}:{stage}:{record['stages'][stage]['at']}", **fields)
-                    break
-                if result == "redo":                                # earlier stages were reset; this one runs again after them
-                    self.journal(production, stage, "finished")
-                    record["stages"].pop(stage, None)
-                    self.save(record)
-                    self.log(production, "stage", stage=stage, result=result)
-                    continue
-                record["stages"][stage] = {"state": "done" if result == "done" else "waiting", "at": review_gates.now_iso()}
-                if result == "done":
-                    self.journal(production, stage, "finished")
-                else:
-                    cause = self.waiting_on(record, stage)
-                    record["stages"][stage]["waitingOn"] = cause
-                    if not was_waiting or cause != state.get("waitingOn", cause):
-                        self.journal(production, stage, "waiting", cause)
-                if record.get("state") == "blocked":
-                    record["state"] = "running"
-                self.save(record)
-                if result != "done":
-                    break
-                self.log(production, "stage", stage=stage, result=result)
+            # In-flight aggregate L2 records keep their original plan and receipts.
+            record.setdefault("trackPlanVersion", 1 if any(stage in record["stages"] for stage in L2_STAGES) else 2)
+            if (self.poster_enabled(record) and record["stages"].get("gate.confirm", {}).get("state") == "done"
+                    and record["stages"].get("handoff", {}).get("state") != "done"):
+                record["posterQueued"] = True
+            self.poll_remote_once = True
+            try:
+                with ThreadPoolExecutor(max_workers=L2_WORKERS) as pool:
+                    self.coordinate(record, pool, retry=retry)
+            finally:
+                self.poll_remote_once = False
+            if record.get("state") == "blocked" and not any(
+                    status.get("state") == "failed" for status in record["stages"].values()):
+                record["state"] = "running"
             self.save(record)
             self.write_outcome(record)
             return record
@@ -2638,7 +2922,7 @@ def cmd_pending(driver: Driver, args) -> int:
         record = driver.store.production(name)
         if not drive_trigger_file_id(record):
             continue                                      # a podcast production: the podcast flow moves it on
-        if record.get("state") in ("running", "blocked"):
+        if record.get("state") in ("running", "blocked") or driver.pending_posters(record):
             print(json.dumps(status_of(driver.advance(name)), ensure_ascii=False))
     return 0
 
@@ -2655,6 +2939,32 @@ def agent_plists(work_root: Path, port: int, python: str, allow_host: str | None
                        "ProgramArguments": ["/usr/bin/caffeinate", "-i", python, str(here / "weekly_auto.py"), "--work-root", str(work_root), "pending"],
                        "StandardOutPath": str(SUPPORT / "driver.log"), "StandardErrorPath": str(SUPPORT / "driver.log")},
     }
+
+
+def cmd_reconcile_opus(driver: Driver, args) -> int:
+    """Read the unresolved set, or archive exactly the set the operator has reconciled."""
+    from opus_dispatch_guard import sync_weekly_unknown
+
+    marker = driver.opus_unknown_path()
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    sync_weekly_unknown(marker)
+    with file_lock(marker.with_name(marker.name + ".lock")):
+        if not marker.is_file():
+            print(json.dumps({"status": "clear", "requests": []}))
+            return 0
+        digest = sha256_file(marker)
+        if not args.receipt_sha256:
+            print(json.dumps({"status": "unknown", "receiptSha256": digest, "requests": read_json(marker)["requests"]},
+                             ensure_ascii=False, indent=1))
+            return 0
+        if args.receipt_sha256 != digest:
+            raise SystemExit("Opus 待核对收据已变化，请重新读取")
+        archive = marker.parent / "opus-reconciled" / f"{digest}.json"
+        archive.parent.mkdir(exist_ok=True)
+        marker.replace(archive)
+        sync_file_and_directory(archive)
+        print(json.dumps({"status": "reconciled", "receiptSha256": digest}))
+    return 0
 
 
 def cmd_agents(driver: Driver, args) -> int:
@@ -2737,6 +3047,8 @@ def build_parser() -> argparse.ArgumentParser:
     reconcile.add_argument("--production", required=True)
     reconcile.add_argument("--outcome", choices=("charged", "not_charged"), required=True)
     reconcile.add_argument("--entry-id", help="identify one unresolved reservation when the production has more than one")
+    reconcile_opus = commands.add_parser("reconcile-opus", help="inspect unresolved weekly Opus calls and record a confirmed reconciliation")
+    reconcile_opus.add_argument("--receipt-sha256", help="archive this exact receipt after verifying the outcome of every listed request")
     reading_pdf = commands.add_parser("retry-reading-pdf", help="rebuild the local reading PDF and download manifest")
     reading_pdf.add_argument("--production", required=True)
     rebuild = commands.add_parser("rebuild-english", help="rebuild the sentence table (with machine fixes) and reopen its review")
@@ -2759,6 +3071,8 @@ def main(argv=None) -> int:
         return cmd_pending(driver, args)
     if args.command == "agents":
         return cmd_agents(driver, args)
+    if args.command == "reconcile-opus":
+        return cmd_reconcile_opus(driver, args)
     if args.command == "url":
         print(driver.review_base() or "")
         return 0 if driver.review_base() else 1
