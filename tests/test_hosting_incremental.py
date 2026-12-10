@@ -88,3 +88,44 @@ def test_remote_files_reads_every_page_of_a_version_listing():
         '/a.html': 'h1', '/b.html': 'h2'}
     assert calls[0].endswith('/versions/old/files?pageSize=1000')
     assert 'pageToken=second' in calls[1]
+
+
+@pytest.mark.parametrize('cache_case', ['match', 'candidate_changed', 'live_changed', 'wrong_version', 'wrong_site'])
+def test_incremental_plan_reuses_only_verified_live_gzip_for_unchanged_raw_bytes(tmp_path, monkeypatch, cache_case):
+    path = tmp_path / 'history.mp3'
+    original = b'original audio'
+    path.write_bytes(original)
+    # Hosting may have compressed it on a different host. The exact live hash in the
+    # verified baseline is sufficient when the raw bytes and the live inventory still agree.
+    historical_gzip_sha = 'a' * 64
+    remote_hash = 'b' * 64 if cache_case == 'live_changed' else historical_gzip_sha
+    if cache_case == 'candidate_changed':
+        path.write_bytes(b'modified audio')
+    verified = {'fileHashBinding': ('future' if cache_case == 'wrong_version' else hosting_incremental.FILE_HASH_BINDING),
+                'status': 'complete_verified_not_deployed',
+                'site': 'different' if cache_case == 'wrong_site' else 'site',
+                'rows': [{'path': '/history.mp3', 'rawSha256': hashlib.sha256(original).hexdigest(),
+                          'rawBytes': len(original), 'liveGzipSha256': historical_gzip_sha, 'managed': False}]}
+    calls = []
+    original_digest = hosting_incremental.digest
+
+    def digest(file):
+        calls.append(file)
+        return original_digest(file)
+
+    monkeypatch.setattr(hosting_incremental, 'digest', digest)
+    queries = []
+
+    def request(method, url):
+        queries.append((method, url))
+        return {'files': [{'path': '/history.mp3', 'hash': remote_hash}]}
+
+    plan = hosting_incremental.plan(request, site='site', public=tmp_path, baseline_version='sites/site/versions/current',
+                                    verified_baseline=verified)
+    assert queries and queries[0][1].endswith('/current/files?pageSize=1000')
+    if cache_case == 'match':
+        assert calls == [] and plan['changed'] == []
+        assert plan['reusedDigests'] == 1 and plan['reusedDigestBytes'] == len(original)
+    else:
+        assert calls == [path] and plan['reusedDigests'] == 0
+        assert plan['digests']['/history.mp3'] == original_digest(path) and plan['changed'] == ['/history.mp3']

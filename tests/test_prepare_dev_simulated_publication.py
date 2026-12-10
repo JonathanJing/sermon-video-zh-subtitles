@@ -251,6 +251,17 @@ def test_production_baseline_acquires_frozen_version_and_config(tmp_path, monkey
     assert (out / 'public/multilingual-v3.json').read_bytes() == raw
     assert origins == [target['origin'] + '/multilingual-v3.json']
     assert publication.read(out / 'firebase.json')['hosting']['rewrites'][0]['run'] == config['rewrites'][0]['run']
+    version = 'sites/' + target['site'] + '/versions/current'
+    cache = {'cache_public': out / 'public', 'cache_receipt': out / 'baseline-receipt.json'}
+    warm = tmp_path / 'warm-baseline'
+    warm_result = publication.baseline(warm, environment='production', **cache)
+    assert warm_result['baselineVersion'] == version and warm_result['cachedFiles'] == 1
+    assert warm_result['cachedBytes'] == len(raw) and len(origins) == 1
+    assert (warm / 'public/multilingual-v3.json').read_bytes() == raw
+    (out / 'public/multilingual-v3.json').write_bytes(raw.replace(b'pages', b'paxes'))
+    repaired = tmp_path / 'fresh-after-cache-tamper'
+    assert publication.baseline(repaired, environment='production', **cache)['cachedFiles'] == 0
+    assert len(origins) == 2 and (repaired / 'public/multilingual-v3.json').read_bytes() == raw
 
 
 

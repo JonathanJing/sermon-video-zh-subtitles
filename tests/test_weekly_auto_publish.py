@@ -66,6 +66,13 @@ class PublishRun(TrackRun):
                 (out / "public").mkdir(parents=True)
                 (out / "public" / "multilingual-v5.json").write_text(json.dumps({"pages": [], "snapshot": out.name}))
                 (out / "seal-report.json").write_text(json.dumps({"snapshot": out.name, "sealed": action}))
+                if action == "baseline":
+                    target = wp.hosting_baseline.hosting_target(config["environment"])
+                    (out / "baseline-receipt.json").write_text(json.dumps({
+                        **target, "status": "complete_verified_not_deployed", "rows": [],
+                        "schemaVersion": ("sermon-production-live-baseline-v1" if config["environment"] == "production"
+                                          else "sermon-dev-simulated-baseline-v1"),
+                    }))
                 if action == "stage2":                       # what the reading PDF is built from
                     (out / "publish-config.json").write_text(json.dumps({"snapshot": str(out)}))
                     for relative in (f"public/content/{PAGE}/zh-Hans.json", f"public/english-reference/{PAGE}.json"):
@@ -75,8 +82,9 @@ class PublishRun(TrackRun):
             if action == "verify":
                 arg("--out").write_text(json.dumps({"status": "pass"}))
             if action == "publish":
-                (arg("--snapshot") / "deployment-attempt-v2.json").write_text(json.dumps({"status": "deployed"}))
-                return done(out=line({"status": "deployed", "newVersion": f"v-{arg('--snapshot').name}", "baselineVersion": "v0", "catalogSha256": "cd" * 32}))
+                deployed = {"status": "deployed", "newVersion": f"v-{arg('--snapshot').name}", "baselineVersion": "v0", "catalogSha256": "cd" * 32}
+                (arg("--snapshot") / "deployment-attempt-v2.json").write_text(json.dumps(deployed))
+                return done(out=line(deployed))
             if action == "stage-posters":
                 files = sorted(str(p.relative_to(arg("--overlay"))) for p in arg("--overlay").rglob("*") if p.is_file())
                 return done(out=line({"staged": str(arg("--out")), "changed": ["/" + name for name in files], "posters": 3}))
@@ -179,11 +187,12 @@ def make(tmp_path, monkeypatch):
     monkeypatch.setenv("SFA_CLAUDE_BIN", str(ROOT / "tests" / "fake_claude.py"))
     monkeypatch.setenv("FAKE_CLAUDE_LOG", str(tmp_path / "calls.ndjson"))
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "ok")
+    monkeypatch.delenv("SFA_READING_PDF", raising=False)
     # Cohere is the default timeline backend since #1685; the fake run answers its command, and the
     # environment variable keeps the test from depending on what the machine has set
     monkeypatch.setenv("COHERE_PYTHON", sys.executable)
 
-    def build(through="publish", poster=False, **run_options):
+    def build(through="publish", poster=False, defer_pdf=False, **run_options):
         config = json.loads((ROOT / "config" / "weekly-sermon-auto.json").read_text(encoding="utf-8"))
         config["source"]["minBytes"] = 1000
         config["automation"].update(through=through, poster=poster)
@@ -194,6 +203,16 @@ def make(tmp_path, monkeypatch):
                                     run=PublishRun(**run_options), opener=Opener(), notifier=Notifier(), python=sys.executable,
                                     sleep=lambda seconds: None)
         driver.code_root = tmp_path
+        driver.pdf_workers = []
+
+        def start_pdf_worker(record, phase, snapshot):
+            driver.pdf_workers.append(phase)
+            if phase == "prepare" and not defer_pdf:
+                wp.prepare_weekly_reading_pdf(snapshot, driver.page(record)["pageId"], python=driver.python,
+                    work_root=driver.work_root, run=driver.run_command, now=driver.now)
+            return True
+
+        monkeypatch.setattr(driver, "start_reading_pdf_worker", start_pdf_worker)
         return driver
     return build
 
@@ -279,13 +298,14 @@ def test_an_authorization_makes_exactly_the_two_deployments_then_the_gate_then_t
     record = driver.advance(NAME)
     run = driver.run_command
     after = run.order[run.order.index("publish-check") + 1:]
-    assert after == ["publish", "verify", "stage2", "sidecar", "bind-catalogs", "reseal", "publish-check",
-                     "reading-pdf", "reseal", "publish-check", "publish", "readback", "gate"], \
+    assert after == ["publish", "verify", "stage2", "reading-pdf", "sidecar", "bind-catalogs", "reseal", "publish-check",
+                     "reseal", "publish-check", "publish", "readback", "gate"], \
         "the seal is made again after the catalogs and the reading PDF were bound, and before the second deployment"
     assert "--with-english" in run.commands["stage2"] and "--require-english-reference" in run.commands["publish-check"]
     assert "--require-alignment" in run.gate and run.gate[run.gate.index("--origin") + 1] == ORIGIN and "--require-guide" not in run.gate
     assert run.sidecar.count("--index") == 3 and "--write" in run.sidecar
-    assert run.env["readback"] == {}, "a production readback keeps its report and reading-PDF export"
+    assert run.env["readback"] == {"SFA_READING_PDF": "0"}
+    assert driver.pdf_workers == ["prepare", "archive"], "the archive is a separate background operation"
     pub = tmp_path / "artifacts" / "sentence-first-agent" / f"{NAME}-publish"
     granted = json.loads((tmp_path / "artifacts" / "weekly-auto" / NAME / "publish-authorization.json").read_text())
     assert granted["humanApproval"] is True and granted["authorizedDeployments"] == [1, 2] and granted["authorizedBy"] == REVIEWER
@@ -331,9 +351,12 @@ def test_pdf_failure_publishes_the_core_page_and_keeps_a_local_retry(make, tmp_p
     folder = driver.publish_dir(record)
     assert record["stages"]["l4.deploy2"]["state"] == "done"
     assert record["stages"]["wait.confirm"]["state"] == "waiting"
-    assert json.loads((folder / wp.READING_PDF_RESULT).read_text())["status"] == "failed"
+    pdf = json.loads((folder / wp.READING_PDF_RESULT).read_text())
+    assert pdf["status"] == ("failed" if failure == "reading-pdf" else "ready")
     selection = (folder / wp.SECOND_DEPLOYMENT).read_bytes()
     assert json.loads(selection)["snapshot"] == "stage2"
+    if failure == "reading-pdf-snapshot":
+        assert "readingPdfError" in json.loads(selection)
     assert "阅读版 PDF" in driver.store.descriptor(NAME, "l4.device-confirm", REVIEWER)["data"]["notDelivered"][-1]
 
     driver.run_command.fail.clear()
@@ -346,6 +369,80 @@ def test_pdf_failure_publishes_the_core_page_and_keeps_a_local_retry(make, tmp_p
         assert (folder / "reading-pdf" / "overlay" / path.lstrip("/")).is_file()
         assert not (folder / "stage2" / "public" / path.lstrip("/")).exists()
     assert publish_calls(driver) == ["publish", "publish"]
+
+
+def test_a_pending_pdf_never_holds_catalog_publication_and_late_bytes_stay_local(make):
+    driver = make(defer_pdf=True)
+    to_authorization(driver)
+    authorize(driver)
+    record = driver.advance(NAME)
+    folder = driver.publish_dir(record)
+    selection = (folder / wp.SECOND_DEPLOYMENT).read_bytes()
+    assert json.loads(selection)["snapshot"] == "stage2"
+    assert record["stages"]["gate.confirm"]["state"] == "done"
+    assert "reading-pdf" not in driver.run_command.order and "archive" not in driver.pdf_workers
+    result = driver.prepare_reading_pdf(record)
+    assert result["status"] == "ready"
+    assert (folder / wp.SECOND_DEPLOYMENT).read_bytes() == selection
+    assert all((folder / "reading-pdf" / "overlay" / name.lstrip("/")).is_file() for name in result["files"])
+    assert publish_calls(driver) == ["publish", "publish"]
+
+
+@pytest.mark.parametrize("interrupted", ["queued", "preparing"])
+def test_an_orphaned_pdf_job_can_resume_without_duplicating_an_active_or_ready_job(make, monkeypatch, interrupted):
+    driver = make(defer_pdf=True)
+    to_authorization(driver)
+    authorize(driver)
+    record = driver.advance(NAME)
+    folder = driver.publish_dir(record)
+    path = folder / wp.READING_PDF_RESULT
+    wp._write(path, {**wp._read(path), "status": interrupted})
+    selection = (folder / wp.SECOND_DEPLOYMENT).read_bytes()
+    driver.pdf_workers.clear()
+
+    def finish_worker(record, phase, snapshot):
+        driver.pdf_workers.append(phase)
+        assert wp.prepare_weekly_reading_pdf(snapshot, PAGE, python=driver.python, work_root=driver.work_root,
+                                             run=driver.run_command, now=driver.now)["status"] == "ready"
+        return True
+
+    monkeypatch.setattr(driver, "start_reading_pdf_worker", finish_worker)
+    with wp.reading_pdf_lock(folder, "prepare") as acquired:
+        assert acquired
+        assert driver.stage_l4_reading_pdf(record) == "done" and driver.pdf_workers == []
+        assert wp._read(path)["status"] == interrupted
+    assert driver.stage_l4_reading_pdf(record) == "done" and driver.pdf_workers == ["prepare"]
+    assert wp._read(path)["status"] == "ready"
+    assert driver.stage_l4_reading_pdf(record) == "done" and driver.pdf_workers == ["prepare"]
+    assert driver.prepare_reading_pdf(record)["status"] == "ready"
+    assert driver.run_command.order.count("reading-pdf") == 1
+    assert (folder / wp.SECOND_DEPLOYMENT).read_bytes() == selection
+    assert publish_calls(driver) == ["publish", "publish"]
+
+
+def test_resumed_pdf_snapshot_still_needs_authorization_for_both_pdf_paths(make, monkeypatch):
+    driver = make()
+    to_authorization(driver)
+    authorize(driver)
+    deploy = driver.deploy
+
+    def stop_before_dispatch(record, n, snapshot):
+        if n == 2:
+            raise weekly_auto.StageError("process", "synthetic pre-dispatch pause")
+        return deploy(record, n, snapshot)
+
+    monkeypatch.setattr(driver, "deploy", stop_before_dispatch)
+    record = driver.advance(NAME)
+    assert driver.second_snapshot(record).name == "stage2-with-reading-pdf"
+    assert publish_calls(driver) == ["publish"]
+    authorization = driver.store.production_dir(NAME) / "publish-authorization.json"
+    granted = wp._read(authorization)
+    wp._write(authorization, {**granted, "readingPdfPaths": granted["readingPdfPaths"][:1]})
+
+    monkeypatch.setattr(driver, "deploy", deploy)
+    with pytest.raises(weekly_auto.StageError, match="当前授权未包含"):
+        driver.stage_l4_deploy2(record)
+    assert publish_calls(driver) == ["publish"]
 
 
 def test_unknown_second_deployment_with_pdf_does_not_fall_back_and_publish_again(make):
@@ -437,6 +534,7 @@ def test_the_dev_site_gets_no_report_or_reading_pdf_export(make, tmp_path):
     authorize(driver)
     driver.advance(NAME)
     assert driver.run_command.env["readback"] == {"SFA_RUN_REPORT": "0", "SFA_READING_PDF": "0"}
+    assert driver.pdf_workers == ["prepare"]
 
 
 def test_a_week_the_title_table_does_not_know_stops_at_the_page_configuration(make, tmp_path):
@@ -534,6 +632,23 @@ def test_after_the_page_is_live_the_posters_are_made_and_wait_for_a_choice(make,
     assert "--visual-reviewed" not in build and build[build.index("--origin") + 1] == ORIGIN and "--non-production-proof" not in build
 
 
+def test_weekly_and_poster_baselines_reuse_a_verified_local_cache_for_the_same_site(make, tmp_path):
+    root = tmp_path / "artifacts" / "sentence-first-agent"
+    for environment in ("production", "dev"):
+        prior = root / f"prior-{environment}-publish" / "baseline"
+        (prior / "public").mkdir(parents=True)
+        wp._write(prior / "baseline-receipt.json", {**wp.hosting_baseline.hosting_target(environment),
+            "status": "complete_verified_not_deployed", "rows": [],
+            "schemaVersion": "sermon-production-live-baseline-v1" if environment == "production" else "sermon-dev-simulated-baseline-v1"})
+    driver, record = to_poster_review(make)
+    command = driver.run_command.commands["baseline"]
+    assert command[command.index("--cache-receipt") + 1] == str(root / "prior-production-publish/baseline/baseline-receipt.json")
+    poster_decision(driver, choice="a1", artSha256="x")
+    driver.advance(NAME)
+    command = driver.run_command.commands["baseline"]
+    assert command[command.index("--cache-public") + 1] == str(driver.publish_dir(record) / "baseline/public")
+
+
 def test_approving_one_poster_uploads_it_once_with_the_reviewer_on_the_receipt(make, tmp_path):
     driver, _ = to_poster_review(make)
     poster_decision(driver, choice="a2", artSha256="x")
@@ -552,6 +667,20 @@ def test_approving_one_poster_uploads_it_once_with_the_reviewer_on_the_receipt(m
     decide(driver, "l4.device-confirm", {"pageId": PAGE, "locales": {}}, key="q" * 20, checks=("thisDevice",))
     assert driver.advance(NAME)["state"] == "published"
     driver.advance(NAME)
+    assert publish_calls(driver) == ["publish"] * 3
+
+
+def test_device_confirmation_finishes_while_poster_waits_for_its_own_approval(make):
+    driver, record = to_poster_review(make, defer_pdf=True)
+    assert record["stages"]["wait.poster"]["state"] == "waiting"
+    decide(driver, "l4.device-confirm", {"pageId": PAGE, "locales": {}}, key="q" * 20, checks=("thisDevice",))
+    record = driver.advance(NAME)
+    assert record["state"] == "published" and record["stages"]["handoff"]["state"] == "done"
+    assert record["stages"]["wait.poster"]["state"] == "waiting"
+    assert publish_calls(driver) == ["publish", "publish"]
+    poster_decision(driver, choice="a2", artSha256="x")
+    record = driver.advance(NAME)
+    assert record["state"] == "published" and record["poster"]["state"] == "uploaded"
     assert publish_calls(driver) == ["publish"] * 3
 
 

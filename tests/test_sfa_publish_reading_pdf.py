@@ -39,6 +39,7 @@ class Config:
     date = "2026-11-22"
     title = "耶稣必再来"
     locales = ("zh-Hans", "ko", "es")
+    environment = "production"
 
     def __init__(self, runs_root: Path):
         self.runs_root = runs_root
@@ -130,6 +131,73 @@ class ReadingPdfArchiveTest(unittest.TestCase):
         with mock.patch.object(self.mod.subprocess, "run") as run:
             self.assertIsNone(self.mod._export_reading_pdf(self.cfg))
         run.assert_not_called()
+
+    def weekly_snapshot(self):
+        snapshot = Path(self.tmp.name) / "stage2-with-reading-pdf"
+        public = snapshot / "public"
+        pid = self.cfg.page_id
+        content_path = f"content/{pid}/zh-Hans.json"
+        english_path = f"english-reference/{pid}.json"
+        pdf_path = f"pdf/{pid}/zh-hans-en-reading.pdf"
+        manifest_path = f"downloads/{pid}.json"
+        for relative, data in [(content_path, b"{}"), (english_path, b"{ }"), (pdf_path, b"%PDF-1.4 existing")]:
+            file = public / relative
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
+        sha = self.mod.sha_file
+        qa = {"status": "pass", "pageCount": 1, "contentSha256": sha(public / content_path),
+              "englishReferenceSha256": sha(public / english_path), "pdfSha256": sha(public / pdf_path)}
+        manifest = {"schemaVersion": "sermon-page-downloads-v1", "pageId": pid, "generatedAt": "2026-11-22T12:00:00Z",
+                    "readingPdf": {"url": "/" + pdf_path, "sha256": qa["pdfSha256"], "bytes": (public / pdf_path).stat().st_size,
+                                   "pageCount": 1, "qaStatus": "pass", "contentSha256": qa["contentSha256"],
+                                   "englishReferenceSha256": qa["englishReferenceSha256"]}}
+        self.mod.write_json(public / manifest_path, manifest)
+        self.mod.write_json(snapshot / "pdf-qa.json", qa)
+        self.mod.write_json(snapshot / "pdf-overlay.json", {"qaSha256": sha(snapshot / "pdf-qa.json"),
+             "files": {"/" + name: sha(public / name) for name in (pdf_path, manifest_path)}})
+        self.mod.write_json(snapshot / "seal-report.json", {"sealed": True})
+        self.mod.write_json(snapshot / "deployment-attempt-v2.json", {"status": "deployed", "newVersion": "owned"})
+        self.mod.write_json(snapshot.parent / "readback.json", {
+            "ok": True, "snapshot": snapshot.name, "deploymentVersion": "owned", "sealSha256": sha(snapshot / "seal-report.json"),
+            "readingPdf": {"status": "verified", "checks": {pdf_path: True, manifest_path: True}},
+        })
+        return snapshot, public / pdf_path
+
+    def test_weekly_archive_uploads_the_verified_pdf_without_rendering_again(self):
+        snapshot, pdf = self.weekly_snapshot()
+
+        def read(url):
+            return 200, (snapshot / "public" / url.removeprefix(self.cfg.origin() + "/")).read_bytes()
+
+        def upload(existing, qa, qa_path, *, uri):
+            self.assertEqual(existing.read_bytes(), pdf.read_bytes())
+            self.assertEqual(qa["pdfSha256"], self.mod.sha_file(pdf))
+            self.assertTrue(qa["contentSource"].startswith(self.cfg.origin()))
+            qa_path.write_text(json.dumps(qa))
+            return {"pdf": {"uri": uri, "verified": True}, "qa": {"uri": uri + ".qa", "verified": True}}
+
+        with (mock.patch.object(self.mod, "reader", side_effect=read),
+              mock.patch("tongxing_production.workflows.dual_pdf.content_json_pdf.publish_reading_pdf", side_effect=upload) as archive,
+              mock.patch.object(self.mod.subprocess, "run") as render):
+            self.assertEqual(self.mod._weekly_reading_pdf(self.cfg, snapshot, "archive")["status"], "archived")
+            self.assertEqual(self.mod._weekly_reading_pdf(self.cfg, snapshot, "archive")["status"], "archived")
+        archive.assert_called_once()
+        render.assert_not_called()
+        local, _ = self.mod._reading_pdf_destination(self.cfg)
+        self.assertEqual(local.read_bytes(), pdf.read_bytes())
+
+    def test_weekly_archive_rejects_an_unbound_pdf_or_changed_online_source(self):
+        snapshot, pdf = self.weekly_snapshot()
+        with mock.patch("tongxing_production.workflows.dual_pdf.content_json_pdf.publish_reading_pdf") as archive:
+            with mock.patch.object(self.mod, "reader", return_value=(200, b"changed content")):
+                outcome = self.mod._weekly_reading_pdf(self.cfg, snapshot, "archive")
+                self.assertEqual(outcome["status"], "failed")
+                self.assertIn("Live reading PDF source changed", outcome["message"])
+            pdf.write_bytes(b"changed PDF")
+            with mock.patch.object(self.mod, "reader") as reader:
+                self.assertEqual(self.mod._weekly_reading_pdf(self.cfg, snapshot, "archive")["status"], "failed")
+            reader.assert_not_called()
+        archive.assert_not_called()
 
 
 if __name__ == "__main__":

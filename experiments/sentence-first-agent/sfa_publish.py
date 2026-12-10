@@ -175,6 +175,90 @@ def _export_reading_pdf(cfg, page_id: str | None = None) -> dict | None:
         return None
 
 
+def _weekly_reading_pdf(cfg, snapshot: Path, phase: str) -> dict:
+    """A local renderer or a private archive job started outside the weekly release driver."""
+    ops = str(WT / "tools" / "ops")
+    if ops not in sys.path:
+        sys.path.insert(0, ops)
+    import weekly_auto_publish as weekly
+
+    def now():
+        return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    if "zh-Hans" not in cfg.locales:
+        return {"status": "not_selected"}
+    if phase == "prepare":
+        return weekly.prepare_weekly_reading_pdf(snapshot, cfg.page_id, python=sys.executable, work_root=Path.cwd(),
+                                                 run=subprocess.run, now=now)
+    if cfg.environment != "production" or os.environ.get("SFA_READING_PDF", "1") == "0":
+        return {"status": "skipped"}
+
+    folder = snapshot.parent
+    result_path = folder / weekly.READING_PDF_ARCHIVE
+    base = {"schemaVersion": "weekly-auto-reading-pdf-archive-v1", "at": now()}
+    with weekly.reading_pdf_lock(folder, "archive") as acquired:
+        if not acquired:
+            return weekly._pdf_receipt(result_path) or {"status": "archiving"}
+        try:
+            result = _archive_verified_weekly_pdf(cfg, snapshot, weekly)
+        except (Exception, SystemExit) as exc:  # the private archive is independent of the release
+            result = {"status": "failed", "message": str(exc)[-240:]}
+        weekly._write(result_path, {**base, **result})
+        return result
+
+
+def _archive_verified_weekly_pdf(cfg, snapshot: Path, weekly) -> dict:
+    from tongxing_production.workflows.dual_pdf.content_json_pdf import publish_reading_pdf
+
+    readback = bl.read(snapshot.parent / "readback.json")
+    attempt = bl.read(snapshot / "deployment-attempt-v2.json")
+    paths = weekly.reading_pdf_paths(cfg.page_id)
+    seal_sha = sha_file(snapshot / "seal-report.json")
+    checks = (readback.get("readingPdf") or {}).get("checks") or {}
+    contract.require(readback.get("ok") is True and readback.get("snapshot") == snapshot.name
+                     and readback.get("sealSha256") == seal_sha
+                     and attempt.get("status") == "deployed" and bool(attempt.get("newVersion"))
+                     and readback.get("deploymentVersion") == attempt["newVersion"]
+                     and all(checks.get(rel.lstrip("/")) is True for rel in paths),
+                     "The selected deployment has no matching online PDF readback")
+    bound = bl.read(snapshot / "pdf-overlay.json")
+    qa_path = snapshot / "pdf-qa.json"
+    contract.require(bound.get("qaSha256") == sha_file(qa_path), "The selected reading PDF QA changed")
+    qa = bl.read(qa_path)
+    public, files = snapshot / "public", bound["files"]
+    weekly.verify_reading_pdf(snapshot, public, qa, cfg.page_id, files)
+    published_pdf = public / paths[0].lstrip("/")
+    receipt = {"pdfSha256": files[paths[0]], "sealSha256": seal_sha, "deploymentVersion": attempt["newVersion"]}
+    previous = weekly._pdf_receipt(snapshot.parent / weekly.READING_PDF_ARCHIVE)
+    if previous.get("status") == "archived" and all(previous.get(key) == value for key, value in receipt.items()):
+        return previous
+    # Archive only the exact public PDF. Refresh the source byte evidence in this background
+    # job as well, so the QA copy can name the stable URLs rather than a machine-local path.
+    content, english = weekly.reading_pdf_sources(snapshot, cfg.page_id)
+    for key, source, sha_key in (("contentSource", content, "contentSha256"),
+                                 ("englishReferenceSource", english, "englishReferenceSha256")):
+        url = cfg.origin() + "/" + source.relative_to(public).as_posix()
+        status, raw = reader(url)
+        contract.require(status == 200 and hashlib.sha256(raw).hexdigest() == qa[sha_key],
+                         "Live reading PDF source changed before archival")
+        qa[key] = url
+    destination = _reading_pdf_destination(cfg)
+    contract.require(destination is not None, "Reading PDF archive destination is missing")
+    local, uri = destination
+    local.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".archive-", dir=local.parent) as directory:
+        pdf = Path(directory) / local.name
+        qa_file = pdf.with_suffix(".qa.json")
+        shutil.copyfile(published_pdf, pdf)
+        contract.require(sha_file(pdf) == receipt["pdfSha256"], "Reading PDF changed before archival")
+        upload = publish_reading_pdf(pdf, qa, qa_file, uri=uri)
+        contract.require(all((upload.get(key) or {}).get("verified") is True for key in ("pdf", "qa")),
+                         "Reading PDF archive objects were not verified")
+        pdf.replace(local)
+        qa_file.replace(local.with_suffix(".qa.json"))
+    return {"status": "archived", **receipt, "gcs": upload}
+
+
 def sha_file(path: Path) -> str:
     h = hashlib.sha256()
     with Path(path).open("rb") as f:
@@ -1570,6 +1654,9 @@ def build_parser() -> argparse.ArgumentParser:
     stage2.add_argument("--with-english", action="store_true",
                         help="build and stage the English reference in this same deploy")
     readback = sub.add_parser("readback"); readback.add_argument("--stage2", type=Path, required=True)
+    weekly_pdf = sub.add_parser("weekly-reading-pdf", help="prepare or archive a reading PDF outside the release driver")
+    weekly_pdf.add_argument("--phase", choices=("prepare", "archive"), required=True)
+    weekly_pdf.add_argument("--stage2", type=Path, required=True)
     english = sub.add_parser("stage-english-reference")
     english.add_argument("--base", type=Path, required=True); english.add_argument("--out", type=Path, required=True)
     posters = sub.add_parser("stage-posters", help="stage this page's posters and announcement entries on a live baseline")
@@ -1592,6 +1679,10 @@ def main(argv=None) -> int:
     cfg = None
     try:
         cfg = load_config(config_path)
+        if args.cmd == "weekly-reading-pdf":
+            result = _weekly_reading_pdf(cfg, args.stage2, args.phase)
+            print(json.dumps(result, ensure_ascii=False))
+            return int(result["status"] == "failed")
         _mark_publish(cfg, args.cmd, "started")
         if args.cmd == "validate":
             result = cmd_validate(cfg)

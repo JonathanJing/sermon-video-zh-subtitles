@@ -124,14 +124,17 @@ def page_config(*, production: str, environment: str, kickoff: dict, section: di
 # ---------------------------------------------------------------- the driver's Layer 4 stages
 
 import hashlib
+from contextlib import contextmanager, suppress
+import fcntl
 import json
+import os
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 from review_gates import LOCALE_NAMES_EN, T, en  # text a reviewer reads: Chinese that carries its English
-from tongxing_production.delivery import snapshot_clone
+from tongxing_production.delivery import baseline as hosting_baseline, snapshot_clone
 
 ROOT = Path(__file__).resolve().parents[2]
 EXP = ROOT / "experiments" / "sentence-first-agent"
@@ -142,6 +145,7 @@ ENVIRONMENT = {"production_page": "production", "dev_review": "dev"}
 # What the kickoff page lists (weekly_auto.DELIVERABLES, by number) and where each one stands in this driver.
 DOWNLOADS_SCHEMA = "sermon-page-downloads-v1"
 READING_PDF_RESULT = "reading-pdf-result.json"
+READING_PDF_ARCHIVE = "reading-pdf-archive.json"
 SECOND_DEPLOYMENT = "stage2-selection.json"
 
 
@@ -192,6 +196,120 @@ def _write(path: Path, value) -> None:
     temporary.replace(path)
 
 
+def _pdf_receipt(path: Path) -> dict:
+    try:
+        value = _read(path)
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+@contextmanager
+def reading_pdf_lock(folder: Path, phase: str):
+    directory = folder / "reading-pdf"
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / f"{phase}.lock").open("a+b") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+
+
+def reading_pdf_sources(snapshot: Path, page_id: str) -> tuple[Path, Path]:
+    public = snapshot / "public"
+    return public / "content" / page_id / "zh-Hans.json", public / "english-reference" / f"{page_id}.json"
+
+
+def _reading_pdf_binding(snapshot: Path, page_id: str) -> dict:
+    content, english = reading_pdf_sources(snapshot, page_id)
+    return {"pageId": page_id, "contentSha256": _sha(content), "englishReferenceSha256": _sha(english)}
+
+
+def _checked_pdf(pdf: Path, qa: dict, source_hashes: tuple[str, str]) -> str:
+    digest = _sha(pdf)
+    if (not isinstance(qa, dict) or qa.get("status") != "pass"
+            or type(qa.get("pageCount")) is not int or qa["pageCount"] <= 0
+            or (qa.get("contentSha256"), qa.get("englishReferenceSha256"), qa.get("pdfSha256")) != (*source_hashes, digest)):
+        raise ValueError("阅读版 PDF 的 QA 或文件哈希不一致")
+    return digest
+
+
+def verify_reading_pdf(snapshot: Path, overlay: Path, qa: dict, page_id: str, files: dict) -> None:
+    pdf_path, manifest_path = reading_pdf_paths(page_id)
+    pdf, manifest = (overlay / rel.lstrip("/") for rel in (pdf_path, manifest_path))
+    content, english = reading_pdf_sources(snapshot, page_id)
+    source_hashes = (_sha(content), _sha(english))
+    digest = _checked_pdf(pdf, qa, source_hashes)
+    declared = _read(manifest)
+    if not isinstance(declared, dict) or not isinstance(declared.get("generatedAt"), str):
+        raise ValueError("阅读版 PDF 下载清单缺失或无效")
+    expected = downloads_manifest(page_id, url=pdf_path, sha256=digest, size=pdf.stat().st_size,
+                                  page_count=qa["pageCount"], content_sha256=source_hashes[0],
+                                  english_sha256=source_hashes[1], at=declared["generatedAt"])
+    if declared != expected or files != {pdf_path: digest, manifest_path: _sha(manifest)}:
+        raise ValueError("阅读版 PDF 或下载清单与准备结果不符")
+
+
+def prepare_weekly_reading_pdf(snapshot: Path, page_id: str, *, python: str, work_root: Path,
+                               run, now, retry: bool = False) -> dict:
+    folder = snapshot.parent
+    result_path = folder / READING_PDF_RESULT
+    reading = folder / "reading-pdf"
+    with reading_pdf_lock(folder, "prepare") as acquired:
+        if not acquired:
+            return _pdf_receipt(result_path) or {"status": "preparing"}
+        base = {"schemaVersion": "weekly-auto-reading-pdf-result-v1", "at": now()}
+        content, english = reading_pdf_sources(snapshot, page_id)
+        binding = None
+        try:
+            binding = _reading_pdf_binding(snapshot, page_id)
+            source_hashes = (binding["contentSha256"], binding["englishReferenceSha256"])
+            old = _pdf_receipt(result_path)
+            overlay = reading / "overlay"
+            qa_target = reading / "reading.qa.json"
+            if old.get("binding") == binding:
+                if old.get("status") == "ready":
+                    try:
+                        verify_reading_pdf(snapshot, overlay, _read(qa_target), page_id, old.get("files"))
+                    except (OSError, ValueError):
+                        if not retry:
+                            raise
+                    else:
+                        return old
+                if old.get("status") == "failed" and not retry:
+                    return old
+            _write(result_path, {**base, "status": "preparing", "binding": binding})
+            with tempfile.TemporaryDirectory(prefix=".build-", dir=reading) as directory:
+                pdf = Path(directory) / "reading.pdf"
+                done = run([python, str(ROOT / "tools" / "ops" / "run.py"), "workflows.dual_pdf.content_json_pdf",
+                            "--content", str(content), "--english-reference", str(english), "--out", str(pdf)],
+                           cwd=str(work_root), capture_output=True, text=True, check=False, timeout=900)
+                report = json.loads(done.stdout or "{}")
+                if done.returncode != 0 or not isinstance(report, dict) or report.get("qaStatus") != "pass":
+                    tail = ((done.stderr or done.stdout or "").strip().splitlines() or ["没有输出"])[-1]
+                    raise ValueError(f"阅读版 PDF 没有通过 QA：{tail[-180:]}")
+                qa_file = pdf.with_suffix(".qa.json")
+                qa = _read(qa_file)
+                digest = _checked_pdf(pdf, qa, source_hashes)
+                pdf_path, manifest_path = reading_pdf_paths(page_id)
+                pdf_target, manifest_target = (overlay / rel.lstrip("/") for rel in (pdf_path, manifest_path))
+                manifest = downloads_manifest(page_id, url=pdf_path, sha256=digest, size=pdf.stat().st_size,
+                    page_count=qa["pageCount"], content_sha256=source_hashes[0], english_sha256=source_hashes[1], at=now())
+                pdf_target.parent.mkdir(parents=True, exist_ok=True)
+                pdf.replace(pdf_target)
+                _write(manifest_target, manifest)
+                qa_file.replace(qa_target)
+                files = {pdf_path: digest, manifest_path: _sha(manifest_target)}
+                verify_reading_pdf(snapshot, overlay, qa, page_id, files)
+            result = {**base, "status": "ready", "binding": binding, "files": files, "readyAt": now()}
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            result = {**base, "status": "failed", "binding": binding, "message": str(exc)[-240:]}
+        _write(result_path, result)
+        return result
+
+
 class PublishStages:
     """Mixed into weekly_auto.Driver. The page goes out in two deployments, both listed on the publish
     authorization page and neither made before the reviewer has authorized them there:
@@ -223,6 +341,26 @@ class PublishStages:
         out = self.step(record, name, [self.python, EXP / "sfa_publish.py", "--config", self.publish_dir(record) / "page-config.json", *args],
                         cwd=self.work_root, env=env)
         return json.loads(out.strip().splitlines()[-1])
+
+    def take_baseline(self, record: dict, name: str, out: Path) -> dict:
+        root = self.publish_dir(record).parent
+        target = hosting_baseline.hosting_target(self.page(record)["environment"])
+        candidates = []
+        for pattern in ("*-publish", "*-poster"):
+            for receipt in root.glob(f"{pattern}/baseline/baseline-receipt.json"):
+                public = receipt.parent / "public"
+                if receipt.parent == out or not public.is_dir() or public.is_symlink():
+                    continue
+                try:
+                    if hosting_baseline.cache_matches(_read(receipt), target):
+                        candidates.append((receipt.stat().st_mtime_ns, receipt))
+                except (OSError, ValueError):
+                    continue
+        cache = []
+        if candidates:
+            receipt = max(candidates)[1]
+            cache = ["--cache-public", receipt.parent / "public", "--cache-receipt", receipt]
+        return self.sfa_publish(record, name, "baseline", "--out", out, *cache)
 
     def intent(self, record: dict, **changes) -> dict:
         path = self.publish_dir(record) / "publish-intent.json"
@@ -335,7 +473,7 @@ class PublishStages:
             shutil.rmtree(folder / name, ignore_errors=True)
         self.worker(record, T("第一份快照", "First snapshot"), T("取线上现状，叠上本页的资产", "taking the live state and adding this page's assets"))
         with self.heartbeat(record, T("第一份快照", "First snapshot"), lambda: T("取线上现状并核对", "taking the live state and checking it")):
-            self.sfa_publish(record, "线上现状", "baseline", "--out", folder / "baseline")
+            self.take_baseline(record, "线上现状", folder / "baseline")
             staged = self.sfa_publish(record, "第一份快照", "stage1", "--baseline", folder / "baseline", "--assets", folder / "assets", "--out", folder / "stage1")
             check = self.sfa_publish(record, "部署前核对 1", "publish-check", "--snapshot", folder / "stage1", "--assets", folder / "assets", "--baseline", folder / "baseline")
         _write(folder / "stage1.json", {"staged": staged, "publishCheck": check, "sealSha256": _sha(folder / "stage1" / "seal-report.json")})
@@ -357,7 +495,8 @@ class PublishStages:
         if self.aligns(record):
             second += [f"/alignment/{pid}.json", T(f"{count} 个声音指纹索引", f"{count} audio fingerprint indexes")]
         if "zh-Hans" in page["locales"]:
-            second += [T("阅读版 PDF 通过 QA 时一并发布这两个文件", "Includes these two files if the reading PDF passes QA"),
+            second += [T("第二次部署前已准备并通过 QA 时，一并发布这两个文件",
+                         "Includes both reading PDF files if ready and QA-checked before deployment two"),
                        *reading_pdf_paths(pid)]
         return [
             {"n": 1, "label": T("页面与各语言资产", "The page and each language's assets"),
@@ -465,6 +604,9 @@ class PublishStages:
             return "done"
         if attempt:
             raise self.Error("unknown_outcome", f"上一次尝试的结果是 {attempt.get('status')}：先核对线上版本，不要重试", stageName=name)
+        if (n == 2 and snapshot.name == "stage2-with-reading-pdf"
+                and granted.get("readingPdfPaths") != list(reading_pdf_paths(self.page(record)["pageId"]))):
+            raise self.Error("authorization", "当前授权未包含第二次部署的阅读版 PDF 和下载清单", stageName=name)
         self.worker(record, name, T("带保护的发布：线上现状与取快照时不同就拒绝", "guarded publish: refused if the live site differs from the snapshot"))
         with self.heartbeat(record, name, lambda: T("上传并切换版本", "uploading and switching the version")):
             result = self.sfa_publish(record, name, "publish", "--snapshot", snapshot)
@@ -493,6 +635,9 @@ class PublishStages:
         with self.heartbeat(record, T("第二份快照", "Second snapshot"), lambda: T("生成并核对", "building and checking")):
             staged = self.sfa_publish(record, "第二份快照", "stage2", "--stage1", folder / "stage1", "--assets", folder / "assets",
                                       "--evidence", folder / "http-verification.json", "--out", folder / "stage2", "--with-english")
+            # The renderer reads content and English reference only; the following alignment
+            # and catalog checks cannot change those inputs. Selection re-hashes both afterward.
+            self.stage_l4_reading_pdf(record)
             if self.aligns(record):
                 public = folder / "stage2" / "public"
                 indexes = [part for locale in page["locales"] for part in ("--index", f"{locale}={folder / 'alignment' / f'index-{locale}.json'}")]
@@ -507,78 +652,70 @@ class PublishStages:
         _write(folder / "stage2.json", {"staged": staged, "publishCheck": check, "sealSha256": _sha(folder / "stage2" / "seal-report.json")})
         return "done"
 
-    def build_reading_pdf(self, record: dict, directory: Path) -> dict:
-        folder, page = self.publish_dir(record), self.page(record)
-        public, pid = folder / "stage2" / "public", page["pageId"]
-        content, english = public / "content" / pid / "zh-Hans.json", public / "english-reference" / f"{pid}.json"
-        if not (content.is_file() and english.is_file()):
-            raise self.Error("process", "第二份快照里没有本页的中文正文或英文对照", stageName="中英对照 PDF")
-        out = directory / "reading.pdf"
-        content_sha, english_sha = _sha(content), _sha(english)
-        done = self.run_command([self.python, str(ROOT / "tools" / "ops" / "run.py"),
-                                 "workflows.dual_pdf.content_json_pdf", "--content", str(content),
-                                 "--english-reference", str(english), "--out", str(out)],
-                                cwd=str(self.work_root), capture_output=True, text=True, check=False, timeout=900)
-        report = {}
-        try:
-            report = json.loads(done.stdout)
-        except ValueError:
-            pass
-        qa_path = out.with_suffix(".qa.json")
-        qa = _read(qa_path, {})
-        pdf_sha = _sha(out) if out.is_file() else None
-        if (done.returncode != 0 or not isinstance(report, dict) or report.get("qaStatus") != "pass"
-                or not isinstance(qa, dict) or qa.get("status") != "pass" or not pdf_sha
-                or type(qa.get("pageCount")) is not int or qa["pageCount"] <= 0
-                or (qa.get("contentSha256"), qa.get("englishReferenceSha256"), qa.get("pdfSha256"))
-                != (content_sha, english_sha, pdf_sha)):
-            tail = ((done.stderr or done.stdout or "").strip().splitlines() or ["没有输出"])[-1]
-            raise self.Error("process", f"阅读版 PDF 的 QA 或文件哈希不一致：{tail[-200:]}", stageName="中英对照 PDF")
-        pdf_path, manifest_path = reading_pdf_paths(pid)
-        # The private overlay can be prepared and retried after the page has been published.
-        overlay = folder / "reading-pdf" / "overlay"
-        pdf, manifest_file = (overlay / path.lstrip("/") for path in (pdf_path, manifest_path))
-        manifest = downloads_manifest(pid, url=pdf_path, sha256=pdf_sha, size=out.stat().st_size,
-                                      page_count=qa["pageCount"], content_sha256=content_sha,
-                                      english_sha256=english_sha, at=self.now())
-        pdf.parent.mkdir(parents=True, exist_ok=True)
-        out.replace(pdf)
-        _write(manifest_file, manifest)
-        qa_path.replace(overlay.parent / "reading.qa.json")
-        return {pdf_path: pdf_sha, manifest_path: _sha(manifest_file)}
-
     def prepare_reading_pdf(self, record: dict) -> dict:
+        """The explicit local retry operation never changes the chosen deployment."""
+        folder, page = self.publish_dir(record), self.page(record)
+        if "zh-Hans" not in page["locales"]:
+            result = {"schemaVersion": "weekly-auto-reading-pdf-result-v1", "at": self.now(), "status": "not_selected"}
+            _write(folder / READING_PDF_RESULT, result)
+            return result
+        return prepare_weekly_reading_pdf(folder / "stage2", page["pageId"], python=self.python, work_root=self.work_root,
+                                          run=self.run_command, now=self.now, retry=True)
+
+    def start_reading_pdf_worker(self, record: dict, phase: str, snapshot: Path) -> bool:
         folder = self.publish_dir(record)
-        result_path = folder / READING_PDF_RESULT
-        base = {"schemaVersion": "weekly-auto-reading-pdf-result-v1", "at": self.now()}
-        if "zh-Hans" not in self.page(record)["locales"]:
-            result = {**base, "status": "not_selected"}
-        else:
-            try:
-                reading = folder / "reading-pdf"
-                reading.mkdir(parents=True, exist_ok=True)
-                with tempfile.TemporaryDirectory(prefix=".build-", dir=reading) as directory:
-                    files = self.build_reading_pdf(record, Path(directory))
-                result = {**base, "status": "ready", "files": files}
-            except (self.Error, OSError, ValueError, subprocess.TimeoutExpired) as exc:
-                result = {**base, "status": "failed", "message": getattr(exc, "message", str(exc))[-240:]}
-        _write(result_path, result)
-        return result
+        command = [self.python, str(EXP / "sfa_publish.py"), "--config", str(folder / "page-config.json"),
+                   "weekly-reading-pdf", "--phase", phase, "--stage2", str(snapshot)]
+        try:
+            with (folder / "reading-pdf-worker.log").open("ab") as log:
+                subprocess.Popen(command, cwd=self.work_root, stdin=subprocess.DEVNULL,
+                                 stdout=log, stderr=log, start_new_session=True)
+        except OSError:
+            return False
+        return True
 
     def stage_l4_reading_pdf(self, record: dict) -> str:
-        self.prepare_reading_pdf(record)
+        folder, page = self.publish_dir(record), self.page(record)
+        path = folder / READING_PDF_RESULT
+        base = {"schemaVersion": "weekly-auto-reading-pdf-result-v1", "at": self.now()}
+        try:
+            if "zh-Hans" not in page["locales"]:
+                _write(path, {**base, "status": "not_selected"})
+                return "done"
+            snapshot = folder / "stage2"
+            with reading_pdf_lock(folder, "prepare") as acquired:
+                if not acquired:
+                    return "done"
+                binding = _reading_pdf_binding(snapshot, page["pageId"])
+                previous = _pdf_receipt(path)
+                if previous.get("binding") == binding and previous.get("status") in ("ready", "failed"):
+                    return "done"
+                # An interrupted launch or renderer leaves a receipt but releases its lock.
+                _write(path, {**base, "status": "queued", "binding": binding})
+            if not self.start_reading_pdf_worker(record, "prepare", snapshot):
+                with reading_pdf_lock(folder, "prepare") as acquired:
+                    previous = _pdf_receipt(path)
+                    if acquired and previous.get("binding") == binding and previous.get("status") == "queued":
+                        _write(path, {**previous, "status": "failed", "message": "阅读版 PDF 后台任务无法启动"})
+        except OSError as exc:
+            with suppress(OSError), reading_pdf_lock(folder, "prepare") as acquired:
+                if acquired and _pdf_receipt(path).get("status") != "ready":
+                    _write(path, {**base, "status": "failed", "message": str(exc)[-240:]})
         return "done"
 
     def stage2_with_reading_pdf(self, record: dict, core: Path, files: dict) -> Path:
         folder = core.parent
-        overlay = folder / "reading-pdf" / "overlay"
-        expected = reading_pdf_paths(self.page(record)["pageId"])
-        if set(files) != set(expected) or any(_sha(overlay / rel.lstrip("/")) != files[rel] for rel in expected):
-            raise self.Error("identity", "阅读版 PDF 或下载清单与准备结果不符", stageName="中英对照 PDF")
-        binding = {"coreSealSha256": _sha(core / "seal-report.json"), "files": files}
+        reading = folder / "reading-pdf"
+        overlay = reading / "overlay"
+        page_id = self.page(record)["pageId"]
+        expected = reading_pdf_paths(page_id)
+        qa_path = reading / "reading.qa.json"
+        verify_reading_pdf(core, overlay, _read(qa_path), page_id, files)
+        binding = {"coreSealSha256": _sha(core / "seal-report.json"), "files": files, "qaSha256": _sha(qa_path)}
         selected = folder / "stage2-with-reading-pdf"
         if _read(selected / "pdf-overlay.json") == binding:
-            if all(_sha(selected / "public" / rel.lstrip("/")) == files[rel] for rel in expected):
+            if (_sha(selected / "pdf-qa.json") == binding["qaSha256"]
+                    and all(_sha(selected / "public" / rel.lstrip("/")) == files[rel] for rel in expected)):
                 return selected
         if selected.exists():
             raise self.Error("identity", "上一份 PDF 快照与这次准备结果不同", stageName="中英对照 PDF")
@@ -589,6 +726,7 @@ class PublishStages:
                 dest = candidate / "public" / rel.lstrip("/")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(overlay / rel.lstrip("/"), dest)
+            shutil.copyfile(qa_path, candidate / "pdf-qa.json")
             config = _read(candidate / "publish-config.json")
             if not isinstance(config, dict):
                 raise self.Error("identity", "第二份快照缺少部署配置", stageName="中英对照 PDF")
@@ -631,14 +769,16 @@ class PublishStages:
         authorization = _read(self.store.production_dir(record["production"]) / "publish-authorization.json", {})
         expected = list(reading_pdf_paths(self.page(record)["pageId"]))
         result_path = folder / READING_PDF_RESULT
-        result = _read(result_path, {})
-        if result.get("status") == "ready" and authorization.get("readingPdfPaths") == expected:
+        selection = {"schemaVersion": "weekly-auto-stage2-selection-v1"}
+        if authorization.get("readingPdfPaths") == expected and _pdf_receipt(result_path).get("status") == "ready":
             try:
-                snapshot = self.stage2_with_reading_pdf(record, core, result["files"])
+                with reading_pdf_lock(folder, "prepare") as acquired:
+                    result = _pdf_receipt(result_path)
+                    if acquired and result.get("status") == "ready":
+                        snapshot = self.stage2_with_reading_pdf(record, core, result.get("files"))
             except (self.Error, OSError, ValueError) as exc:
-                _write(result_path, {**result, "status": "failed", "message": getattr(exc, "message", str(exc))[-240:]})
-        _write(selection_path, {"schemaVersion": "weekly-auto-stage2-selection-v1", "snapshot": snapshot.name,
-                                "sealSha256": _sha(snapshot / "seal-report.json")})
+                selection["readingPdfError"] = getattr(exc, "message", str(exc))[-240:]
+        _write(selection_path, {**selection, "snapshot": snapshot.name, "sealSha256": _sha(snapshot / "seal-report.json")})
         return snapshot
 
     def stage_l4_deploy2(self, record: dict) -> str:
@@ -647,9 +787,22 @@ class PublishStages:
     def stage_l4_readback(self, record: dict) -> str:
         folder, page = self.publish_dir(record), self.page(record)
         self.worker(record, T("回读线上", "Reading the live site back"), T("目录、release、英文对照", "catalog, release, English reference"))
-        # a passed readback also exports the run report and the reading PDF to the private stores: production pages only
-        quiet = None if page["environment"] == "production" else {"SFA_RUN_REPORT": "0", "SFA_READING_PDF": "0"}
-        _write(folder / "readback.json", self.sfa_publish(record, "回读线上", "readback", "--stage2", self.second_snapshot(record), env=quiet))
+        production = page["environment"] == "production"
+        quiet = {"SFA_READING_PDF": "0"} if production else {"SFA_RUN_REPORT": "0", "SFA_READING_PDF": "0"}
+        snapshot = self.second_snapshot(record)
+        result = self.sfa_publish(record, "回读线上", "readback", "--stage2", snapshot, env=quiet)
+        attempt = _read(snapshot / "deployment-attempt-v2.json", {})
+        _write(folder / "readback.json", {**result, "snapshot": snapshot.name, "sealSha256": _sha(snapshot / "seal-report.json"),
+                                         "deploymentVersion": attempt.get("newVersion")})
+        # If the detached prepare worker was lost, the same local operation can be resumed.
+        # Deploy2 is already selected; a late result only creates local delivery evidence.
+        if _pdf_receipt(folder / READING_PDF_RESULT).get("status") in ("queued", "preparing"):
+            self.stage_l4_reading_pdf(record)
+        if (production and os.environ.get("SFA_READING_PDF") != "0"
+                and (result.get("readingPdf") or {}).get("status") == "verified"):
+            if not self.start_reading_pdf_worker(record, "archive", snapshot):
+                with suppress(OSError):
+                    _write(folder / READING_PDF_ARCHIVE, {"status": "failed", "at": self.now(), "message": "阅读版 PDF 归档任务无法启动"})
         return "done"
 
     def stage_l4_gate(self, record: dict) -> str:
@@ -921,7 +1074,7 @@ class PosterStages:
                 for name in ("baseline", "overlay", "stage"):
                     shutil.rmtree(folder / name, ignore_errors=True)
                 with self.heartbeat(record, T("上传海报", "Uploading the poster"), lambda: T("取线上现状并核对", "taking the live state and checking it")):
-                    self.sfa_publish(record, "线上现状（海报）", "baseline", "--out", folder / "baseline")
+                    self.take_baseline(record, "线上现状（海报）", folder / "baseline")
                     public, overlay = folder / "baseline" / "public", folder / "overlay"
                     overlay.mkdir(parents=True)
                     if (public / "weekly-announcements-v1.json").is_file():
