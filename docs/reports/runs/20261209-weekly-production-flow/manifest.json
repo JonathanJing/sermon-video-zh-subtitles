@@ -1,0 +1,109 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261209-weekly-production-flow",
+  "runs": [
+    {
+      "label": "scheduling",
+      "source": "~/.codex/worktrees/weekly-production-flow-20261209/sermon-video-zh-subtitles/artifacts/weekly-flow-evidence/scheduling",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "audio",
+      "source": "~/.codex/worktrees/weekly-production-flow-20261209/sermon-video-zh-subtitles/artifacts/weekly-flow-evidence/audio",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "publishing",
+      "source": "~/.codex/worktrees/weekly-production-flow-20261209/sermon-video-zh-subtitles/artifacts/weekly-flow-evidence/publishing",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "regression",
+      "source": "~/.codex/worktrees/weekly-production-flow-20261209/sermon-video-zh-subtitles/artifacts/weekly-flow-evidence/regression",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "scheduling",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 93,
+      "truncated": false,
+      "sha256": "6235ab2a75142a0991370cb4b8fd864f262d4ed235935818f7649fed1cb19d44",
+      "redactions": {}
+    },
+    {
+      "run": "scheduling",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 671,
+      "truncated": false,
+      "sha256": "8fd84aa69b77c92b64b757bd508e1963ef1c126f9d473d4ae2a47b138bcce789",
+      "redactions": {}
+    },
+    {
+      "run": "audio",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 93,
+      "truncated": false,
+      "sha256": "6235ab2a75142a0991370cb4b8fd864f262d4ed235935818f7649fed1cb19d44",
+      "redactions": {}
+    },
+    {
+      "run": "audio",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 635,
+      "truncated": false,
+      "sha256": "28cadde88cd9274ec7f05ffb98c32e2e1f30d17af3b2bd9405215499e2f58f76",
+      "redactions": {}
+    },
+    {
+      "run": "audio",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 151,
+      "truncated": false,
+      "sha256": "d1041186ca8c345320a05d706671dac1ee598463a2e33294b078222dd0a136fb",
+      "redactions": {}
+    },
+    {
+      "run": "publishing",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 93,
+      "truncated": false,
+      "sha256": "6235ab2a75142a0991370cb4b8fd864f262d4ed235935818f7649fed1cb19d44",
+      "redactions": {}
+    },
+    {
+      "run": "publishing",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 534,
+      "truncated": false,
+      "sha256": "99ca77d96ceea2928bcd698cedc3dcd0e04f04f65e74bf5ffe67d59994bed569",
+      "redactions": {}
+    },
+    {
+      "run": "regression",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 462,
+      "truncated": false,
+      "sha256": "cd53dc1f3bc4984cada4350acc5b6af02d5f232696c1c3db964b92b3ecea851b",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

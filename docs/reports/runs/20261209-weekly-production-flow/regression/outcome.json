@@ -1,0 +1,18 @@
+{
+  "status": "pass",
+  "delivery": "test",
+  "verifiedCommit": "eb1a0e58ad4acb60037f719b9f65393233a6691e",
+  "pythonPassed": 393,
+  "pythonSkipped": 6,
+  "subtestsPassed": 2,
+  "wallSeconds": 131.57,
+  "skipReasons": {
+    "requiresConfiguredTwoMacs": 5,
+    "requiresExistingLocalArtifacts": 1
+  },
+  "initialDriverRun": {
+    "passed": 98,
+    "failed": 4
+  },
+  "ciRun": "https://github.com/JonathanJing/sermon-video-zh-subtitles/actions/runs/48451176536"
+}
