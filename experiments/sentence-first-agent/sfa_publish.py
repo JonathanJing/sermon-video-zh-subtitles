@@ -31,6 +31,7 @@ per-page drivers.
 from __future__ import annotations
 
 import argparse
+from contextlib import suppress
 import copy
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -43,6 +44,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from urllib.request import Request, urlopen
 
 HERE = Path(__file__).resolve().parent
@@ -1126,8 +1128,18 @@ def source_window_block(window_start: float, window_end: float, media_sha256: st
 
 # --- staging and deployment ----------------------------------------------------
 
-def stage(cfg: PageConfig, base: Path, out: Path, add_public: Path | None,
-          files: dict[str, bytes] | None = None, replace: frozenset[str] = frozenset()) -> None:
+def _overlay_files(public: Path, files: dict[str, bytes], replace: frozenset[str]) -> list[str]:
+    for rel, data in files.items():
+        target = public / rel
+        contract.require(not target.exists() or rel in contract.CATALOG_FILES.values() or rel in replace,
+                         "Refusing to overwrite: " + rel)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    return ["/" + rel for rel in files]
+
+
+def _stage_public(base: Path, out: Path, add_public: Path | None,
+                  files: dict[str, bytes], replace: frozenset[str]) -> list[str]:
     contract.require(not out.exists(), "Use a new snapshot directory")
     out.mkdir(parents=True)
     snapshot_clone.clone_tree(base / "public", out / "public")
@@ -1144,19 +1156,22 @@ def stage(cfg: PageConfig, base: Path, out: Path, add_public: Path | None,
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, target)
             added.append("/" + str(rel))
-    for rel, data in (files or {}).items():
-        target = out / "public" / rel
-        contract.require(not target.exists() or rel in contract.CATALOG_FILES.values() or rel in replace,
-                         "Refusing to overwrite: " + rel)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-        added.append("/" + rel)
+    return added + _overlay_files(out / "public", files, replace)
+
+
+def _seal_stage(cfg: PageConfig, base: Path, out: Path, changed: list[str], *, destination: Path) -> None:
     report = {**bl.catalog_report(out / "public"), "files": bl.files_report(out / "public")}
     bl.write(out / "seal-report.json", report)
     contract.validate_catalog_snapshot(out)
-    bl.write(out / "publish-config.json", bl.publication_config(base, out, environment=cfg.environment))
+    bl.write(out / "publish-config.json", bl.publication_config(base, destination, environment=cfg.environment))
     write_json(out / "staged-changes.json", {"pageId": cfg.page_id, "environment": cfg.environment,
-                                            "changedPaths": added, "base": str(base)})
+                                            "changedPaths": changed, "base": str(base)})
+
+
+def stage(cfg: PageConfig, base: Path, out: Path, add_public: Path | None,
+          files: dict[str, bytes] | None = None, replace: frozenset[str] = frozenset()) -> None:
+    changed = _stage_public(base, out, add_public, files or {}, replace)
+    _seal_stage(cfg, base, out, changed, destination=out)
 
 
 def cmd_stage1(cfg: PageConfig, baseline_dir: Path, assets: Path, out: Path) -> dict:
@@ -1304,24 +1319,33 @@ def cmd_stage2(cfg: PageConfig, stage1: Path, assets: Path, evidence_path: Path,
     for name, value in ((contract.CATALOG_V5, v5), (contract.CATALOG_V4, v4), (contract.CATALOG_V3, v3)):
         files[contract.CATALOG_FILES[name]] = (
             json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
-    replace = frozenset()
     reference = None
-    if with_english:
-        # The reference binds the new release, content and captions hashes, so it is built from
-        # a probe snapshot that already carries them. It then goes into the final snapshot through
-        # `files`, so seal-report.json covers it and the guarded publisher accepts the snapshot.
-        contract.require(not out.exists(), "Use a new snapshot directory")
-        probe = out.with_name(out.name + ".english-probe")
-        contract.require(not probe.exists(), "Remove the leftover probe snapshot: " + str(probe))
+    contract.require(not out.exists() and not out.is_symlink(), "Use a new snapshot directory")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{out.name}-", dir=out.parent) as temp:
+        candidate = Path(temp) / "snapshot"
+        changed = _stage_public(stage1, candidate, None, files, frozenset())
+        if with_english:
+            # The reference binds the release, content and captions in this candidate.
+            # Seal the complete tree only after those reference bytes have been written.
+            reference = build_reference(cfg, candidate / "public")
+            rel = f"english-reference/{cfg.page_id}.json"
+            data = (json.dumps(reference, ensure_ascii=False, indent=2) + "\n").encode()
+            changed += _overlay_files(candidate / "public", {rel: data}, frozenset([rel]))
+            files[rel] = data
+        _seal_stage(cfg, stage1, candidate, changed, destination=out)
+        # Reserve the name exclusively after verification so a directory created
+        # by another process during staging cannot be replaced by rename().
         try:
-            stage(cfg, stage1, probe, None, files)
-            reference = build_reference(cfg, probe / "public")
-        finally:
-            shutil.rmtree(probe, ignore_errors=True)
-        rel = f"english-reference/{cfg.page_id}.json"
-        files[rel] = (json.dumps(reference, ensure_ascii=False, indent=2) + "\n").encode()
-        replace = frozenset([rel])
-    stage(cfg, stage1, out, None, files, replace=replace)
+            out.mkdir()
+        except FileExistsError as exc:
+            raise ValueError("Use a new snapshot directory") from exc
+        try:
+            candidate.rename(out)
+        except BaseException:
+            with suppress(OSError):
+                out.rmdir()
+            raise
     result = {"staged": str(out), "changed": sorted(files), "defaultPageId": v3["defaultPageId"]}
     if reference is not None:
         rel = f"english-reference/{cfg.page_id}.json"
