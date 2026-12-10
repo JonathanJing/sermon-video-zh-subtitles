@@ -1,0 +1,5 @@
+case	mode	resumeWallSeconds	ttsStageWallSeconds	resumeThroughRenderWallSeconds	rendered	skipped	unchangedRawShaMatches	editedRawShaDifferences	audioFinishAndDecodeWallSeconds	resumeThroughAudioWallSecondsExcludingBenchmarkChecks
+a1	baseline	0.118	26.533	26.651	16	0	11	5	0.703	27.354
+b1	selective	0.146	11.168	11.314	5	11	11	5	0.685	11.999
+b2	selective	0.139	10.964	11.103	5	11	11	5	0.711	11.814
+a2	baseline	0.116	26.511	26.628	16	0	11	5	0.714	27.342

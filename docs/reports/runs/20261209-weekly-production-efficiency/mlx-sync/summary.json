@@ -1,0 +1,429 @@
+{
+  "scope": "Offline local MLX synthetic Korean sync rewrite and audio assembly, no video or human review",
+  "design": "Each trial copies a common already-rendered and already-finished seed. The prior Git HEAD implementation of resume_sync_render is called for baseline, and both modes call the same real stage_l3_tts. Both modes run the actual candidate speech rebuild and pinned renderer. Timing uses monotonic elapsed from sync resume start through stage_l3_tts success. The separate finish metric includes WAV/MP3 decode checks and excludes video and benchmark housekeeping.",
+  "sourceIdentity": {
+    "gitBaseline": "6bc924c9876d62f5a3ea2e58ee0c5109cb7c886e",
+    "testedWeeklyAutoSha256": "9527e892f41bc60ba9d9ab69e691f5aa68fd74c56ef5d636981b38d631e7d706",
+    "testedTtsReceiveSha256": "9a1e0cecfe5f4855f7f6c37330933fee378f2853ad63798e8151e2f7d9d1280f",
+    "ttsMlxSha256": "39c371754a56280142f5251d5a47890b123b3aa64430ca15a3cae26aaa4ea055"
+  },
+  "host": {
+    "model": "MacBookPro18,2",
+    "chip": "Apple M1 Max",
+    "memoryGiB": 64,
+    "arch": "arm64"
+  },
+  "runtime": {
+    "mlx": "0.32.5",
+    "mlxAudio": "0.6.10"
+  },
+  "parameters": {
+    "schemaVersion": "weekly-tts-identity-v1",
+    "backend": "mlx",
+    "sourceCheckpointSha256": "75d28ce6022b3df3a72df3dd6dbc01e53f584d685770d60ea04b341920968c9a",
+    "modelSha256": "a5dc8be7874851406a357ba8b57cc5ed9bcc2e44345170ecca57623eb180bf28",
+    "seed": 7,
+    "temperature": 0.7,
+    "repetitionPenalty": 1.05,
+    "maxTokens": 768,
+    "streamingIntervalSeconds": 1.0
+  },
+  "manifestSchema": "sentence-first-tts-mlx-v2",
+  "locale": "ko",
+  "syntheticSentences": 16,
+  "rewrittenSentences": 5,
+  "rewrittenIds": [
+    "s0003",
+    "s0005",
+    "s0008",
+    "s0011",
+    "s0014"
+  ],
+  "seed": {
+    "ttsStageWallSeconds": 30.412,
+    "rawBackups": 16,
+    "rendered": 16,
+    "skipped": 0,
+    "schedule": {
+      "sentences": 16,
+      "placed": 16,
+      "trackSeconds": 86.037,
+      "maxLagSeconds": 0.0,
+      "sentencesOverLag8s": 0,
+      "gapSeconds": 0.05
+    },
+    "track": {
+      "codec_name": "pcm_s16le",
+      "sample_rate": "24000",
+      "channels": 1,
+      "duration": "86.037417"
+    },
+    "trackSha256": "2c69f9eb5f0c1e2686555cb57eef54dd69ea1fa2d0cb37981b83ef3370b77c3f",
+    "reviewMp3Decoded": true,
+    "measurements": [
+      {
+        "program": "build_speech.py",
+        "dryRun": false,
+        "seconds": 0.042,
+        "exitCode": 0,
+        "hostBusy": false
+      },
+      {
+        "program": "spoken_forms.py",
+        "dryRun": false,
+        "seconds": 0.042,
+        "exitCode": 0,
+        "hostBusy": false
+      },
+      {
+        "program": "build_speech.py",
+        "dryRun": false,
+        "seconds": 0.039,
+        "exitCode": 0,
+        "hostBusy": false
+      },
+      {
+        "program": "tts_mlx.py",
+        "dryRun": true,
+        "seconds": 1.416,
+        "exitCode": 0,
+        "hostBusy": true
+      },
+      {
+        "program": "tts_mlx.py",
+        "dryRun": false,
+        "seconds": 28.99,
+        "exitCode": 0,
+        "hostBusy": true
+      },
+      {
+        "program": "finish_run.py",
+        "dryRun": false,
+        "seconds": 0.739,
+        "exitCode": 0,
+        "hostBusy": false
+      }
+    ]
+  },
+  "order": "ABBA",
+  "trials": [
+    {
+      "case": "a1",
+      "mode": "baseline",
+      "resumeWallSeconds": 0.118,
+      "ttsStageWallSeconds": 26.533,
+      "resumeThroughRenderWallSeconds": 26.651,
+      "rendered": 16,
+      "skipped": 0,
+      "unchangedRawShaMatches": 11,
+      "editedRawShaDifferences": 5,
+      "audioFinishAndDecodeWallSeconds": 0.703,
+      "resumeThroughAudioWallSecondsExcludingBenchmarkChecks": 27.354,
+      "measurements": [
+        {
+          "program": "build_speech.py",
+          "dryRun": false,
+          "seconds": 0.036,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "spoken_forms.py",
+          "dryRun": false,
+          "seconds": 0.038,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "build_speech.py",
+          "dryRun": false,
+          "seconds": 0.037,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "tts_mlx.py",
+          "dryRun": true,
+          "seconds": 1.34,
+          "exitCode": 0,
+          "hostBusy": true
+        },
+        {
+          "program": "tts_mlx.py",
+          "dryRun": false,
+          "seconds": 25.188,
+          "exitCode": 0,
+          "hostBusy": true
+        },
+        {
+          "program": "finish_run.py",
+          "dryRun": false,
+          "seconds": 0.536,
+          "exitCode": 0,
+          "hostBusy": false
+        }
+      ],
+      "schedule": {
+        "sentences": 16,
+        "placed": 16,
+        "trackSeconds": 86.037,
+        "maxLagSeconds": 0.0,
+        "sentencesOverLag8s": 0,
+        "gapSeconds": 0.05
+      },
+      "track": {
+        "codec_name": "pcm_s16le",
+        "sample_rate": "24000",
+        "channels": 1,
+        "duration": "86.037417"
+      },
+      "trackSha256": "ce612a72dc3c6c08316b772b6ba40dbd2fe7e433245265655889fce98e0dee9e",
+      "reviewMp3Decoded": true
+    },
+    {
+      "case": "b1",
+      "mode": "selective",
+      "resumeWallSeconds": 0.146,
+      "ttsStageWallSeconds": 11.168,
+      "resumeThroughRenderWallSeconds": 11.314,
+      "rendered": 5,
+      "skipped": 11,
+      "unchangedRawShaMatches": 11,
+      "editedRawShaDifferences": 5,
+      "audioFinishAndDecodeWallSeconds": 0.685,
+      "resumeThroughAudioWallSecondsExcludingBenchmarkChecks": 11.999,
+      "measurements": [
+        {
+          "program": "build_speech.py",
+          "dryRun": false,
+          "seconds": 0.039,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "spoken_forms.py",
+          "dryRun": false,
+          "seconds": 0.036,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "build_speech.py",
+          "dryRun": false,
+          "seconds": 0.036,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "tts_mlx.py",
+          "dryRun": true,
+          "seconds": 1.331,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "tts_mlx.py",
+          "dryRun": false,
+          "seconds": 9.832,
+          "exitCode": 0,
+          "hostBusy": true
+        },
+        {
+          "program": "finish_run.py",
+          "dryRun": false,
+          "seconds": 0.52,
+          "exitCode": 0,
+          "hostBusy": false
+        }
+      ],
+      "schedule": {
+        "sentences": 16,
+        "placed": 16,
+        "trackSeconds": 86.037,
+        "maxLagSeconds": 0.0,
+        "sentencesOverLag8s": 0,
+        "gapSeconds": 0.05
+      },
+      "track": {
+        "codec_name": "pcm_s16le",
+        "sample_rate": "24000",
+        "channels": 1,
+        "duration": "86.037417"
+      },
+      "trackSha256": "ce612a72dc3c6c08316b772b6ba40dbd2fe7e433245265655889fce98e0dee9e",
+      "reviewMp3Decoded": true
+    },
+    {
+      "case": "b2",
+      "mode": "selective",
+      "resumeWallSeconds": 0.139,
+      "ttsStageWallSeconds": 10.964,
+      "resumeThroughRenderWallSeconds": 11.103,
+      "rendered": 5,
+      "skipped": 11,
+      "unchangedRawShaMatches": 11,
+      "editedRawShaDifferences": 5,
+      "audioFinishAndDecodeWallSeconds": 0.711,
+      "resumeThroughAudioWallSecondsExcludingBenchmarkChecks": 11.814,
+      "measurements": [
+        {
+          "program": "build_speech.py",
+          "dryRun": false,
+          "seconds": 0.037,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "spoken_forms.py",
+          "dryRun": false,
+          "seconds": 0.035,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "build_speech.py",
+          "dryRun": false,
+          "seconds": 0.034,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "tts_mlx.py",
+          "dryRun": true,
+          "seconds": 1.309,
+          "exitCode": 0,
+          "hostBusy": true
+        },
+        {
+          "program": "tts_mlx.py",
+          "dryRun": false,
+          "seconds": 9.65,
+          "exitCode": 0,
+          "hostBusy": true
+        },
+        {
+          "program": "finish_run.py",
+          "dryRun": false,
+          "seconds": 0.541,
+          "exitCode": 0,
+          "hostBusy": false
+        }
+      ],
+      "schedule": {
+        "sentences": 16,
+        "placed": 16,
+        "trackSeconds": 86.037,
+        "maxLagSeconds": 0.0,
+        "sentencesOverLag8s": 0,
+        "gapSeconds": 0.05
+      },
+      "track": {
+        "codec_name": "pcm_s16le",
+        "sample_rate": "24000",
+        "channels": 1,
+        "duration": "86.037417"
+      },
+      "trackSha256": "ce612a72dc3c6c08316b772b6ba40dbd2fe7e433245265655889fce98e0dee9e",
+      "reviewMp3Decoded": true
+    },
+    {
+      "case": "a2",
+      "mode": "baseline",
+      "resumeWallSeconds": 0.116,
+      "ttsStageWallSeconds": 26.511,
+      "resumeThroughRenderWallSeconds": 26.628,
+      "rendered": 16,
+      "skipped": 0,
+      "unchangedRawShaMatches": 11,
+      "editedRawShaDifferences": 5,
+      "audioFinishAndDecodeWallSeconds": 0.714,
+      "resumeThroughAudioWallSecondsExcludingBenchmarkChecks": 27.342,
+      "measurements": [
+        {
+          "program": "build_speech.py",
+          "dryRun": false,
+          "seconds": 0.037,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "spoken_forms.py",
+          "dryRun": false,
+          "seconds": 0.037,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "build_speech.py",
+          "dryRun": false,
+          "seconds": 0.036,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "tts_mlx.py",
+          "dryRun": true,
+          "seconds": 1.319,
+          "exitCode": 0,
+          "hostBusy": true
+        },
+        {
+          "program": "tts_mlx.py",
+          "dryRun": false,
+          "seconds": 25.188,
+          "exitCode": 0,
+          "hostBusy": false
+        },
+        {
+          "program": "finish_run.py",
+          "dryRun": false,
+          "seconds": 0.544,
+          "exitCode": 0,
+          "hostBusy": false
+        }
+      ],
+      "schedule": {
+        "sentences": 16,
+        "placed": 16,
+        "trackSeconds": 86.037,
+        "maxLagSeconds": 0.0,
+        "sentencesOverLag8s": 0,
+        "gapSeconds": 0.05
+      },
+      "track": {
+        "codec_name": "pcm_s16le",
+        "sample_rate": "24000",
+        "channels": 1,
+        "duration": "86.037417"
+      },
+      "trackSha256": "ce612a72dc3c6c08316b772b6ba40dbd2fe7e433245265655889fce98e0dee9e",
+      "reviewMp3Decoded": true
+    }
+  ],
+  "pairedComparisons": [
+    {
+      "baseline": "a1",
+      "selective": "b1",
+      "savedSeconds": 15.337,
+      "savedPercent": 57.5,
+      "speedup": 2.356,
+      "sameRawCountAcrossModes": 16,
+      "sameMixedTrackAcrossModes": true
+    },
+    {
+      "baseline": "a2",
+      "selective": "b2",
+      "savedSeconds": 15.525,
+      "savedPercent": 58.3,
+      "speedup": 2.398,
+      "sameRawCountAcrossModes": 16,
+      "sameMixedTrackAcrossModes": true
+    }
+  ],
+  "meanResumeThroughRender": {
+    "baselineSeconds": 26.639,
+    "selectiveSeconds": 11.209,
+    "savedPercent": 57.9,
+    "speedup": 2.377
+  }
+}
