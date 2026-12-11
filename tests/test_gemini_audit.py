@@ -3,9 +3,12 @@ from pathlib import Path
 import sys
 import wave
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments/gemini-transcribe1-ab"))
 try:
     import audit_layer1 as audit
+    import audit_weekly as weekly
     import compare_layer1_edges as compare
 finally:
     sys.path.pop(0)
@@ -93,3 +96,28 @@ def test_fixed_cohort_counts_missing_as_failures_and_ignores_new_boundaries():
     del kept[2]
     additional = compare.fixed_pairs(ref, ref, changed, kept)["extraEnd"]
     assert len(additional) == 1 and additional[0]["wordId"] == "p0-w3"
+
+
+def test_weekly_clock_guard_edits_and_inconsistent_historical_times():
+    ref = units(["One two.", "Three four.", "Five six."])
+    original = [dict(w) for w in audit.flatten(ref)]
+    original[3]["text"] = "for."
+    ref[2]["english"] = "Five seven."
+    chunks = [{"start": 0, "end": 6, "words": original}]
+    full, kept, edits = weekly.reference_words(ref, chunks)
+    assert edits == {3} and set(kept) == {1, 2, 3, 4} and set(full) == set(range(5))
+    # Keep the baseline denominator even when a historical label was revised.
+    fixed, edges = weekly.scores(ref, ref, ref, kept)
+    assert fixed["end"]["denominator"] == 1 and edges["end"][0]["index"] == 3
+    original[3]["end"] += .01
+    with pytest.raises(ValueError, match="clock"):
+        weekly.reference_words(ref, chunks)
+    original.pop()
+    with pytest.raises(ValueError, match="length"):
+        weekly.reference_words(ref, chunks)
+
+
+def test_weekly_replay_never_writes_outside_artifacts(tmp_path):
+    with pytest.raises(ValueError, match="private"):
+        weekly.evaluate(tmp_path, tmp_path, tmp_path / "candidate", tmp_path)
+    assert not (tmp_path / "candidate").exists()

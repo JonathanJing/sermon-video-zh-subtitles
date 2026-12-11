@@ -23,7 +23,8 @@ from . import gemini_word_edges as edges
 from ..storage.files import atomic_json
 
 MODEL = "gemini-transcribe-1"
-POLICY = "gemini-verbatim-clauses-v2"
+POLICY = "gemini-verbatim-clauses-v4"
+TIMING_POLICIES = ("gemini-verbatim-clauses-v2", "gemini-verbatim-clauses-v3", POLICY)
 SAMPLE_RATE = 16000
 CHUNK = SAMPLE_RATE // 100  # 10 ms
 MAX_UNIT = 12
@@ -271,6 +272,7 @@ def _cuts(words: list[dict], levels: list[float], gate: float, audio=None) -> li
                 span = preview["end"] - words[a]["start"]
             choices = []
             if span > MAX_UNIT:
+                fallback = []
                 for j in range(a + 2, b - 1):
                     prev = words[j - 1]
                     if not words[j]["before"] or english.binds_forward(prev["text"].lstrip(OPENERS)):
@@ -279,10 +281,19 @@ def _cuts(words: list[dict], levels: list[float], gate: float, audio=None) -> li
                     pause = words[j]["start"] - end
                     marked = prev["text"].rstrip(english.CLOSERS).endswith((",", ":", ";", "—", "–"))
                     if not marked and pause < .15:
+                        # Preserve a marked clause if present. Only fall back
+                        # to a pause masked by the next onset on long runs.
+                        adjusted, _ = _tail(levels, prev, gate, at_boundary=True)
+                        pause = words[j]["start"] - adjusted
+                        if pause >= .4:
+                            balance = min(adjusted - words[a]["start"], words[b-1]["rawEnd"] - words[j]["start"])
+                            fallback.append((balance, j, "audible_pause"))
                         continue
                     balance = min(end - words[a]["start"], words[b - 1]["rawEnd"] - words[j]["start"])
                     choices.append((min(.6, pause) + .45 * marked + balance / span, j,
                                     "clause_punctuation" if marked else "audible_pause"))
+                if not choices:
+                    choices = fallback
             if choices:
                 _, cut, basis = max(choices)
                 cuts.append((cut, basis))
@@ -305,7 +316,7 @@ def _continuous_tail(word: dict, next_start: float, levels: list[float], gate: f
     local = _level(levels[max(0, boundary - 200):boundary + 100], .85)
     threshold = max(8., min(gate, local * .15))
     for frames in (levels[max(0, boundary - 5):boundary], following[:5]):
-        if sum(value >= threshold for value in frames) < 3:
+        if sum(value >= threshold * .8 for value in frames) < 3 or max(frames, default=0) < threshold:
             return
     # Stop at a sustained 40 ms break, never search past a new onset.
     quiet = next((i for i in range(len(following) - 3)
@@ -332,7 +343,10 @@ def _adjust_tail(word: dict, following: dict | None, levels: list[float], gate: 
         if audio is not None:
             threshold = max(8., min(gate, _level(levels[max(b-200, 0):b+100], .85) * .15))
             edges.short_release(word, next_start, levels, threshold)
+            edges.limit_background(word, next_start, levels, local, audio)
             edges.adjacent_onset(word, following, levels, threshold)
+    if audio is not None:
+        edges.refine_release(word, levels, local, audio)
 
 
 def _units(words: list[dict], levels: list[float], audio=None) -> list[dict]:
@@ -365,7 +379,11 @@ def _units(words: list[dict], levels: list[float], audio=None) -> list[dict]:
         if lo - prev > 3 and sum(x > gate for x in levels[lo - 4:lo]) >= 3:
             first["leadingHint"] = True
         if (lo - prev >= 70 and sum(x > 2 * gate for x in levels[prev:lo]) >= 25):
+            # A long gap can also mean compressed offsets in the preceding
+            # sentence. Both sides need review. Never stretch words to fill it.
             first["gapHint"] = True
+            if i:
+                units[i-1]["words"][-1]["gapHint"] = True
         if i == len(units) - 1 and len(levels) - hi >= 70 and sum(x > 2 * gate for x in levels[hi:]) >= 25:
             last["gapHint"] = True
     return units
@@ -409,9 +427,13 @@ def validate_manifest(manifest: dict) -> None:
             onset = w.get("onsetCorrection")
             shift = round((w["start"] - w["rawStart"]) * 1000)
             correction = w.get("tailCorrection")
-            if ((onset or correction) and (manifest["policy"]["unitPolicy"] != POLICY
+            if ((onset or correction) and (manifest["policy"]["unitPolicy"] not in TIMING_POLICIES
                     or not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("timingRulesSha256"))))):
                 raise ValueError("unbound Gemini timing correction")
+            if "releaseMarginMs" in w and (manifest["policy"]["unitPolicy"] != POLICY
+                    or w["releaseMarginMs"] not in (10, 40) or w["end"] == w["rawEnd"]
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("timingRulesSha256")))):
+                raise ValueError("invalid release margin")
             if correction is not None:
                 if correction in ("quiet_decay", "unvoiced_gap"):
                     if not w["end"] < w["rawEnd"]:
@@ -419,7 +441,7 @@ def validate_manifest(manifest: dict) -> None:
                 elif correction not in ("shared_pause", "short_release") or w["end"] <= w["rawEnd"]:
                     raise ValueError("invalid Gemini extension reason")
             if onset is not None or shift or w["start"] != w["rawStart"]:
-                if (manifest["policy"]["unitPolicy"] != POLICY
+                if (manifest["policy"]["unitPolicy"] not in TIMING_POLICIES
                         or onset not in ("quiet_lead", "shared_pause")
                         or not 395 <= round((w["rawEnd"] - w["rawStart"])*1000) <= 1210
                         or not 150 <= shift <= (360 if onset == "quiet_lead" else 1120)
@@ -430,7 +452,7 @@ def validate_manifest(manifest: dict) -> None:
             previous_extended = w["end"] > w["rawEnd"]
             limit = MAX_EXTENSION_MS
             if correction == "short_release":
-                if (manifest["policy"]["unitPolicy"] != POLICY or not previous_extended
+                if (manifest["policy"]["unitPolicy"] not in TIMING_POLICIES or not previous_extended
                         or round((w["rawEnd"] - w["rawStart"]) * 1000) > 240):
                     raise ValueError("invalid short-word release")
                 limit = edges.SHORT_WORD_LIMIT_MS
@@ -477,6 +499,8 @@ def boundary_hints(manifest: dict) -> dict:
             codes.add("gemini_leading")
         if any(w.get("extendedTail") for w in words):
             codes.add("gemini_extended_tail")
+        if any(w.get("releaseMarginMs") for w in words):
+            codes.add("gemini_weak_tail")
         if any(w.get("tailCorrection") == "unvoiced_gap" for w in words):
             codes.add("gemini_breath")
         if any(w.get("onsetCorrection") for w in words):

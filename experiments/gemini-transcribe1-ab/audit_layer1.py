@@ -267,6 +267,21 @@ def structure(units, raw, duration):
             "errors": errors}
 
 
+def check_review(candidate, units, raw, audio):
+    words = flatten(units)
+    with wave.open(str(audio), "rb") as handle:
+        checks = structure(units, raw, handle.getnframes()/handle.getframerate())
+    slices = check_slices(units, candidate / "slices", audio)
+    checks["errors"]["sliceContentMismatch"] = len(slices)
+    checks["errors"]["sliceCountDifference"] = abs(len(list((candidate / "slices").glob("*.wav")))-len(units))
+    checks["errors"]["wordFileMismatch"] = int(read(candidate / "words.json") != words)
+    rows = read(candidate / "rows.json")["rows"]
+    checks["errors"]["reviewRowsMismatch"] = int(len(rows) != len(units) or any(
+        row["id"] != u["sourceUnitId"] or row["audio"] != f"slices/{u['sourceUnitId']}.wav"
+        or any(row[k] != u[k] for k in ("english", "start", "end")) for row, u in zip(rows, units)))
+    return checks, slices
+
+
 def audit(candidate, out):
     if not out.resolve().is_relative_to(ART.resolve()):
         raise ValueError("The diagnostic file must stay under artifacts/")
@@ -293,16 +308,7 @@ def audit(candidate, out):
             or any(sha(ROOT / ref["path"]) != ref["sha256"] for ref in package["evidence"])):
         raise ValueError("Source or reference binding mismatch")
     ref = read(REFERENCE)["sourceUnits"]
-    with wave.open(str(AUDIO), "rb") as handle:
-        checks = structure(units, raw, handle.getnframes()/handle.getframerate())
-    slices = check_slices(units, candidate / "slices", AUDIO)
-    checks["errors"]["sliceContentMismatch"] = len(slices)
-    checks["errors"]["sliceCountDifference"] = abs(len(list((candidate / "slices").glob("*.wav")))-len(units))
-    checks["errors"]["wordFileMismatch"] = int(read(candidate / "words.json") != words)
-    rows = read(candidate / "rows.json")["rows"]
-    checks["errors"]["reviewRowsMismatch"] = int(len(rows) != len(units) or any(
-        row["id"] != u["sourceUnitId"] or row["audio"] != f"slices/{u['sourceUnitId']}.wav"
-        or any(row[k] != u[k] for k in ("english", "start", "end")) for row, u in zip(rows, units)))
+    checks, slices = check_review(candidate, units, raw, AUDIO)
     matches, token_map = map_words(flatten(ref), words)
     timing, edges_private = timing_scores(ref, units, kept_mfa(mfa), matches)
     wer, edits = wer_differences(ref, units)
