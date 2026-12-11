@@ -4,6 +4,8 @@
 
 完整方法、五臂定义、复现命令与产物位置见[实验 README](../experiments/gemini-transcribe1-ab/README.zh.md)，运行记录见[2026-12-10 运行报告](reports/runs/20261210-gemini-transcribe1-ab/INDEX.md)。
 
+后续的[单模型生产设计](design/gemini-transcribe1-layer1-production.zh.md)复核了演练中的重复词、句尾截音风险和成本口径，列出周更接入与验收条件。需要同一次响应返回词时间时，只能用逐字模式。
+
 ## 为什么测
 
 `gemini-transcribe-1`（Gemini Transcribe 1，2026-12 正式版）是 Google 的预录音频转写模型：单请求可吃 8 小时音频、93 种语言、内置强制对齐词级时间戳、最多 8 人说话人区分（实验性、≤15 分钟）、1,000 词自定义词表。它同时覆盖 Layer 1 的三种现有组件（`gpt-transcribe` 文本、`whisper-1` 历史时间轴、WhisperX/Cohere 强制对齐），而且只需要一个 API key、不需要本地权重。仓库里已有 `GOOGLE_API_KEY`，先确认可用，再在同一期真实音频和已批准英文表上对打。
@@ -22,7 +24,7 @@
 - **文本与时间轴都不换。** 现行 `gpt-transcribe` + Cohere 强制对齐仍是更好的组合。
 - **作为备援保留。** 无本地算力或多机并行时，它是目前唯一“单请求 + 自带词时间 + 约 120× 实时 + 8 小时上限”的选项，适合在别的机器上快速产出带词时间的英文稿，再交回本地对齐器或人工。
 - **若接入时间轴，先补结尾裁剪。** 用它的下一个词起点、或独立能量 VAD 收尾；不能把词尾当句尾。
-- **再测顺序：** SMART 模式（去语气词、解自纠，可能缩小文本差距）→ `gemini-transcribe-live-1` 流式（周日常播字幕）→ 远场/音乐场景。
+- **后续实验**。单请求 Layer 1 优先验证带词时间的逐字模式、专名词表和远场/音乐场景。[SMART 模式](https://ai.google.dev/gemini-api/docs/transcribe?generate-content=true#transcription-modes)与词时间互斥，可单独评估清稿。流式字幕另走周日直播实验。
 
 ## 不变式与边界
 
