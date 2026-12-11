@@ -1,6 +1,6 @@
 # Run digest 20261211-gemini-layer1-production-replay
 
-Generated 2026-12-11T21:05:28+00:00. Redacted copies only; source hashes are in manifest.json.
+Generated 2026-12-11T21:08:20+00:00. Redacted copies only; source hashes are in manifest.json.
 
 ## report
 
@@ -15,3 +15,4 @@ Timings `timings.tsv`:
 |---|---|---|
 | replay_two_candidates_and_audits_approx | pass | 5.539 |
 | integrated_pytest | pass | 81.52 |
+| ci_coverage_follow_up | pass | 14.21 |

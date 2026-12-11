@@ -23,18 +23,18 @@
       "run": "report",
       "path": "summary.json",
       "kind": "whole",
-      "bytes": 14660,
+      "bytes": 14959,
       "truncated": false,
-      "sha256": "aa6207ac84ce60adeecae7d7601c40752bb32c38075bdb51687a4e3585a928f9",
+      "sha256": "01ddaa9ab35d33604a897abb702e7ebf8d9397a0957090218420d4a394b76f3b",
       "redactions": {}
     },
     {
       "run": "report",
       "path": "timings.tsv",
       "kind": "whole",
-      "bytes": 108,
+      "bytes": 141,
       "truncated": false,
-      "sha256": "cd13e7def809c838f3e9964a3ecebb9a96b3cccabe69ecef0a8e91c7cd683e4e",
+      "sha256": "40dcd0c1188bb36f9dadcb007e771b09867d90b986d816a9e1cddb459a7c3ddb",
       "redactions": {}
     }
   ],

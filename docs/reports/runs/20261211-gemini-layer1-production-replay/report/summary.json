@@ -459,5 +459,16 @@
         }
       }
     }
+  },
+  "ciCoverageCheck": {
+    "commit": "2d462d51990c04fbf593087cd4d36b927338dcc3",
+    "suites": [
+      "tests/test_ci_workflow_coverage.py",
+      "tests/test_ci_change_scope.py",
+      "tests/test_ios_ci_route.py"
+    ],
+    "passed": 19,
+    "subtestsPassed": 188,
+    "pytestSeconds": 14.21
   }
 }
