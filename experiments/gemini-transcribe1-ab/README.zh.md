@@ -150,6 +150,31 @@ Gemini 自带的词时间可以把这些标点句直接标时（不需要额外�
 - **精确率不能和 `gpt-transcribe` 直接比。** 批准稿就是在 `gpt-transcribe` 输出上改的，它的标点天然是父本，99% 是被口径抬高的；可比的是独立的 `whisper-1`（79.4%），Gemini 84.4% 略好，但约 16% 的句尾会切在人工句子的中间或把两句并成一句。
 - **能标时，但句尾偏晚。** 词时间连续，句尾继承词尾填充，即使按"最近批准句尾"宽松匹配，仍有约 14–17% 的批准句尾在 ±1 秒内找不到对应，误差 P95 是 0.68–0.78 秒。
 
+## 只用 Gemini 的 Layer 1 演练（2026-12-11）
+
+用 2026-11-08 证道（批准窗口 0–2147.051 秒）跑了一条**不接任何其他模型**的 Layer 1：句子文本、词时间、句子边界全部来自同一次 `gemini-transcribe-1` 响应，句尾用 10 ms 能量门裁到最后一个有声帧（信号处理，不是第二个模型）。结果落在 `artifacts/sentence-first-agent/20261211-gemini-l1/`：`sentences.jsonl`、`slices/`、`anchor-manifest.json`、`english-source.json`（`draft_ai_candidate`、`translationEligible=false`、四项 checks 全 `pending`）。
+
+| 项 | 值 |
+|---|---|
+| 句子 | 474 句（已批准表是 460 句），6,208 词，2,147.051 秒 |
+| 句长 | 平均 13.11 词/句，13.25 句/分钟 |
+| 句尾裁剪 | 中位 0.03 秒，P95 1.32 秒，19.2% 的句子裁掉超过 0.5 秒（就是词尾填充） |
+| 页面标记 | 边界可疑 56 句、数字/经文 52 句、超过 12 秒 8 句 |
+
+审核页用本地审核服务打开，production 记为演练（`rehearsal=true`，页面显示「演练」，提交的决定不算人工批准、不产生生产收据）：
+
+```bash
+.venv/bin/python experiments/gemini-transcribe1-ab/gemini_layer1.py \
+  --result artifacts/gemini-transcribe1-ab/episode-11-08/result.json \
+  --media artifacts/sentence-first-agent/20261108-sermon-source/media/sermon-16k.wav \
+  --run artifacts/sentence-first-agent/20261211-gemini-l1 \
+  --production 20261211-gemini-l1 \
+  --episode-title "Jesus is just and will bring sin to its end（启 15–16）" \
+  --episode-speaker "Eric Geiger" --episode-date 2026-11-08
+.venv/bin/python tools/ops/review_gate_server.py serve --work-root . --port 8460 --no-apply
+# http://127.0.0.1:8460/english.html?production=20261211-gemini-l1&gate=l1.english-review
+```
+
 ## 机制：为什么会这样
 
 - **词尾 = 下一个词起点。** 相邻词间隙 P50 = 0.000 秒、97.7% 小于 5 毫秒（WhisperX 是 40 毫秒中位数、仅 0.2% 小于 5 毫秒）；整片词时长合计 2,218 秒，占 2,318 秒音频的 95.7%（WhisperX 62.1%，生产 `whisper-1` 85.7%）。词被拉长到填满停顿，句尾自然被推后。
