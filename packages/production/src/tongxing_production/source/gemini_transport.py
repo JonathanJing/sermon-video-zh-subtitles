@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from datetime import date, datetime
 import fcntl
 import hashlib
+from importlib import resources
 import json
 import math
 from pathlib import Path
@@ -121,7 +122,8 @@ def _intent(wav: Path, source: dict, settings: dict) -> dict:
            and 0 <= start < end and abs((end - start) - frames / 16000) <= 0.05,
            "Gemini upload does not match the source window", "identity")
     identity = {"schemaVersion": "gemini-transcribe-request-v1", **aliases, **caps, "source": source,
-                "audioSha256": _file_sha(wav), "frames": frames, "implementationSha256": _file_sha(Path(__file__)),
+                "audioSha256": _file_sha(wav), "frames": frames,
+                "implementationSha256": _file_sha(resources.files(__package__) / "gemini_transport.py"),
                 "request": {"model": MODEL, "endpoint": MODEL_PATH + ":generateContent", "mimeType": "audio/wav",
                             "temperature": 0, "audioTranscriptionConfig": config, "vocabularySha256": _digest(vocab)}}
     return {**identity, "requestSha256": _digest(identity)}

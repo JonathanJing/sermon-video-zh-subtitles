@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 from decimal import Decimal
 from hashlib import file_digest, sha256
+from importlib import resources
 import json
 import math
 import operator
@@ -18,15 +19,16 @@ import unicodedata
 import wave
 
 from . import english_boundaries as english
+from . import gemini_word_edges as edges
 from ..storage.files import atomic_json
 
 MODEL = "gemini-transcribe-1"
-POLICY = "gemini-verbatim-clauses-v1"
+POLICY = "gemini-verbatim-clauses-v2"
 SAMPLE_RATE = 16000
 CHUNK = SAMPLE_RATE // 100  # 10 ms
 MAX_UNIT = 12
-MAX_EXTENSION_MS = 300
-GUARD_MS = 40
+MAX_EXTENSION_MS = edges.NORMAL_LIMIT_MS
+GUARD_MS = edges.GUARD_MS
 OPENERS = "\"'“‘([{"
 OFFSET = re.compile(r"(\d+(?:\.\d{1,9})?)s")
 REPLAY = "gemini-offline-replay-v1"
@@ -221,7 +223,35 @@ def _tail(levels: list[float], word: dict, threshold: float, *, at_boundary=Fals
     return end, "gemini_weak_tail" if end - start > .9 or peak < gate * 2 else None
 
 
-def _cuts(words: list[dict], levels: list[float], gate: float) -> list[tuple[int, str]]:
+def _clause_break(words, start, stop, levels, gate):
+    """A marked, audible restart can separate two clauses even below the duration cap."""
+    choices = []
+    for j in range(start + 3, stop - 2):
+        previous, first, second = words[j-1:j+2]
+        if (not first["before"] or not previous["text"].rstrip(english.CLOSERS).endswith((",", ";", ":"))
+                or not second["before"]):
+            continue
+        head = first["text"].lstrip(OPENERS)
+        coordinated = head.lower() in ("and", "but", "yet", "so")
+        # Keep a chapter/date lead-in with its clause. A short coordinated
+        # thought is more useful as a single translation unit.
+        if (re.search(r"\d[,;:]$", previous["text"].rstrip(english.CLOSERS))
+                or (coordinated and words[stop-1]["rawEnd"] - words[start]["start"] < 4)):
+            continue
+        subject = second["text"] if coordinated else head
+        if not (re.fullmatch(r"(i|you|he|she|it|we|they)(['’]\w+)?", subject, re.I)
+                or (not coordinated and head.istitle() and second["text"].istitle())):
+            continue
+        end, _ = _tail(levels, previous, gate, at_boundary=True)
+        quiet = levels[round(end*100):round(first["start"]*100)]
+        if (len(quiet) < (20 if coordinated else 60) or sum(x < gate for x in quiet) < .8 * len(quiet)
+                or end - words[start]["start"] < .7 or words[stop-1]["rawEnd"] - first["start"] < .5):
+            continue
+        choices.append((len(quiet), j))
+    return max(choices)[1] if choices else None
+
+
+def _cuts(words: list[dict], levels: list[float], gate: float, audio=None) -> list[tuple[int, str]]:
     """Split at eligible punctuation, then split long clauses only with evidence."""
     cuts, start = [], 0
     for i, word in enumerate(words):
@@ -235,9 +265,9 @@ def _cuts(words: list[dict], levels: list[float], gate: float) -> list[tuple[int
             span = words[b - 1]["rawEnd"] - words[a]["start"]
             # A trailing phoneme can push a 11.9 s clause past the cap.
             # Choose the split on evidence, never truncate the PCM to fit.
-            if MAX_UNIT - MAX_EXTENSION_MS / 1000 < span <= MAX_UNIT and b < len(words):
+            if MAX_UNIT - edges.SHORT_WORD_LIMIT_MS / 1000 < span <= MAX_UNIT and b < len(words):
                 preview = words[b - 1].copy()
-                _adjust_tail(preview, words[b]["start"], levels, gate)
+                _adjust_tail(preview, words[b].copy(), levels, gate, audio)
                 span = preview["end"] - words[a]["start"]
             choices = []
             if span > MAX_UNIT:
@@ -257,6 +287,10 @@ def _cuts(words: list[dict], levels: list[float], gate: float) -> list[tuple[int
                 _, cut, basis = max(choices)
                 cuts.append((cut, basis))
                 pending.extend([(a, cut), (cut, b)])
+            elif span <= MAX_UNIT:
+                restart = _clause_break(words, a, b, levels, gate)
+                if restart:
+                    cuts.append((restart, "clause_restart"))
         cuts.append((stop, "punctuation" if english.closes(word["text"]) else "end_of_audio"))
         start = stop
     return sorted(cuts)
@@ -282,15 +316,26 @@ def _continuous_tail(word: dict, next_start: float, levels: list[float], gate: f
         word.update(end=proposed / 1000, extendedTail=True)
 
 
-def _adjust_tail(word: dict, next_start: float | None, levels: list[float], gate: float) -> None:
+def _adjust_tail(word: dict, following: dict | None, levels: list[float], gate: float, audio) -> None:
     word["end"], reason = _tail(levels, word, gate, at_boundary=True)
+    a, b = round(word["start"] * 100), round(word["rawEnd"] * 100)
+    if audio is not None:
+        local = _level(levels[max(a-200, 0):b+100], .85)
+        edges.refine_end(word, levels, local, gate, audio)
+        if word["rawEnd"] - word["end"] > .30001:
+            reason = "gemini_large_trim"
     if reason:
         word["tailHint"] = reason
-    if next_start is not None:
+    if following is not None:
+        next_start = following["start"]
         _continuous_tail(word, next_start, levels, gate)
+        if audio is not None:
+            threshold = max(8., min(gate, _level(levels[max(b-200, 0):b+100], .85) * .15))
+            edges.short_release(word, next_start, levels, threshold)
+            edges.adjacent_onset(word, following, levels, threshold)
 
 
-def _units(words: list[dict], levels: list[float]) -> list[dict]:
+def _units(words: list[dict], levels: list[float], audio=None) -> list[dict]:
     # Level is in signed 16-bit PCM units. Bound adaptive noise by speech level.
     speech = _level(levels, .85)
     gate = max(2., min(speech * .30, max(_level(levels, .20) * 4, speech * .16)))
@@ -301,10 +346,10 @@ def _units(words: list[dict], levels: list[float]) -> list[dict]:
             word["gapHint"] = True
         previous = round(word["end"] * 100)
     units, start = [], 0
-    for stop, basis in _cuts(words, levels, gate):
+    for stop, basis in _cuts(words, levels, gate, audio):
         group = words[start:stop]
         last = group[-1]
-        _adjust_tail(last, words[stop]["start"] if stop < len(words) else None, levels, gate)
+        _adjust_tail(last, words[stop] if stop < len(words) else None, levels, gate, audio)
         text = join_words(group)
         units.append({"sourceUnitId": f"u{len(units) + 1:04d}", "english": text,
                       "sourceWordIds": [w["wordId"] for w in group], "words": group,
@@ -359,13 +404,38 @@ def validate_manifest(manifest: dict) -> None:
         for w in words:
             if (not previous <= w["start"] < w["end"] <= meta["audioSeconds"]
                     or not w["start"] < w["rawEnd"] <= meta["audioSeconds"]
-                    or not previous_raw <= w["rawStart"] == w["start"] or not w["text"].strip()):
+                    or not previous_raw <= w["rawStart"] <= w["start"] or not w["text"].strip()):
                 raise ValueError("word timing outside source, overlapping or empty")
+            onset = w.get("onsetCorrection")
+            shift = round((w["start"] - w["rawStart"]) * 1000)
+            correction = w.get("tailCorrection")
+            if ((onset or correction) and (manifest["policy"]["unitPolicy"] != POLICY
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("timingRulesSha256"))))):
+                raise ValueError("unbound Gemini timing correction")
+            if correction is not None:
+                if correction in ("quiet_decay", "unvoiced_gap"):
+                    if not w["end"] < w["rawEnd"]:
+                        raise ValueError("invalid trimmed word")
+                elif correction not in ("shared_pause", "short_release") or w["end"] <= w["rawEnd"]:
+                    raise ValueError("invalid Gemini extension reason")
+            if onset is not None or shift or w["start"] != w["rawStart"]:
+                if (manifest["policy"]["unitPolicy"] != POLICY
+                        or onset not in ("quiet_lead", "shared_pause")
+                        or not 395 <= round((w["rawEnd"] - w["rawStart"])*1000) <= 1210
+                        or not 150 <= shift <= (360 if onset == "quiet_lead" else 1120)
+                        or round((w["rawEnd"] - w["start"]) * 1000) < 80):
+                    raise ValueError("invalid Gemini onset correction")
             if previous_extended and round((w["start"] - previous) * 1000) < GUARD_MS:
                 raise ValueError("extended tail reaches next word")
             previous_extended = w["end"] > w["rawEnd"]
+            limit = MAX_EXTENSION_MS
+            if correction == "short_release":
+                if (manifest["policy"]["unitPolicy"] != POLICY or not previous_extended
+                        or round((w["rawEnd"] - w["rawStart"]) * 1000) > 240):
+                    raise ValueError("invalid short-word release")
+                limit = edges.SHORT_WORD_LIMIT_MS
             if (previous_extended != w.get("extendedTail", False)
-                    or round((w["end"] - w["rawEnd"]) * 1000) > MAX_EXTENSION_MS):
+                    or round((w["end"] - w["rawEnd"]) * 1000) > limit):
                 raise ValueError("invalid tail extension")
             previous, previous_raw = w["end"], w["rawEnd"]
         following = units[index + 1]["start"] if index + 1 < len(units) else unit["end"]
@@ -407,6 +477,10 @@ def boundary_hints(manifest: dict) -> dict:
             codes.add("gemini_leading")
         if any(w.get("extendedTail") for w in words):
             codes.add("gemini_extended_tail")
+        if any(w.get("tailCorrection") == "unvoiced_gap" for w in words):
+            codes.add("gemini_breath")
+        if any(w.get("onsetCorrection") for w in words):
+            codes.add("gemini_shifted_onset")
         if duration > MAX_UNIT:
             codes.add("gemini_long")
         if len(words) >= 5 and len(words) > 5 * duration:
@@ -463,13 +537,17 @@ def build_candidate(*, wav: Path, raw: Path, receipt: Path, out: Path, source_ur
     if words[-1]["end"] > source["windowEnd"] - source["windowStart"] + .0005:
         raise ValueError("word timing outside approved window")
     _, levels = _audio(wav)
-    units = _units(words, levels)
+    with wave.open(str(wav), "rb") as audio:
+        units = _units(words, levels, audio)
     if _compact("".join(u["english"] for u in units)) != _compact(text):
         raise ValueError("transcription changed during segmentation")
     meta = {k: info[k] for k in ("model", "modelVersion", "audioSha256", "requestSha256", "responseSha256")}
+    package = resources.files(__package__)
     meta.update(receiptSha256=file_hash(receipt), audioFrames=frames, audioSeconds=round(frames / SAMPLE_RATE, 3),
                 windowStart=source["windowStart"], windowEnd=source["windowEnd"],
-                replay=replay, rulesSha256=file_hash(Path(__file__)), punctuationSha256=file_hash(Path(english.__file__)),
+                replay=replay, rulesSha256=file_hash(package / "gemini_layer1.py"),
+                punctuationSha256=file_hash(package / "english_boundaries.py"),
+                timingRulesSha256=file_hash(package / "gemini_word_edges.py"),
                 partWordCounts=[len(p["audioTranscription"]["words"])
                                 for p in payload["candidates"][0]["content"]["parts"]])
     manifest = {

@@ -6,6 +6,7 @@ import wave
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments/gemini-transcribe1-ab"))
 try:
     import audit_layer1 as audit
+    import compare_layer1_edges as compare
 finally:
     sys.path.pop(0)
 
@@ -78,3 +79,17 @@ def test_exact_pcm_not_just_clip_duration(tmp_path):
 def test_negation_and_digit_hints_are_not_verdicts():
     assert audit.risk_flags(["doesn't", "two"], ["does", "2"]) == ["negation", "number"]
     assert not audit.risk_flags(["no", "six"], ["no", "six"])
+
+
+def test_fixed_cohort_counts_missing_as_failures_and_ignores_new_boundaries():
+    ref = units(["A B.", "C D."])
+    changed = units(["A", "B. C D."])
+    kept = {i: {"start": i, "end": i+1} for i in range(4)}
+    fixed = compare.fixed_pairs(ref, ref, changed, kept)
+    assert [r["wordId"] for r in fixed["end"]] == ["p0-w1", "p0-w3"]
+    score = compare.score(fixed["end"])
+    assert score["regressions"] == 1 and score["after"]["missing"] == 1
+    assert score["after"]["within200ms"] == .5
+    del kept[2]
+    additional = compare.fixed_pairs(ref, ref, changed, kept)["extraEnd"]
+    assert len(additional) == 1 and additional[0]["wordId"] == "p0-w3"

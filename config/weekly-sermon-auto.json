@@ -33,6 +33,9 @@
     "posterCandidates": 2
   },
   "transcription": {
+    "gemini": {
+      "languageCodes": ["en-US"]
+    },
     "environment": "prod",
     "timingModel": "whisper-1",
     "timelineBackend": "cohere",

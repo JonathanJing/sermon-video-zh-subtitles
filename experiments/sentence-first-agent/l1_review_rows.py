@@ -69,6 +69,8 @@ GEMINI_HINTS = {
     "gemini_large_trim": ("句尾静音修正超过 300 毫秒，请听原声", "End trimmed by over 300 ms. Check the recording."),
     "gemini_weak_tail": ("尾音位置不明确", "Uncertain ending"),
     "gemini_extended_tail": ("尾音延长，请听原声", "Continued speech after the last word. Check the recording."),
+    "gemini_breath": ("句尾疑似换气，请复听尾辅音", "Possible breath after speech. Check the final consonant."),
+    "gemini_shifted_onset": ("首词起点已移至停顿后，请复听", "Onset moved past a pause. Check the first word."),
     "gemini_leading": ("检查首词起音", "Check the first word's onset"),
     "gemini_audio_gap": ("有声片段没有对应的词时间", "Audio without timed words"),
     "gemini_long": ("长句缺少可靠切点", "No reliable break in a long sentence"),

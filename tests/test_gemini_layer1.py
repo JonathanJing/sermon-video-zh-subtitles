@@ -193,3 +193,82 @@ def test_pause_before_sustained_onset_flagged_not_silently_trimmed():
     levels = [500.] * 30 + [0.] * 34 + [300.] * 26
     assert layer._tail(levels, word, 60, at_boundary=True) == (.38, "gemini_large_trim")
     assert layer._tail(levels, word, 60)[0] == .8
+
+
+def test_breath_detector_requires_distinct_unvoiced_noise_and_guards_sibilants():
+    clip = [240.] * 25 + [5.] * 6 + [80.] * 20 + [0.] * 6
+    low = [(v * .15)**2 for v in clip]
+    power = [v**2 for v in clip]
+    air = layer.edges._air_break
+    assert 30 < air(clip, low, power, 30, 320, 70, len(clip)) < 41
+    assert air(clip, power, power, 30, 320, 70, len(clip)) is None
+    assert air(clip, low, [p * 2.6 for p in power], 30, 320, 70, len(clip)) is None
+    assert air([80.]*57, low, power, 30, 320, 70, 57) is None
+
+
+def test_weak_decay_keeps_an_isolated_final_burst(inputs):
+    word = {"start": 0., "end": .8, "rawEnd": .8}
+    with wave.open(str(inputs["wav"]), "rb") as audio:
+        layer.edges.refine_end(word, [42.]*12 + [0.]*64 + [240.]*4 + [0.]*20, 200, 70, audio)
+        assert word["end"] == .8
+        layer.edges.refine_end(word, [42.]*12 + [0.]*88, 200, 70, audio)
+    assert word["end"] == .20 and word["rawEnd"] == .8 and word["tailCorrection"] == "quiet_decay"
+
+
+@pytest.mark.parametrize(("gap", "end"), [
+    ([0.]*7 + [140.]*9 + [0.]*14, .4),
+    ([0.]*12 + [140.]*9 + [0.]*14, .2),
+    ([140.]*40 + [0.]*18, .64),
+    ([140.]*40 + [0.]*8 + [140.]*12, .2),
+    ([140.]*70, .2),
+])
+def test_short_release_needs_an_audible_return_then_quiet(gap, end):
+    word = {"rawStart": 0., "start": 0., "end": .2, "rawEnd": .2}
+    layer.edges.short_release(word, .2+len(gap)/100, [140.]*20 + gap, 40.)
+    assert word["end"] == end and word["rawEnd"] == .2
+    assert word["end"] <= .2+len(gap)/100-.04 + 1e-6
+
+
+def test_adjacent_edges_need_sustained_silence_before_new_attack():
+    w = dict(rawEnd=.4, end=.4)
+    following = dict(rawStart=.4, start=.4, rawEnd=1.2)
+    layer.edges.adjacent_onset(w, following, [200.]*60 + [0.]*10 + [200.]*50, 50)
+    assert w["end"] == following["start"] == .4
+    layer.edges.adjacent_onset(w, following, [200.]*60 + [0.]*40 + [200.]*20, 50)
+    assert w["end"] == .64 and following["start"] == .96
+    assert w["rawEnd"] == following["rawStart"] == .4
+    assert w["tailCorrection"] == following["onsetCorrection"] == "shared_pause"
+
+
+def test_new_onset_requires_a_quiet_lead_and_does_not_move_the_previous_word():
+    w = dict(rawEnd=.4, end=.4)
+    following = dict(rawStart=.4, start=.4, rawEnd=1.2)
+    layer.edges.adjacent_onset(w, following, [200.]*40 + [0.]*30 + [200.]*50, 50)
+    assert following["start"] == .66 and w["end"] == following["rawStart"] == .4
+    assert following["onsetCorrection"] == "quiet_lead"
+
+
+def test_audible_clause_restart_needs_both_syntax_and_quiet():
+    text = "We stayed here, and we waited together."
+    _, words = layer.parse_response(response(part(text, *text.split())), 32000)
+    for i,w in enumerate(words):
+        w.update(start=i*.7, end=i*.7+.4, rawEnd=i*.7+.4)
+    assert layer._cuts(words, [0.]*500, 60.)[0] == (3, "clause_restart")
+    assert len(layer._cuts(words, [200.]*500, 60.)) == 1
+    words[2]["text"] = "16,"
+    assert len(layer._cuts(words, [0.]*500, 60.)) == 1
+    words[2]["text"] = "here,"
+    words[4]["text"] = "then"
+    assert len(layer._cuts(words, [0.]*500, 60.)) == 1
+
+
+def test_shifted_start_cannot_bypass_response_binding(inputs):
+    layer.build_candidate(**inputs)
+    manifest = json.loads((inputs["out"] / "anchor-manifest.json").read_bytes())
+    w = manifest["sourceUnits"][0]["words"][1]
+    w["start"] += .01
+    with pytest.raises(ValueError, match="onset"):
+        layer.validate_manifest(manifest)
+    w["onsetCorrection"] = "quiet_lead"
+    with pytest.raises(ValueError, match="onset"):
+        layer.validate_manifest(manifest)

@@ -17,8 +17,10 @@ MODEL = "gemini-transcribe-1"
 
 @pytest.fixture
 def native(driver, monkeypatch, tmp_path):
+    settings = driver.config["transcription"]
+    assert settings.get("route") is None and settings["gemini"] == {"languageCodes": ["en-US"]}
     driver.config["transcription"].update(
-        route=MODEL, gemini={"projectAlias": "example", "credentialVersion": "v1", "authorizationId": "fixture",
+        route=MODEL, gemini={**settings["gemini"], "projectAlias": "example", "credentialVersion": "v1", "authorizationId": "fixture",
                              "uploadAuthorized": True, "paidTranscriptionAuthorized": True,
                              "perRequestCapUsd": 4, "weeklyCapUsd": 8})
     env = tmp_path / "fixture.env"
@@ -70,6 +72,9 @@ def test_one_native_request_with_human_review_and_explicit_timeline(driver, nati
     assert gate["bindings"]["reviewRowsSha256"] == record["geminiRows"]["rows"]
     assert [r["english"] for r in gate["data"]["rows"]] == ["Hello Jackie.", "Can you pray?", "Go now."]
     assert driver.stage_l1_transcribe(record) == "done" and len(native) == 1
+    assert native[0]["generationConfig"]["audioTranscriptionConfig"]["languageCodes"] == ["en-US"]
+    receipt = weekly_auto.read_json(layer1 / "gemini.receipt.json")
+    assert receipt["request"]["audioTranscriptionConfig"]["languageCodes"] == ["en-US"]
     record = approve(driver, record, {"replace": {"u0001": "Hello Jack."}, "drop": ["u0003"]})
     assert record["state"] == "layer1_ready", driver.store.last_decision(name, "l1.english-review")
     package = weekly_auto.read_json(layer1 / "english-source.json")
