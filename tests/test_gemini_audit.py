@@ -10,6 +10,7 @@ try:
     import audit_layer1 as audit
     import audit_weekly as weekly
     import compare_layer1_edges as compare
+    import listen_layer1 as listen
 finally:
     sys.path.pop(0)
 
@@ -82,6 +83,22 @@ def test_exact_pcm_not_just_clip_duration(tmp_path):
 def test_negation_and_digit_hints_are_not_verdicts():
     assert audit.risk_flags(["doesn't", "two"], ["does", "2"]) == ["negation", "number"]
     assert not audit.risk_flags(["no", "six"], ["no", "six"])
+
+
+def test_compressed_run_uses_one_continuous_excerpt_through_the_gap(tmp_path):
+    rows = units(["A B.", "C D.", "E."])
+    for word in audit.flatten(rows)[1:4]:
+        word["driftHint"] = True
+    rows[-1]["words"][0]["rawStart"] = 7.
+    assert listen.drift_spans(rows) == {"u0": ("u0", 1, 7.), "u1": ("u0", 1, 7.)}
+    source, piece = tmp_path / "audio.wav", tmp_path / "drift/u0.wav"
+    with wave.open(str(source), "wb") as audio:
+        audio.setparams((1, 2, 4, 0, "NONE", "not compressed"))
+        audio.writeframes(bytes(range(80)))
+    with wave.open(str(source)) as audio:
+        listen.excerpt_with_context(audio, piece, 1, 7.)
+    with wave.open(str(piece)) as excerpt:
+        assert excerpt.readframes(40) == bytes(range(64))
 
 
 def test_fixed_cohort_counts_missing_as_failures_and_ignores_new_boundaries():

@@ -23,6 +23,40 @@ def content_risk(edit):
             ("number" in edit["flags"] and numeric(edit["before"]) != numeric(edit["after"])))
 
 
+def drift_spans(units):
+    """Play compressed words together through the next raw onset, even across unit cuts."""
+    spans, pending = {}, []
+    start = None
+    for unit in units:
+        for word in unit["words"]:
+            if word.get("driftHint"):
+                if start is None:
+                    start = word["rawStart"]
+                if not pending or pending[-1] != unit["sourceUnitId"]:
+                    pending.append(unit["sourceUnitId"])
+            elif pending:
+                for uid in pending:
+                    spans[uid] = (pending[0], start, word["rawStart"])
+                start, pending = None, []
+    return spans
+
+
+def excerpt_with_context(original, path, start, end):
+    rate = original.getframerate()
+    first = max(0, round(start * rate) - rate)
+    last = min(original.getnframes(), round(end * rate) + rate)
+    original.setpos(first)
+    path.parent.mkdir(exist_ok=True)
+    with wave.open(str(path), "wb") as excerpt:
+        excerpt.setparams(original.getparams())
+        while first < last:
+            block = original.readframes(min(rate, last-first))
+            if not block:
+                raise ValueError("Truncated review audio")
+            excerpt.writeframesraw(block)
+            first += len(block) // (original.getnchannels() * original.getsampwidth())
+
+
 def build(candidate, audit, audio=AUDIO):
     if not all(p.resolve().is_relative_to(ART.resolve()) for p in (candidate, audit)):
         raise ValueError("Keep private review material inside artifacts/")
@@ -41,6 +75,7 @@ def build(candidate, audit, audio=AUDIO):
             if abs(edge["effective"]) > 200:
                 edges[edge["id"]][side] = edge["effective"]
     units = read(candidate / "anchor-manifest.json")["sourceUnits"]
+    drift = drift_spans(units)
     rows = read(candidate / "rows.json")["rows"]
     context = candidate / "context"
     context.mkdir()
@@ -53,32 +88,26 @@ def build(candidate, audit, audio=AUDIO):
                     or any(row[k] != unit[k] for k in ("english", "start", "end"))):
                 raise ValueError("Rows changed after the audit")
             start, end = row["start"], row["end"]
-            rate = original.getframerate()
-            first = max(0, round(start * rate) - rate)
-            original.setpos(first)
-            with wave.open(str(context / (uid + ".wav")), "wb") as excerpt:
-                excerpt.setparams(original.getparams())
-                excerpt.writeframes(original.readframes(round(end * rate) + rate - first))
+            excerpt_with_context(original, context / (uid + ".wav"), start, end)
             edits = by_id[uid]
             tags, notes = [], []
             gap_button = ""
             pause = unit["boundary"]["pauseAfterSeconds"]
-            if pause >= 2 and unit["words"][-1].get("gapHint"):
+            if uid in drift:
+                tags.append("drift")
+                leader, lo, hi = drift[uid]
+                if uid == leader:
+                    excerpt_with_context(original, candidate / "drift" / (uid + ".wav"), lo, hi)
+                gap_button = f'<button data-dir="drift" data-source="{leader}">听整段及后续空档</button>'
+            if any(w.get("tailHint") in ("gemini_uncertain_release", "gemini_consonant", "gemini_background")
+                   or w.get("tailCorrection") == "background" for w in unit["words"]):
+                tags.append("release")
+            if pause >= 2 and (unit["words"][-1].get("gapHint")
+                               or unit["words"][-1].get("tailCorrection") == "background"):
                 tags.append("gap")
                 notes.append(f"句后有声空档 {pause:.2f} 秒，核对是否漏词或时间错位")
-                gaps.mkdir(exist_ok=True)
-                first = max(0, round(end * rate) - rate)
-                last = min(original.getnframes(), round((end + pause) * rate) + rate)
-                original.setpos(first)
-                with wave.open(str(gaps / (uid + ".wav")), "wb") as excerpt:
-                    excerpt.setparams(original.getparams())
-                    while first < last:
-                        block = original.readframes(min(rate, last-first))
-                        if not block:
-                            raise ValueError("Truncated gap audio")
-                        excerpt.writeframesraw(block)
-                        first += len(block) // (original.getnchannels() * original.getsampwidth())
-                gap_button = '<button data-dir="gaps">听完整空档及前后各 1 秒</button>'
+                excerpt_with_context(original, gaps / (uid + ".wav"), end, end+pause)
+                gap_button += '<button data-dir="gaps">听完整空档及前后各 1 秒</button>'
             if any(content_risk(e) for e in edits):
                 tags.append("focus")
                 notes.append("核对否定或数字")
@@ -128,6 +157,7 @@ article.active{outline:2px solid #157f6b}article p{font:21px/1.45 Georgia,serif;
 </style><body>"""
 
 NAV = """<nav><select aria-label="复听分类" id="kind"><option value="focus">优先 · 否定或数字</option>
+<option value="drift">疑似时间压缩</option><option value="release">尾辅音或背景声</option>
 <option value="gap">长有声空档</option><option value="early">句尾偏早</option><option value="end">全部句尾偏差</option><option value="start">句首偏差</option>
 <option value="number">所有否定及数字差异</option><option value="word">全部英文差异</option>
 <option value="sample">无提示抽听</option><option value="all">全篇按时间</option></select>
@@ -155,7 +185,7 @@ document.addEventListener('click',event=>{
   $('.active')?.classList.remove('active');
   card.classList.add('active');
   $('#now').textContent=card.id+' · '+button.textContent;
-  player.src=button.dataset.dir+'/'+card.id+'.wav';
+  player.src=button.dataset.dir+'/'+(button.dataset.source||card.id)+'.wav';
   player.playbackRate=1;
   player.play().catch(()=>{$('#now').textContent='请用浏览器打开本地文件，并保留同目录中的音频。'});
 });

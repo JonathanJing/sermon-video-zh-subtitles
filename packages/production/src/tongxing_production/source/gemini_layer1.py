@@ -23,8 +23,9 @@ from . import gemini_word_edges as edges
 from ..storage.files import atomic_json
 
 MODEL = "gemini-transcribe-1"
-POLICY = "gemini-verbatim-clauses-v4"
-TIMING_POLICIES = ("gemini-verbatim-clauses-v2", "gemini-verbatim-clauses-v3", POLICY)
+POLICY = "gemini-verbatim-clauses-v5"
+MARGIN_POLICIES = ("gemini-verbatim-clauses-v4", POLICY)
+TIMING_POLICIES = ("gemini-verbatim-clauses-v2", "gemini-verbatim-clauses-v3", *MARGIN_POLICIES)
 SAMPLE_RATE = 16000
 CHUNK = SAMPLE_RATE // 100  # 10 ms
 MAX_UNIT = 12
@@ -333,9 +334,10 @@ def _adjust_tail(word: dict, following: dict | None, levels: list[float], gate: 
     if audio is not None:
         local = _level(levels[max(a-200, 0):b+100], .85)
         edges.refine_end(word, levels, local, gate, audio)
+        edges.check_decay(word, levels, local, audio)
         if word["rawEnd"] - word["end"] > .30001:
             reason = "gemini_large_trim"
-    if reason:
+    if reason and not word.get("tailHint"):
         word["tailHint"] = reason
     if following is not None:
         next_start = following["start"]
@@ -347,6 +349,31 @@ def _adjust_tail(word: dict, following: dict | None, levels: list[float], gate: 
             edges.adjacent_onset(word, following, levels, threshold)
     if audio is not None:
         edges.refine_release(word, levels, local, audio)
+        if following is not None:
+            edges.recover_consonant(word, following["start"], levels, local, audio)
+
+
+def _flag_compression(words: list[dict], stop: int) -> None:
+    """Mark dense off-grid runs just before an active gap, without retiming.
+
+    Native offsets in the recorded responses usually lie on a 20 ms grid.
+    Interpolated runs can end on-grid. Require multiple short, contiguous
+    words and tolerate one regular word at the end of the run.
+    """
+    start = stop
+    irregular = 0
+    while start:
+        w = words[start-1]
+        if start < stop and w["rawEnd"] != words[start]["rawStart"]:
+            break
+        if any(round(w[k] * 1000) % 20 for k in ("rawStart", "rawEnd")):
+            irregular += 1
+        elif start != stop:
+            break
+        start -= 1
+    if irregular >= 8 and words[stop-1]["rawEnd"] - words[start]["rawStart"] <= (stop-start) * .20:
+        for w in words[start:stop]:
+            w["driftHint"] = True
 
 
 def _units(words: list[dict], levels: list[float], audio=None) -> list[dict]:
@@ -354,10 +381,12 @@ def _units(words: list[dict], levels: list[float], audio=None) -> list[dict]:
     speech = _level(levels, .85)
     gate = max(2., min(speech * .30, max(_level(levels, .20) * 4, speech * .16)))
     previous = 0
-    for word in words:
+    for index, word in enumerate(words):
         current = round(word["start"] * 100)
         if current - previous >= 70 and sum(x > 2 * gate for x in levels[previous:current]) >= 25:
             word["gapHint"] = True
+            if current - previous >= 200:
+                _flag_compression(words, index)
         previous = round(word["end"] * 100)
     units, start = [], 0
     for stop, basis in _cuts(words, levels, gate, audio):
@@ -427,15 +456,23 @@ def validate_manifest(manifest: dict) -> None:
             onset = w.get("onsetCorrection")
             shift = round((w["start"] - w["rawStart"]) * 1000)
             correction = w.get("tailCorrection")
-            if ((onset or correction) and (manifest["policy"]["unitPolicy"] not in TIMING_POLICIES
+            if ((onset or correction or "driftHint" in w) and (manifest["policy"]["unitPolicy"] not in TIMING_POLICIES
                     or not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("timingRulesSha256"))))):
                 raise ValueError("unbound Gemini timing correction")
-            if "releaseMarginMs" in w and (manifest["policy"]["unitPolicy"] != POLICY
+            if "driftHint" in w and (w["driftHint"] is not True or manifest["policy"]["unitPolicy"] != POLICY):
+                raise ValueError("invalid Gemini timing drift hint")
+            if "releaseMarginMs" in w and (manifest["policy"]["unitPolicy"] not in MARGIN_POLICIES
                     or w["releaseMarginMs"] not in (10, 40) or w["end"] == w["rawEnd"]
                     or not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("timingRulesSha256")))):
                 raise ValueError("invalid release margin")
             if correction is not None:
-                if correction in ("quiet_decay", "unvoiced_gap"):
+                if correction == "background":
+                    raw_frames = round(w["rawEnd"]*100) - round(w["start"]*100)
+                    kept_frames = round(w["end"]*100) - round(w["start"]*100)
+                    if (manifest["policy"]["unitPolicy"] != POLICY or not 200 <= raw_frames <= 600
+                            or kept_frames not in range(18, 79, 10) or "releaseMarginMs" in w):
+                        raise ValueError("invalid Gemini background trim")
+                elif correction in ("quiet_decay", "unvoiced_gap"):
                     if not w["end"] < w["rawEnd"]:
                         raise ValueError("invalid trimmed word")
                 elif correction not in ("shared_pause", "short_release") or w["end"] <= w["rawEnd"]:
@@ -495,6 +532,8 @@ def boundary_hints(manifest: dict) -> dict:
         duration = unit["end"] - unit["start"]
         if any(w.get("gapHint") for w in words):
             codes.add("gemini_audio_gap")
+        if any(w.get("driftHint") for w in words):
+            codes.add("gemini_timing_drift")
         if words[0].get("leadingHint"):
             codes.add("gemini_leading")
         if any(w.get("extendedTail") for w in words):
@@ -503,6 +542,10 @@ def boundary_hints(manifest: dict) -> dict:
             codes.add("gemini_weak_tail")
         if any(w.get("tailCorrection") == "unvoiced_gap" for w in words):
             codes.add("gemini_breath")
+        if any(w.get("tailCorrection") == "background" for w in words):
+            codes.add("gemini_background")
+        if manifest["policy"]["unitPolicy"] == POLICY and any(w["rawEnd"] - w["end"] > .30001 for w in words):
+            codes.add("gemini_large_trim")
         if any(w.get("onsetCorrection") for w in words):
             codes.add("gemini_shifted_onset")
         if duration > MAX_UNIT:
