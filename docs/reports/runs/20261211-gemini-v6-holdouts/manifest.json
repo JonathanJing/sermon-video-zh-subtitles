@@ -1,0 +1,112 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-v6-holdouts",
+  "runs": [
+    {
+      "label": "protocol",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-holdouts-20261211/exports/protocol",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "2026-10-25",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-holdouts-20261211/exports/2026-10-25",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "2026-11-01",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-holdouts-20261211/exports/2026-11-01",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "protocol",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 270,
+      "truncated": false,
+      "sha256": "52a2a211bc89a0bf7f87eb12d6fa6eb38669528320152ae2c053442d16481215",
+      "redactions": {}
+    },
+    {
+      "run": "protocol",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 11667,
+      "truncated": false,
+      "sha256": "4e3e1e6a79c01d0e7649d130dd8ee7a7237b8b7a982d478bc2d0e5b9a4b8b76e",
+      "redactions": {}
+    },
+    {
+      "run": "protocol",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 97,
+      "truncated": false,
+      "sha256": "54c780cf0c255184fa8178a7eec55ba52d5c0091ea96bd6f679500bbc57cdd49",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-25",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 270,
+      "truncated": false,
+      "sha256": "d9c6cd7a417aed67c43bdc20014153f306038936dd35cab5818ad05706530d35",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-25",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 6263,
+      "truncated": false,
+      "sha256": "9cec4e2cc78893a4d17709ccf3e0c0fbc149b5160b25441cfdae07d288f81214",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-25",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 119,
+      "truncated": false,
+      "sha256": "352e637e5493ed5f9ed5df9f270e396cadf2813d270958cd88e31275247bd8a6",
+      "redactions": {}
+    },
+    {
+      "run": "2026-11-01",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 270,
+      "truncated": false,
+      "sha256": "86c2f3253b7a26834d75df1798a22654e68329cd170466db793cc091dde2bda8",
+      "redactions": {}
+    },
+    {
+      "run": "2026-11-01",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 6554,
+      "truncated": false,
+      "sha256": "bb153950da006f75f93c5cd07448b354c6c01fca628c6df0ebcf68e1116c3634",
+      "redactions": {}
+    },
+    {
+      "run": "2026-11-01",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 119,
+      "truncated": false,
+      "sha256": "b52e87c756591a1f6f2e520228213ba979cc96993ab8d289089b4e0686f16936",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

@@ -1,0 +1,4 @@
+stage	status	elapsedSeconds
+google_transcribe	pass	15.195
+build_and_evaluate	pass	3.841
+supplement_and_seal	pass	0.986
