@@ -1,0 +1,463 @@
+{
+  "status": "completed_candidate_only",
+  "commit": "024cc6ec4c0c5651cf749036c9c1fa92e48ee556",
+  "tests": {
+    "passed": 190,
+    "pytestSeconds": 81.52,
+    "suites": [
+      "tests/test_gemini_layer1.py",
+      "tests/test_gemini_transport.py",
+      "tests/test_gemini_audit.py",
+      "tests/test_weekly_gemini.py",
+      "tests/test_l1_text_base.py",
+      "tests/test_weekly_auto.py",
+      "tests/test_weekly_auto_scripture.py",
+      "tests/test_weekly_auto_decision_recovery.py",
+      "tests/test_weekly_auto_review_events.py",
+      "tests/test_weekly_auto_tracks.py",
+      "tests/test_build_published_english_reference.py",
+      "tests/test_sfa_source_window.py"
+    ]
+  },
+  "newPaidDispatches": 0,
+  "newUploads": 0,
+  "structuralCriteriaPassed": true,
+  "timingTargetMet": false,
+  "setup": "synthetic audio and simulated provider/reviewer, real three-language SFA initialization and preflight",
+  "newDeployment": false,
+  "productionEligible": false,
+  "translationEligible": false,
+  "humanApproval": false,
+  "browserPlayback": "not_verified",
+  "sourceSeconds": 2147.051,
+  "finalReplayAndAuditApproxSeconds": 5.539,
+  "timingsBasis": "filesystem time from final output directory creation to last audit summary, both variants, excludes HTML generation",
+  "rejectedTwoSpeaker": {
+    "auto": {
+      "zeroDuration": 7,
+      "rejected": true,
+      "firstReason": "invalid word timing at part 10, word 729"
+    },
+    "en-US": {
+      "zeroDuration": 14,
+      "rejected": true,
+      "firstReason": "invalid word timing at part 0, word 883"
+    }
+  },
+  "variants": {
+    "auto": {
+      "schemaVersion": "gemini-layer1-offline-audit-v1",
+      "episode": "2026-11-08",
+      "arm": "auto",
+      "sha256": {
+        "script": "ca08fd85fc5591e37febb63eb071e2a43ebe1b0d96347ab21bf154805e873e6d",
+        "candidate": "55ae05bc344f8f9b3454fc036665cf22fedc43af6f2b703a4c2332abe836a2d9",
+        "response": "39e381a324a6e2f178aa634d08c58d891c54221c457b163904a93b5bc3ad492b",
+        "reference": "c4ba7dd76593063f5140032587bd2660c926ce5a58cccbc152b07b1e26fc0557",
+        "approval": "391cf4358d516d35029100ae02da1e6bb99e54a9cf6c22040db75e9c734e4296",
+        "mfa": "b901801cf6364841ab3e24dc6cf6bb19f95e436564c4e5158946e317ea42ab4b",
+        "audio": "27946c1ffe33387c7db646107aacf66cc67bd74c81a4303096845d2ce5333232",
+        "old": "02f6971c7d715d1286f224f10f9d86700b4ab159f204a91e07382994e993b6f9",
+        "oldRaw": "39e381a324a6e2f178aa634d08c58d891c54221c457b163904a93b5bc3ad492b",
+        "package": "ac12a31827031d2a37a2287624687a055a66d410e75fe42482a70fb70c8022c0"
+      },
+      "humanApproval": false,
+      "referenceKind": "edited_approved_text_and_model_timing",
+      "structure": {
+        "words": 6205,
+        "units": 480,
+        "questions": 36,
+        "rawQuestions": 36,
+        "longUnits": 0,
+        "errors": {
+          "responseTextMismatch": 0,
+          "rawCountDifference": 0,
+          "rawWordMismatch": 0,
+          "invalidWordIds": 0,
+          "wordIdSequenceMismatch": 0,
+          "unitWordIdsMismatch": 0,
+          "invalidUnitIds": 0,
+          "wordBounds": 0,
+          "overlaps": 0,
+          "wordUnitEdgeMismatch": 0,
+          "unitWordTextMismatch": 0,
+          "pauseMismatch": 0,
+          "sliceContentMismatch": 0,
+          "sliceCountDifference": 0,
+          "wordFileMismatch": 0,
+          "reviewRowsMismatch": 0
+        }
+      },
+      "wordError": {
+        "strict": {
+          "referenceWords": 6152,
+          "hypothesisWords": 6216,
+          "wordCountRatio": 1.010403,
+          "substitutions": 89,
+          "deletions": 19,
+          "insertions": 83,
+          "distance": 191,
+          "wer": 0.031047
+        },
+        "production": {
+          "referenceWords": 6164,
+          "hypothesisWords": 6216,
+          "substitutions": 77,
+          "deletions": 19,
+          "insertions": 71,
+          "distance": 167,
+          "wer": 0.027093
+        },
+        "changedSpans": 142,
+        "negationSpans": 2,
+        "numberSpans": 21
+      },
+      "unitEndAgreement": {
+        "approved": 460,
+        "candidate": 480,
+        "hits": 411,
+        "precision": 0.85625,
+        "recall": 0.893478,
+        "unmappedApproved": 13,
+        "unmappedCandidate": 15
+      },
+      "timing": {
+        "mfaGuardSeconds": 0.75,
+        "mfaRetainedWords": 5080,
+        "approvedUnitsWithBothEndsMapped": 206,
+        "approvedUnits": 460,
+        "start": {
+          "raw": {
+            "count": 185,
+            "p50AbsMs": 30.0,
+            "p95AbsMs": 180.0,
+            "earlyOver200ms": 2,
+            "lateOver200ms": 3,
+            "within200ms": 0.972973
+          },
+          "effective": {
+            "count": 185,
+            "p50AbsMs": 30.0,
+            "p95AbsMs": 180.0,
+            "earlyOver200ms": 2,
+            "lateOver200ms": 3,
+            "within200ms": 0.972973
+          }
+        },
+        "end": {
+          "raw": {
+            "count": 192,
+            "p50AbsMs": 205.0,
+            "p95AbsMs": 1004.5,
+            "earlyOver200ms": 16,
+            "lateOver200ms": 80,
+            "within200ms": 0.5
+          },
+          "effective": {
+            "count": 192,
+            "p50AbsMs": 40.0,
+            "p95AbsMs": 320.0,
+            "earlyOver200ms": 6,
+            "lateOver200ms": 23,
+            "within200ms": 0.848958
+          }
+        },
+        "legacyCommonEnds": {
+          "autoRaw": {
+            "count": 191,
+            "p50AbsMs": 200.0,
+            "p95AbsMs": 1005.0,
+            "earlyOver200ms": 16,
+            "lateOver200ms": 79,
+            "within200ms": 0.502618
+          },
+          "rehearsal": {
+            "count": 191,
+            "p50AbsMs": 80.0,
+            "p95AbsMs": 415.0,
+            "earlyOver200ms": 30,
+            "lateOver200ms": 14,
+            "within200ms": 0.769634
+          },
+          "candidate": {
+            "count": 191,
+            "p50AbsMs": 40.0,
+            "p95AbsMs": 320.0,
+            "earlyOver200ms": 6,
+            "lateOver200ms": 23,
+            "within200ms": 0.848168
+          },
+          "legacyEligible": 191
+        }
+      },
+      "structurePassed": true,
+      "derived": {
+        "units": 480,
+        "words": 6205,
+        "duration": 2147.054667,
+        "mediaSha256": "daf51ba57eb2a4c1324cd289d666f7cb49a4c16c588a12638445ae097545c9eb",
+        "anchorManifestJsonSha256": "c12ae0516a65a36e589c0a2be1868504f5b69ea5c8b5ab025381c29c4bbf6b03",
+        "boundaryHints": 328,
+        "maxUnitSeconds": 11.7,
+        "over12s": 0,
+        "trimmed": 171,
+        "extended": 119,
+        "replay": true
+      },
+      "flaggedRows": 353,
+      "listeningContextsChecked": 480,
+      "listeningSheetSha256": "f81cb90b484c710a844ce09be4c5e7cbfd1f361c0a4e5c664ad6857f0d288cc9",
+      "iterations": {
+        "initial": {
+          "sha256": "52382b2e55f09860b7621e2f5b65bf92b13814e4eaaf7753b40be3d93e928a35",
+          "structurePassed": true,
+          "longUnits": 0,
+          "units": 478,
+          "end": {
+            "count": 192,
+            "p50AbsMs": 95.0,
+            "p95AbsMs": 671.5,
+            "earlyOver200ms": 16,
+            "lateOver200ms": 35,
+            "within200ms": 0.734375
+          }
+        },
+        "extension": {
+          "sha256": "edaa8a65a8535691bb371f3fd3ab529df0d315d38505ac58db78a388ca9179b4",
+          "structurePassed": true,
+          "longUnits": 2,
+          "units": 478,
+          "end": {
+            "count": 192,
+            "p50AbsMs": 40.0,
+            "p95AbsMs": 320.0,
+            "earlyOver200ms": 6,
+            "lateOver200ms": 23,
+            "within200ms": 0.848958
+          }
+        },
+        "final": {
+          "sha256": "55ae05bc344f8f9b3454fc036665cf22fedc43af6f2b703a4c2332abe836a2d9",
+          "structurePassed": true,
+          "longUnits": 0,
+          "units": 480,
+          "end": {
+            "count": 192,
+            "p50AbsMs": 40.0,
+            "p95AbsMs": 320.0,
+            "earlyOver200ms": 6,
+            "lateOver200ms": 23,
+            "within200ms": 0.848958
+          }
+        }
+      }
+    },
+    "en-US": {
+      "schemaVersion": "gemini-layer1-offline-audit-v1",
+      "episode": "2026-11-08",
+      "arm": "en-US",
+      "sha256": {
+        "script": "ca08fd85fc5591e37febb63eb071e2a43ebe1b0d96347ab21bf154805e873e6d",
+        "candidate": "e49a5241081bb71ec763588b890a2a757ab9bc61aa02c146c39e6c57eb5fbe6d",
+        "response": "f5b3081c4a44b9c3ccb18fb807a6cdfd52c3bf76f2a4c0d48d2d91e672e7a655",
+        "reference": "c4ba7dd76593063f5140032587bd2660c926ce5a58cccbc152b07b1e26fc0557",
+        "approval": "391cf4358d516d35029100ae02da1e6bb99e54a9cf6c22040db75e9c734e4296",
+        "mfa": "b901801cf6364841ab3e24dc6cf6bb19f95e436564c4e5158946e317ea42ab4b",
+        "audio": "27946c1ffe33387c7db646107aacf66cc67bd74c81a4303096845d2ce5333232",
+        "old": "02f6971c7d715d1286f224f10f9d86700b4ab159f204a91e07382994e993b6f9",
+        "oldRaw": "39e381a324a6e2f178aa634d08c58d891c54221c457b163904a93b5bc3ad492b",
+        "package": "d62224087c4de9b733cc33726e6e5c304071fd12a16e84e7174d739aaf17febe"
+      },
+      "humanApproval": false,
+      "referenceKind": "edited_approved_text_and_model_timing",
+      "structure": {
+        "words": 6207,
+        "units": 478,
+        "questions": 36,
+        "rawQuestions": 36,
+        "longUnits": 0,
+        "errors": {
+          "responseTextMismatch": 0,
+          "rawCountDifference": 0,
+          "rawWordMismatch": 0,
+          "invalidWordIds": 0,
+          "wordIdSequenceMismatch": 0,
+          "unitWordIdsMismatch": 0,
+          "invalidUnitIds": 0,
+          "wordBounds": 0,
+          "overlaps": 0,
+          "wordUnitEdgeMismatch": 0,
+          "unitWordTextMismatch": 0,
+          "pauseMismatch": 0,
+          "sliceContentMismatch": 0,
+          "sliceCountDifference": 0,
+          "wordFileMismatch": 0,
+          "reviewRowsMismatch": 0
+        }
+      },
+      "wordError": {
+        "strict": {
+          "referenceWords": 6152,
+          "hypothesisWords": 6217,
+          "wordCountRatio": 1.010566,
+          "substitutions": 82,
+          "deletions": 17,
+          "insertions": 82,
+          "distance": 181,
+          "wer": 0.029421
+        },
+        "production": {
+          "referenceWords": 6164,
+          "hypothesisWords": 6217,
+          "substitutions": 70,
+          "deletions": 17,
+          "insertions": 70,
+          "distance": 157,
+          "wer": 0.02547
+        },
+        "changedSpans": 134,
+        "negationSpans": 2,
+        "numberSpans": 22
+      },
+      "unitEndAgreement": {
+        "approved": 460,
+        "candidate": 478,
+        "hits": 412,
+        "precision": 0.861925,
+        "recall": 0.895652,
+        "unmappedApproved": 13,
+        "unmappedCandidate": 14
+      },
+      "timing": {
+        "mfaGuardSeconds": 0.75,
+        "mfaRetainedWords": 5080,
+        "approvedUnitsWithBothEndsMapped": 207,
+        "approvedUnits": 460,
+        "start": {
+          "raw": {
+            "count": 185,
+            "p50AbsMs": 30.0,
+            "p95AbsMs": 160.0,
+            "earlyOver200ms": 3,
+            "lateOver200ms": 3,
+            "within200ms": 0.967568
+          },
+          "effective": {
+            "count": 185,
+            "p50AbsMs": 30.0,
+            "p95AbsMs": 160.0,
+            "earlyOver200ms": 3,
+            "lateOver200ms": 3,
+            "within200ms": 0.967568
+          }
+        },
+        "end": {
+          "raw": {
+            "count": 193,
+            "p50AbsMs": 190.0,
+            "p95AbsMs": 970.0,
+            "earlyOver200ms": 18,
+            "lateOver200ms": 75,
+            "within200ms": 0.518135
+          },
+          "effective": {
+            "count": 193,
+            "p50AbsMs": 40.0,
+            "p95AbsMs": 308.0,
+            "earlyOver200ms": 5,
+            "lateOver200ms": 20,
+            "within200ms": 0.870466
+          }
+        },
+        "legacyCommonEnds": {
+          "autoRaw": {
+            "count": 190,
+            "p50AbsMs": 205.0,
+            "p95AbsMs": 1005.5,
+            "earlyOver200ms": 16,
+            "lateOver200ms": 79,
+            "within200ms": 0.5
+          },
+          "rehearsal": {
+            "count": 190,
+            "p50AbsMs": 80.0,
+            "p95AbsMs": 416.5,
+            "earlyOver200ms": 30,
+            "lateOver200ms": 14,
+            "within200ms": 0.768421
+          },
+          "candidate": {
+            "count": 190,
+            "p50AbsMs": 40.0,
+            "p95AbsMs": 311.0,
+            "earlyOver200ms": 5,
+            "lateOver200ms": 20,
+            "within200ms": 0.868421
+          },
+          "legacyEligible": 191
+        }
+      },
+      "structurePassed": true,
+      "derived": {
+        "units": 478,
+        "words": 6207,
+        "duration": 2147.054667,
+        "mediaSha256": "daf51ba57eb2a4c1324cd289d666f7cb49a4c16c588a12638445ae097545c9eb",
+        "anchorManifestJsonSha256": "25609bb48034a49edc3f8cb64ce575c07a6e67d3a624a5f768538da4d2bf5a28",
+        "boundaryHints": 332,
+        "maxUnitSeconds": 11.7,
+        "over12s": 0,
+        "trimmed": 171,
+        "extended": 122,
+        "replay": true
+      },
+      "flaggedRows": 354,
+      "listeningContextsChecked": 478,
+      "listeningSheetSha256": "f1c4405e320295c5e0e3a42c5bd27b4193ce88bfb306286f5edd097d45669da2",
+      "iterations": {
+        "initial": {
+          "sha256": "d79f00d71106d326a76c3078e06699aafd70f03ededea9c135129dca6914712e",
+          "structurePassed": true,
+          "longUnits": 0,
+          "units": 477,
+          "end": {
+            "count": 193,
+            "p50AbsMs": 100.0,
+            "p95AbsMs": 656.0,
+            "earlyOver200ms": 18,
+            "lateOver200ms": 32,
+            "within200ms": 0.740933
+          }
+        },
+        "extension": {
+          "sha256": "33a1a31bf69a3b424a214bc546a29be80d1ece47040fcbcec7cdc0d9ad04fb33",
+          "structurePassed": true,
+          "longUnits": 1,
+          "units": 477,
+          "end": {
+            "count": 193,
+            "p50AbsMs": 40.0,
+            "p95AbsMs": 308.0,
+            "earlyOver200ms": 5,
+            "lateOver200ms": 20,
+            "within200ms": 0.870466
+          }
+        },
+        "final": {
+          "sha256": "e49a5241081bb71ec763588b890a2a757ab9bc61aa02c146c39e6c57eb5fbe6d",
+          "structurePassed": true,
+          "longUnits": 0,
+          "units": 478,
+          "end": {
+            "count": 193,
+            "p50AbsMs": 40.0,
+            "p95AbsMs": 308.0,
+            "earlyOver200ms": 5,
+            "lateOver200ms": 20,
+            "within200ms": 0.870466
+          }
+        }
+      }
+    }
+  }
+}

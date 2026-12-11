@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-layer1-production-replay",
+  "runs": [
+    {
+      "label": "report",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-l1-20261211/report",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "report",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 355,
+      "truncated": false,
+      "sha256": "e22bcf031bd863423be6b1f9456a6a511deedbecbfafad26d911059d0bdff2f5",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 14660,
+      "truncated": false,
+      "sha256": "aa6207ac84ce60adeecae7d7601c40752bb32c38075bdb51687a4e3585a928f9",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 108,
+      "truncated": false,
+      "sha256": "cd13e7def809c838f3e9964a3ecebb9a96b3cccabe69ecef0a8e91c7cd683e4e",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}
