@@ -23,8 +23,10 @@ from . import gemini_word_edges as edges
 from ..storage.files import atomic_json
 
 MODEL = "gemini-transcribe-1"
-POLICY = "gemini-verbatim-clauses-v5"
-MARGIN_POLICIES = ("gemini-verbatim-clauses-v4", POLICY)
+POLICY = "gemini-verbatim-clauses-v6"
+V5_POLICY = "gemini-verbatim-clauses-v5"
+DRIFT_POLICIES = (V5_POLICY, POLICY)
+MARGIN_POLICIES = ("gemini-verbatim-clauses-v4", *DRIFT_POLICIES)
 TIMING_POLICIES = ("gemini-verbatim-clauses-v2", "gemini-verbatim-clauses-v3", *MARGIN_POLICIES)
 SAMPLE_RATE = 16000
 CHUNK = SAMPLE_RATE // 100  # 10 ms
@@ -61,6 +63,27 @@ def _compact(text: str) -> str:
     return "".join(unicodedata.normalize("NFC", text).split())
 
 
+def _check_repeat(words: list[dict], index: int) -> None:
+    """A quarantined repeat is an annotation, never a usable word boundary."""
+    if not 0 < index < len(words) - 1:
+        raise ValueError("zero-duration repeat cannot be a part or unit edge")
+    left, word, right = words[index - 1:index + 2]
+    point = word["rawStart"]
+    part, suffix = word["wordId"].split("-w")
+    position = int(suffix)
+    if (word.get("zeroDurationRepeat") is not True
+            or left["wordId"] != f"{part}-w{position - 1}" or right["wordId"] != f"{part}-w{position + 1}"
+            or not re.fullmatch(r"[A-Za-z]+", word["text"]) or left["text"] != word["text"]
+            or (position > 1 and not left["before"].isspace())
+            or not word["before"].isspace() or not right["before"].isspace()
+            or "originalText" in left or "originalText" in word
+            or not left["rawStart"] < left["rawEnd"] == left["end"] == point
+            or not point == word["start"] == word["end"] == word["rawEnd"]
+            or not point == right["start"] == right["rawStart"] < right["rawEnd"]
+            or any(k in word for k in ("onsetCorrection", "tailCorrection", "extendedTail", "releaseMarginMs"))):
+        raise ValueError("invalid zero-duration repeat")
+
+
 def _part_words(text: str, raw_words: list, part: int, previous: int, frames: int) -> list[dict]:
     # Whitespace splitting is not bijective (e.g. two annotations for a numeral).
     # Consume exactly the characters of each annotation, including punctuation.
@@ -72,7 +95,7 @@ def _part_words(text: str, raw_words: list, part: int, previous: int, frames: in
         if not isinstance(raw, dict) or not isinstance(raw.get("word"), str):
             raise ValueError("missing transcription word")
         start, end = _sample(raw.get("startOffset")), _sample(raw.get("endOffset"))
-        if not previous <= start < end <= frames:
+        if not previous <= start <= end <= frames:
             raise ValueError(f"invalid word timing at part {part}, word {index}")
         previous = end
         letters = _compact(raw["word"])
@@ -86,14 +109,24 @@ def _part_words(text: str, raw_words: list, part: int, previous: int, frames: in
         if index == 0 and part and not leading:
             leading = " "
         start_ms, end_ms = round(start / SAMPLE_RATE, 3), round(end / SAMPLE_RATE, 3)
-        if start_ms >= end_ms:
+        if start != end and start_ms >= end_ms:
             raise ValueError("zero duration at millisecond precision")
         words.append({"wordId": f"p{part}-w{index}", "text": spelling, "before": leading,
                       "start": start_ms, "end": end_ms, "rawStart": start_ms, "rawEnd": end_ms})
+        if start == end:
+            words[-1]["zeroDurationRepeat"] = True
         cursor += len(letters)
         offset = last
     if not words or cursor != len(matches):
         raise ValueError(f"unmapped text at part {part}")
+    for index, word in enumerate(words):
+        if word.get("zeroDurationRepeat"):
+            _check_repeat(words, index)
+            # Reject overlaps, gaps and tiny positive intervals hidden by sample rounding.
+            offsets = (raw_words[index - 1]["endOffset"], raw_words[index]["startOffset"],
+                       raw_words[index]["endOffset"], raw_words[index + 1]["startOffset"])
+            if len({Decimal(value[:-1]) for value in offsets}) != 1:
+                raise ValueError("zero-duration repeat requires exactly touching offsets")
     return words
 
 
@@ -122,6 +155,8 @@ def parse_response(payload: dict, frames: int) -> tuple[str, list[dict]]:
         previous = _sample(transcription["words"][-1]["endOffset"])
         texts.append(text.strip())
         words.extend(batch)
+    if sum("zeroDurationRepeat" in word for word in words) > 1:
+        raise ValueError("multiple zero-duration words require manual timing")
     return " ".join(texts), words
 
 
@@ -225,32 +260,39 @@ def _tail(levels: list[float], word: dict, threshold: float, *, at_boundary=Fals
     return end, "gemini_weak_tail" if end - start > .9 or peak < gate * 2 else None
 
 
+_CLAUSE_LEADS = frozenset("""
+    and or but yet if even while so when who which because though although whether where whose that
+""".split())
+
+
 def _clause_break(words, start, stop, levels, gate):
-    """A marked, audible restart can separate two clauses even below the duration cap."""
+    """Allow at most one optional cut. Keep a short coordinated thought intact."""
+    span = words[stop-1]["rawEnd"] - words[start]["start"]
     choices = []
     for j in range(start + 3, stop - 2):
         previous, first, second = words[j-1:j+2]
-        if (not first["before"] or not previous["text"].rstrip(english.CLOSERS).endswith((",", ";", ":"))
-                or not second["before"]):
+        mark = previous["text"].rstrip(english.CLOSERS)
+        if (not first["before"] or not second["before"] or not mark.endswith((",", ";", ":"))
+                or re.search(r"\d[,;:]$", mark) or first.get("zeroDurationRepeat")
+                or previous.get("zeroDurationRepeat")):
             continue
         head = first["text"].lstrip(OPENERS)
-        coordinated = head.lower() in ("and", "but", "yet", "so")
-        # Keep a chapter/date lead-in with its clause. A short coordinated
-        # thought is more useful as a single translation unit.
-        if (re.search(r"\d[,;:]$", previous["text"].rstrip(english.CLOSERS))
-                or (coordinated and words[stop-1]["rawEnd"] - words[start]["start"] < 4)):
-            continue
-        subject = second["text"] if coordinated else head
-        if not (re.fullmatch(r"(i|you|he|she|it|we|they)(['’]\w+)?", subject, re.I)
-                or (not coordinated and head.istitle() and second["text"].istitle())):
-            continue
         end, _ = _tail(levels, previous, gate, at_boundary=True)
         quiet = levels[round(end*100):round(first["start"]*100)]
-        if (len(quiet) < (20 if coordinated else 60) or sum(x < gate for x in quiet) < .8 * len(quiet)
-                or end - words[start]["start"] < .7 or words[stop-1]["rawEnd"] - first["start"] < .5):
-            continue
-        choices.append((len(quiet), j))
-    return max(choices)[1] if choices else None
+        pause = len(quiet) if sum(x < gate for x in quiet) >= .8 * len(quiet) else 0
+        lead = end - words[start]["start"]
+        rest = words[stop-1]["rawEnd"] - first["start"]
+        subject = (re.fullmatch(r"(i|you|he|she|it|we|they)(['’]\w+)?", head, re.I)
+                   or (head.lower() not in _CLAUSE_LEADS and head.istitle() and second["text"].istitle()))
+        if subject and pause >= 120 and lead >= .7 and rest >= .5:
+            choices.append((2, pause, j, "clause_restart"))
+        # Near the cap, prefer a complete lead clause, with enough time on
+        # both sides. Do not detach the object of a dangling preposition.
+        elif (span >= 10 and lead >= span / 2 and rest >= 2 and head.lower() != "to"
+              and mark[:-1].lower() not in ("from", "for", "of", "to", "with", "in", "on")
+              and (pause >= 35 or head.lower() in _CLAUSE_LEADS)):
+            choices.append((int(pause >= 35), lead, j, "clause_punctuation"))
+    return max(choices)[2:] if choices else None
 
 
 def _cuts(words: list[dict], levels: list[float], gate: float, audio=None) -> list[tuple[int, str]]:
@@ -276,7 +318,8 @@ def _cuts(words: list[dict], levels: list[float], gate: float, audio=None) -> li
                 fallback = []
                 for j in range(a + 2, b - 1):
                     prev = words[j - 1]
-                    if not words[j]["before"] or english.binds_forward(prev["text"].lstrip(OPENERS)):
+                    if (not words[j]["before"] or english.binds_forward(prev["text"].lstrip(OPENERS))
+                            or prev.get("zeroDurationRepeat") or words[j].get("zeroDurationRepeat")):
                         continue
                     end, _ = _tail(levels, prev, gate)
                     pause = words[j]["start"] - end
@@ -299,10 +342,10 @@ def _cuts(words: list[dict], levels: list[float], gate: float, audio=None) -> li
                 _, cut, basis = max(choices)
                 cuts.append((cut, basis))
                 pending.extend([(a, cut), (cut, b)])
-            elif span <= MAX_UNIT:
+            elif span <= MAX_UNIT and (a, b) == (start, stop):
                 restart = _clause_break(words, a, b, levels, gate)
                 if restart:
-                    cuts.append((restart, "clause_restart"))
+                    cuts.append(restart)
         cuts.append((stop, "punctuation" if english.closes(word["text"]) else "end_of_audio"))
         start = stop
     return sorted(cuts)
@@ -351,6 +394,11 @@ def _adjust_tail(word: dict, following: dict | None, levels: list[float], gate: 
         edges.refine_release(word, levels, local, audio)
         if following is not None:
             edges.recover_consonant(word, following["start"], levels, local, audio)
+        # Anchor the voice estimate at the onset. A long trailing pause can
+        # otherwise dominate the entire local window.
+        onset_level = _level(levels[max(a-200, 0):a+50], .85)
+        edges.settle_tail(word, following["start"] if following else word["rawEnd"],
+                          levels, onset_level, audio)
 
 
 def _flag_compression(words: list[dict], stop: int) -> None:
@@ -438,6 +486,7 @@ def validate_manifest(manifest: dict) -> None:
         raise ValueError("invalid Gemini word coverage")
     ids, previous, previous_raw = [], 0., 0.
     previous_extended = False
+    repeat_id = None
     for index, unit in enumerate(units):
         words = unit["words"]
         if not words or unit["sourceUnitId"] != f"u{index + 1:04d}":
@@ -448,8 +497,18 @@ def validate_manifest(manifest: dict) -> None:
             raise ValueError("unit text or word identity mismatch")
         if unit["start"] != words[0]["start"] or unit["end"] != words[-1]["end"]:
             raise ValueError("unit/word timing mismatch")
-        for w in words:
-            if (not previous <= w["start"] < w["end"] <= meta["audioSeconds"]
+        for position, w in enumerate(words):
+            if "zeroDurationRepeat" in w:
+                _check_repeat(words, position)
+                if (repeat_id is not None or manifest["policy"]["unitPolicy"] != POLICY
+                        or manifest.get("status") != "machine_anchor_candidate_requires_review"
+                        or manifest.get("releaseEligible") is not False
+                        or manifest.get("translationEligible", False) is not False
+                        or manifest.get("humanReview", {}).get("humanApproval") is not False
+                        or not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("rulesSha256")))):
+                    raise ValueError("zero-duration repeat is only allowed in a v6 review candidate")
+                repeat_id = w["wordId"]
+            elif (not previous <= w["start"] < w["end"] <= meta["audioSeconds"]
                     or not w["start"] < w["rawEnd"] <= meta["audioSeconds"]
                     or not previous_raw <= w["rawStart"] <= w["start"] or not w["text"].strip()):
                 raise ValueError("word timing outside source, overlapping or empty")
@@ -459,7 +518,7 @@ def validate_manifest(manifest: dict) -> None:
             if ((onset or correction or "driftHint" in w) and (manifest["policy"]["unitPolicy"] not in TIMING_POLICIES
                     or not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("timingRulesSha256"))))):
                 raise ValueError("unbound Gemini timing correction")
-            if "driftHint" in w and (w["driftHint"] is not True or manifest["policy"]["unitPolicy"] != POLICY):
+            if "driftHint" in w and (w["driftHint"] is not True or manifest["policy"]["unitPolicy"] not in DRIFT_POLICIES):
                 raise ValueError("invalid Gemini timing drift hint")
             if "releaseMarginMs" in w and (manifest["policy"]["unitPolicy"] not in MARGIN_POLICIES
                     or w["releaseMarginMs"] not in (10, 40) or w["end"] == w["rawEnd"]
@@ -469,7 +528,7 @@ def validate_manifest(manifest: dict) -> None:
                 if correction == "background":
                     raw_frames = round(w["rawEnd"]*100) - round(w["start"]*100)
                     kept_frames = round(w["end"]*100) - round(w["start"]*100)
-                    if (manifest["policy"]["unitPolicy"] != POLICY or not 200 <= raw_frames <= 600
+                    if (manifest["policy"]["unitPolicy"] not in DRIFT_POLICIES or not 200 <= raw_frames <= 600
                             or kept_frames not in range(18, 79, 10) or "releaseMarginMs" in w):
                         raise ValueError("invalid Gemini background trim")
                 elif correction in ("quiet_decay", "unvoiced_gap"):
@@ -500,18 +559,25 @@ def validate_manifest(manifest: dict) -> None:
         following = units[index + 1]["start"] if index + 1 < len(units) else unit["end"]
         if unit["boundary"]["pauseAfterSeconds"] != round(following - unit["end"], 3):
             raise ValueError("unit pause mismatch")
+    if repeat_id != meta.get("zeroDurationRepeatWordId"):
+        raise ValueError("missing or changed zero-duration repeat")
     if (ids != [wid for wid in expected if wid not in omitted]
             or manifest["counts"]["sourceWords"] != len(ids) or manifest["counts"]["sourceUnits"] != len(units)):
         raise ValueError("missing, duplicate or reordered Gemini word IDs")
 
 
-def validate_response_binding(manifest: dict, raw: Path) -> str:
-    """Check a revised table against the authoritative response, returning its original text."""
+def validate_response_binding(manifest: dict, raw: Path, *, require_timed_words: bool = True) -> str:
+    """Check against the response. Only offline analysis and review may allow an untimed repeat."""
     validate_manifest(manifest)
     meta = manifest["input"]["gemini"]
     if file_hash(raw) != meta["responseSha256"]:
         raise ValueError("Gemini raw response changed")
     text, original = parse_response(json.loads(raw.read_bytes()), meta["audioFrames"])
+    repeat_id = next((w["wordId"] for w in original if w.get("zeroDurationRepeat")), None)
+    if repeat_id != meta.get("zeroDurationRepeatWordId"):
+        raise ValueError("Gemini zero-duration repeat does not match original response")
+    if repeat_id is not None and require_timed_words is not False:
+        raise ValueError("Gemini zero-duration repeat requires manual review and timing")
     if [w["wordId"] for w in original] != _word_ids(meta["partWordCounts"]):
         raise ValueError("Gemini response word counts changed")
     by_id = {w["wordId"]: w for w in original}
@@ -534,6 +600,8 @@ def boundary_hints(manifest: dict) -> dict:
             codes.add("gemini_audio_gap")
         if any(w.get("driftHint") for w in words):
             codes.add("gemini_timing_drift")
+        if any(w.get("zeroDurationRepeat") for w in words):
+            codes.add("gemini_zero_duration_repeat")
         if words[0].get("leadingHint"):
             codes.add("gemini_leading")
         if any(w.get("extendedTail") for w in words):
@@ -544,7 +612,7 @@ def boundary_hints(manifest: dict) -> dict:
             codes.add("gemini_breath")
         if any(w.get("tailCorrection") == "background" for w in words):
             codes.add("gemini_background")
-        if manifest["policy"]["unitPolicy"] == POLICY and any(w["rawEnd"] - w["end"] > .30001 for w in words):
+        if manifest["policy"]["unitPolicy"] in DRIFT_POLICIES and any(w["rawEnd"] - w["end"] > .30001 for w in words):
             codes.add("gemini_large_trim")
         if any(w.get("onsetCorrection") for w in words):
             codes.add("gemini_shifted_onset")
@@ -609,6 +677,9 @@ def build_candidate(*, wav: Path, raw: Path, receipt: Path, out: Path, source_ur
     if _compact("".join(u["english"] for u in units)) != _compact(text):
         raise ValueError("transcription changed during segmentation")
     meta = {k: info[k] for k in ("model", "modelVersion", "audioSha256", "requestSha256", "responseSha256")}
+    repeat_id = next((w["wordId"] for w in words if w.get("zeroDurationRepeat")), None)
+    if repeat_id is not None:
+        meta["zeroDurationRepeatWordId"] = repeat_id
     package = resources.files(__package__)
     meta.update(receiptSha256=file_hash(receipt), audioFrames=frames, audioSeconds=round(frames / SAMPLE_RATE, 3),
                 windowStart=source["windowStart"], windowEnd=source["windowEnd"],
@@ -632,6 +703,7 @@ def build_candidate(*, wav: Path, raw: Path, receipt: Path, out: Path, source_ur
     validate_manifest(manifest)
     hints = boundary_hints(manifest)
     summary = {"units": len(units), "words": len(words), "duration": duration, "mediaSha256": source["mediaSha256"],
+               "zeroDurationRepeats": int(repeat_id is not None),
                "anchorManifestJsonSha256": json_hash(manifest), "boundaryHints": len(hints["units"]),
                "maxUnitSeconds": round(max(u["end"] - u["start"] for u in units), 3),
                "over12s": sum(u["end"] - u["start"] > MAX_UNIT for u in units),

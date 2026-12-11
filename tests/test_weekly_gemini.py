@@ -44,6 +44,10 @@ def native(driver, monkeypatch, tmp_path):
         text = "Hello Jackie. Can you pray? Go now."
         words = [{"word": word, "startOffset": f"{i}s", "endOffset": f"{i}.45s"}
                  for i, word in enumerate(text.split(), 1)]
+        if getattr(driver, "repeat", False):
+            words.insert(4, dict(word="you", startOffset="4.45s", endOffset="4.45s"))
+            words[5]["startOffset"] = "4.45s"
+            text = " ".join(w["word"] for w in words)
         parts = [{"audioTranscription": {"text": text, "words": words}}]
         return {"modelVersion": MODEL, "usageMetadata": {"promptTokenCount": 650, "candidatesTokenCount": 42},
                 "candidates": [{"finishReason": "STOP", "content": {"parts": parts}}]}
@@ -233,3 +237,18 @@ def test_replacing_approved_package_at_same_path_with_same_unit_count_cannot_res
     with pytest.raises(weekly_auto.StageError, match="英文包已改变"):
         driver.stage_l2_start(record)
     assert len(native) == 1 and "sfa.py" not in driver.run_command.calls
+
+
+def test_untimed_repeat_can_be_heard_but_not_approved(driver, native):
+    driver.repeat = True
+    record = start(driver)
+    name = record["production"]
+    assert record["stages"]["wait.review"]["state"] == "waiting", record.get("failure")
+    gate = driver.store.descriptor(name, "l1.english-review", REVIEWER)
+    row = gate["data"]["rows"][1]
+    assert row["english"] == "Can you you pray?"
+    assert "仅供复听" in " ".join(row["boundary"])
+    record = approve(driver, record)
+    assert not (driver.source_run(record) / "layer1" / "english-source.json").exists()
+    assert record["state"] != "layer1_ready"
+    assert len(native) == 1

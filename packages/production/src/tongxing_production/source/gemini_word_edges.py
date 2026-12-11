@@ -454,3 +454,190 @@ def adjacent_onset(word, following, levels, threshold):
                       and max(head[:j]) < 2.5 * threshold), None)
         if onset is not None:
             following.update(start=(b+onset-4)/100, onsetCorrection="quiet_lead")
+
+
+def _quiet_landing(rms, low, local, peak, minimum, hiss, end):
+    """Find a sustained loss of voiced energy, allowing sparse noise in the gap."""
+    quiet = max(8., min(.20 * local, .28 * peak))
+    floor = max(8., min(.11 * local, .18 * peak))
+    for j in range(max(7, minimum), min(end - 16, len(rms) - 26, 140)):
+        # Require an audible lead-in and a drop in both broad and low bands.
+        if (sum(v >= quiet for v in rms[j-7:j]) < 3
+                or max(low[max(0, j-16):j]) < (.10 * peak)**2
+                or sum(v >= floor**2 for v in low[j:j+36]) > 2
+                or sum(v >= quiet for v in rms[j:j+36]) > 7
+                or max(rms[j+4:j+33]) > max(.45 * local, .75 * peak)):
+            continue
+        # Do not strand a resumed vowel or a separate consonant release.
+        if any(sum(v > max(quiet, .21 * peak)**2 for v in low[k:k+6]) >= 5
+               for k in range(j+36, min(end-4, j+60))):
+            continue
+        if hiss and any(sum(hiss[k:k+7]) >= 4 for k in range(j, min(j+50, end-4))):
+            continue
+        if j+8 <= end - (22 if hiss else 12):
+            return j + 8
+    return None
+
+
+def _late_release(rms, low, diff, local, hiss, end, raw, syllables):
+    """Only recover a narrow, sustained hiss or a continuing voiced syllable."""
+    size = len(rms)
+    if end < 4 or size-end < 14 or end > 120:
+        return None
+    if hiss and raw > 24:
+        first = next((k for k in range(max(0, end-4), min(end+32, size-10))
+                      if sum(hiss[k:k+7]) >= 5), None)
+        if first is not None:
+            last = first
+            while last < size-4 and any(hiss[last:last+5]):
+                last += 1
+            if (last+2 >= end+10 and last+2 <= size-5 and sum(hiss[first:last]) >= .55 * (last-first)
+                    and sum(diff[first:last]) >= 1.8**2 * sum(x*x for x in rms[first:last])
+                    and max(rms[first:last]) < local and max(rms[last:last+7]) < .24 * local
+                    and (first < end+12 or max(rms[end:first]) < .25 * local)):
+                return last+2
+    if end >= 60 or end > raw or size-end < 30 or (syllables < 2 and raw > 24):
+        return None
+    threshold = max(9., .10 * local)
+    voiced = [v > threshold and lo > (.45*v)**2 for v, lo in zip(rms, low)]
+    if not any(sum(voiced[k:k+6]) >= 5 for k in range(end, min(end+9, size-7))):
+        return None
+    stop = next((k for k in range(end+5, min(end+56, size-12))
+                 if max(rms[k:k+10]) < threshold), None)
+    if stop and stop >= end+12 and sum(voiced[end:stop]) >= .6 * (stop-end):
+        return stop+4
+    return None
+
+
+def _weak_word_pause(rms, low, diff, local, minimum):
+    """A soft vowel followed by air may never reach the global speech gate."""
+    if max(rms[:20]) < max(12., .08 * local):
+        return None
+    for j in range(max(8, minimum), min(len(rms)-13, 70)):
+        if (max(low[max(0, j-11):j]) < max(8., .08*local)**2
+                or max(rms[j:]) > .32*local or max(rms[j:j+12]) > .18*local
+                or max(low[j:]) > min(.10*local, .35*max(rms[:j]))**2
+                or sum(low[j:]) > .5**2 * sum(v*v for v in rms[j:])):
+            continue
+        if any(sum(d > (1.4*v)**2 and v > .055*local for d, v in zip(diff[k:k+6], rms[k:k+6])) >= 4
+               for k in range(j, len(rms)-2)):
+            continue
+        return j+6
+    return None
+
+
+def _room_transition(rms, low, diff):
+    """Find a short voiced attack giving way to several seconds of diffuse sound."""
+    for j in range(10, 31, 5):
+        if sum(low[:j]) <= .48**2 * sum(v*v for v in rms[:j]):
+            continue
+        for k in range(j, len(rms)-9, 10):
+            power = sum(v*v for v in rms[k:k+10])
+            if (sum(low[k:k+10]) >= .45**2 * power
+                    or not .72**2 * power < sum(diff[k:k+10]) < 1.13**2 * power):
+                break
+        else:
+            return j+8
+    return None
+
+
+def _release_fall(rms, low, diff, local, peak, raw, fricative):
+    """Reclaim padding after a measured release, never through a sustained hiss."""
+    end = len(rms)
+    if fricative:
+        high = [x if d > (1.4*x)**2 else 0 for d, x in zip(diff, rms)]
+        tail = sorted(high[-35:])
+        level = tail[int(.85 * (len(tail)-1))]
+        if level > max(10., local * .06):
+            stop = next((k+1 for k in range(end-1, max(4, end-18), -1)
+                         if high[k] > .55 * level), None)
+            if (stop and stop <= end-3 and sum(v > level*.7 for v in high[stop-6:stop]) >= 3
+                    and max(rms[stop:]) < level*.93 and max(low[stop:]) < (.36*level)**2):
+                return stop+1
+    if raw < end and end >= 24 and not fricative:
+        threshold = min(.32 * local, .36 * peak)
+        stop = next((j+1 for j in range(end-1, 4, -1) if rms[j] >= threshold), None)
+        if (stop and end-stop >= 9 and stop > raw and max(diff[stop:]) < (threshold*1.2)**2):
+            return stop+4
+    return None
+
+
+def settle_tail(word, next_start, levels, local, audio):
+    """Check the remaining tail once, after the short-window detectors.
+
+    Search for a landing in the first 2.1 seconds. Inspect the remaining
+    audio before accepting a long trim, including a change in room sound.
+    """
+    a, b, e = (round(word[k]*100) for k in ("start", "rawEnd", "end"))
+    stop = min(len(levels), round(next_start*100), a+210)
+    if (local <= 0 or b > len(levels) or b <= a or e-a < 4 or stop-a < 24
+            or word.get("tailCorrection") in ("background", "shared_pause")):
+        return
+    raw, end = b-a, min(e, stop)-a
+    rms = levels[a:stop]
+    head = sorted(rms[:min(40, raw)])
+    peak = head[int(.90 * (len(head)-1))]
+    if peak < max(15., .08 * local):
+        return
+    text = re.sub("[^a-z]", "", word["text"].lower())
+    syllables = max(1, len(re.findall("[aeiouy]+", text.removesuffix("e"))))
+    low, diff = _bands(audio, a, stop)
+    hiss = []
+    if re.search(r"(?:[szx]|[csz]e|sh|ch|ge)$", text):
+        floor = max(7., min(.065 * local, .12 * peak))
+        hiss = [d > (1.43*v)**2 and v >= floor for d, v in zip(diff, rms)]
+    target = None
+    room = False
+    if raw >= 55 and e <= b and end >= 30:
+        target = _quiet_landing(rms, low, local, peak, syllables*10, hiss, end)
+    if target is None and raw >= 65 and 24 <= end <= 160 and e <= b:
+        target = _weak_word_pause(rms[:end], low[:end], diff[:end], local, syllables*10)
+    if target is None and 200 < e-a <= 600 and e <= b and syllables == 1 and not hiss:
+        room_low, room_diff = _bands(audio, a, e)
+        target = _room_transition(levels[a:e], room_low, room_diff)
+        room = target is not None
+    if target is None and e <= stop:
+        target = _late_release(rms, low, diff, local, hiss, end, raw, syllables)
+    if target is None and 14 <= e-a <= stop-a and not word.get("releaseMarginMs"):
+        target = _release_fall(rms[:end], low[:end], diff[:end], local, peak, raw,
+                               re.search(r"(?:[szxf]|[csz]e|sh|ch|th|st|ge)$", text))
+    if target is None or target < 10:
+        return
+    proposed = (a+target)*10
+    native = round(word["rawEnd"]*1000)
+    if not room and proposed < round(word["end"]*1000) - 300:
+        # An isolated 10 ms click can be ignored, a second voiced phrase cannot.
+        tail = levels[a+target:e-10]
+        if any(min(tail[i:i+10]) > .5*local for i in range(0, len(tail)-9, 5)):
+            return
+        if any(min(tail[i:i+3]) > .6*local and max(tail[i-12:i-2]) < .1*local
+               for i in range(12, len(tail)-2)):
+            return
+    if proposed > native:
+        short = round((word["rawEnd"] - word["rawStart"]) * 1000) <= 240
+        # Beyond 300 ms never use the limit as a cut through a syllable.
+        limit = SHORT_WORD_LIMIT_MS if short else NORMAL_LIMIT_MS
+        proposed = min(proposed, round(next_start*1000)-GUARD_MS, native+limit)
+        if proposed < (a+target-6)*10 or proposed <= native:
+            return
+        if proposed > native + NORMAL_LIMIT_MS and proposed > round(word["end"]*1000):
+            # As with short_release, don't claim a longer extension unless
+            # there's an additional 150 ms of quiet before the next word.
+            landing = rms[target:target+15]
+            if len(landing) < 15 or max(landing) >= max(9., .10*local):
+                return
+    if proposed == round(word["end"]*1000):
+        return
+    word["end"] = proposed/1000
+    for key in ("releaseMarginMs", "extendedTail", "tailCorrection"):
+        word.pop(key, None)
+    if proposed > native:
+        word["extendedTail"] = True
+        if proposed > native + NORMAL_LIMIT_MS:
+            word["tailCorrection"] = "short_release"
+    elif proposed < native:
+        word["tailCorrection"] = "quiet_decay"
+    if room:
+        word["tailHint"] = "gemini_background"
+    elif word.get("tailHint") != "gemini_background":
+        word["tailHint"] = "gemini_recovered_tail" if target > end else "gemini_weak_tail"
