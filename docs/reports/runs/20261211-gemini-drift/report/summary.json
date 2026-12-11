@@ -1,0 +1,482 @@
+{
+  "schemaVersion": "gemini-v5-development-replay-v1",
+  "policy": "gemini-verbatim-clauses-v5",
+  "commit": "ef9ad4dee00be95024cd6bd1a5daa4baba76abcb",
+  "parent": "ae2812ce671e18b74b09d378eca094f322f091f7",
+  "model": "gemini-transcribe-1",
+  "languageCodes": [
+    "en-US"
+  ],
+  "newCalls": 0,
+  "newUploads": 0,
+  "incrementalModelCostUsd": 0,
+  "ruleFreezeAt": "2026-12-11T22:32:42.872+00:00",
+  "ruleFreezeSha256": "64d9cf5dead92a3aac614959693526eed1a5862c5e2c468287c49a81f117bc17",
+  "ruleHashes": {
+    "gemini_layer1.py": "b21f8d6f46060f2192250bc15d06013bae8e7a513d2ee112fd60dc723f4cfb75",
+    "gemini_word_edges.py": "1fb326e2167e23c9cf41ea6d26407d10d099d94afd54008074fe991759edce8e",
+    "english_boundaries.py": "2142d82e6f46514d19942384a6f2b4eebb223f59ad5b8c134805e487d8056ba2",
+    "l1_review_rows.py": "9f4226048671af05c2a39213faee0758c4224ea92c11ff977eb415e07d74eb86",
+    "compare_layer1_edges.py": "9b644b343e4c1f45babc4642c1b60c369f81aee30266ee543a88bf7216d082db",
+    "audit_layer1.py": "6dfb9df863279a5e7ff83a8e448b4a93c510c7c1c4fc5ed09b02c7daec2103e6",
+    "audit_weekly.py": "67d3d643857ebfbe38f9265f8cd6facddbc91a98dc286186d12838369356731e",
+    "replay_layer1.py": "3602ad665ead123c96078d5ecda6074fb967e4f00e4916c3c856bcd1b970d7b2",
+    "listen_layer1.py": "d2f373291dacc0846235ce4d0d215dd6210d41cb06aaecf399e5ce8b74af5d72",
+    "validation.py": "64d3d04e5d5cc0364778bc92a2b67a38256ded65d6710db7d3277630981d853d",
+    "verify.py": "51668d8ae4d994126b8c5af2a35dc0430b3691e12d16920d290d8b6870c455a8"
+  },
+  "fixedCohort": "same complete final word with both original edges guarded and mapped, missing counts as failure",
+  "thresholdMsInclusive": 200,
+  "guardSeconds": 0.75,
+  "allDevelopmentSamples": true,
+  "independentValidation": false,
+  "humanApproval": false,
+  "productionEligible": false,
+  "unitGroupingChanged": false,
+  "wordStreamChanged": false,
+  "checks": {
+    "testFiles": 6,
+    "tests": 130,
+    "subtests": 835
+  },
+  "series": [
+    {
+      "episode": "2026-09-27",
+      "reference": "MFA",
+      "fixedFrom": "v2",
+      "words": 5497,
+      "units": 429,
+      "changedOffsets": 8,
+      "fixedEnd": {
+        "total": 363,
+        "v4": 338,
+        "v5": 346,
+        "rateV5": 0.953168,
+        "recovered": 8,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 285.0,
+        "p95V5": 200.0
+      },
+      "fixedStart": {
+        "total": 362,
+        "v4": 340,
+        "v5": 340,
+        "rateV5": 0.939227,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 220.0,
+        "p95V5": 220.0
+      },
+      "extraEnd": {
+        "total": 8,
+        "v4": 7,
+        "v5": 7,
+        "rateV5": 0.875,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 1496.0,
+        "p95V5": 1496.0
+      },
+      "allMatchedEnds": {
+        "total": 371,
+        "v4": 345,
+        "v5": 353,
+        "rateV5": 0.951482,
+        "recovered": 8,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 290.0,
+        "p95V5": 200.0
+      },
+      "strictlyUnder200": 343,
+      "over200Early": 2,
+      "over200Late": 15,
+      "over1000": 9,
+      "agreement": {
+        "approved": 420,
+        "candidate": 429,
+        "hits": 372,
+        "precision": 0.867133,
+        "recall": 0.885714,
+        "unmappedApproved": 4,
+        "unmappedCandidate": 5
+      },
+      "wer": 0.012937,
+      "driftUnits": 0,
+      "ambiguousReleases": 1,
+      "gapSeconds": [
+        4.34
+      ],
+      "over12": 0,
+      "slicesVerified": 429,
+      "contextsVerified": 429,
+      "seconds": 3.622,
+      "v4CandidateSha256": "5410bef4d69ce682d0d8bd829208a4b660500eaba8d7293a198072a13ead19a7",
+      "v5CandidateSha256": "dff48d87f8115ee3758ccb39d293c7fa33f23ac54e0bf1d0757ada9269b8a7a9",
+      "responseSha256": "fad839a2695a8b47a75e2e0b59c25c3408b337e0f146b0a5657fa86591526726",
+      "audioSha256": "63fab3937ddd4d8eb53bfd8fa62225227692160590a12ef3eabcda541af7c195",
+      "auditSha256": "535fd947d2fc0349026deb640e4a8785a166a5cb0303c30eaeffc2703ea07775",
+      "withoutGuard": [
+        347,
+        364
+      ],
+      "withoutSplitOrRelabeledWords": [
+        346,
+        363
+      ]
+    },
+    {
+      "episode": "2026-10-04",
+      "reference": "MFA",
+      "fixedFrom": "v2",
+      "words": 5678,
+      "units": 464,
+      "changedOffsets": 14,
+      "fixedEnd": {
+        "total": 397,
+        "v4": 366,
+        "v5": 378,
+        "rateV5": 0.952141,
+        "recovered": 12,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 372.0,
+        "p95V5": 200.0
+      },
+      "fixedStart": {
+        "total": 396,
+        "v4": 379,
+        "v5": 379,
+        "rateV5": 0.957071,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 162.5,
+        "p95V5": 162.5
+      },
+      "extraEnd": {
+        "total": 4,
+        "v4": 3,
+        "v5": 3,
+        "rateV5": 0.75,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 1787.0,
+        "p95V5": 1787.0
+      },
+      "allMatchedEnds": {
+        "total": 401,
+        "v4": 369,
+        "v5": 381,
+        "rateV5": 0.950125,
+        "recovered": 12,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 380.0,
+        "p95V5": 200.0
+      },
+      "strictlyUnder200": 374,
+      "over200Early": 4,
+      "over200Late": 15,
+      "over1000": 14,
+      "agreement": {
+        "approved": 474,
+        "candidate": 464,
+        "hits": 406,
+        "precision": 0.875,
+        "recall": 0.85654,
+        "unmappedApproved": 8,
+        "unmappedCandidate": 6
+      },
+      "wer": 0.017299,
+      "driftUnits": 1,
+      "ambiguousReleases": 0,
+      "gapSeconds": [
+        10.04,
+        4.76,
+        5.76
+      ],
+      "over12": 0,
+      "slicesVerified": 464,
+      "contextsVerified": 464,
+      "seconds": 3.649,
+      "v4CandidateSha256": "4a7d225e04bff676ab2fce3a5c47da08c7e8116f1618ecdbd8b40f382ce7c9f7",
+      "v5CandidateSha256": "d0be5ed4c000f99637b6953d292d2eb8d64f600e71ea3d63d5d92aab7ae8473a",
+      "responseSha256": "f97886edd4910acef88be5c60b6d71fa3f44ae81bbc76abc6eaf4299ee84bcd0",
+      "audioSha256": "b0ac69d2a4ba0dcffa98786626f48ee71b911bbe4e38898f157fd54292165446",
+      "auditSha256": "731ec1123bb3f60cc64dd577055abc9bca61332b011713949ece507864020674",
+      "withoutGuard": [
+        379,
+        399
+      ],
+      "withoutSplitOrRelabeledWords": [
+        376,
+        395
+      ]
+    },
+    {
+      "episode": "2026-11-08",
+      "reference": "MFA",
+      "fixedFrom": "v1",
+      "words": 6207,
+      "units": 484,
+      "changedOffsets": 5,
+      "fixedEnd": {
+        "total": 193,
+        "v4": 187,
+        "v5": 187,
+        "rateV5": 0.968912,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 160.0,
+        "p95V5": 160.0
+      },
+      "fixedStart": {
+        "total": 185,
+        "v4": 182,
+        "v5": 182,
+        "rateV5": 0.983784,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 148.0,
+        "p95V5": 148.0
+      },
+      "extraEnd": {
+        "total": 87,
+        "v4": 85,
+        "v5": 85,
+        "rateV5": 0.977011,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 130.0,
+        "p95V5": 124.0
+      },
+      "allMatchedEnds": {
+        "total": 280,
+        "v4": 272,
+        "v5": 272,
+        "rateV5": 0.971429,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 150.5,
+        "p95V5": 150.0
+      },
+      "strictlyUnder200": 187,
+      "over200Early": 0,
+      "over200Late": 6,
+      "over1000": 1,
+      "agreement": {
+        "approved": 460,
+        "candidate": 484,
+        "hits": 417,
+        "precision": 0.86157,
+        "recall": 0.906522,
+        "unmappedApproved": 13,
+        "unmappedCandidate": 14
+      },
+      "wer": 0.02547,
+      "driftUnits": 0,
+      "ambiguousReleases": 0,
+      "gapSeconds": [
+        3.26,
+        2.36,
+        2.94
+      ],
+      "over12": 0,
+      "slicesVerified": 484,
+      "contextsVerified": 484,
+      "seconds": 4.766,
+      "v4CandidateSha256": "c8d982be80cd971f3458adef0aec4821ea156f0668b0d70c4c11905507d389df",
+      "v5CandidateSha256": "92f5c4ba48bc7bd94dd3f96d5c288fbc264715b1ec18647ad6bc7a381564cdfc",
+      "responseSha256": "f5b3081c4a44b9c3ccb18fb807a6cdfd52c3bf76f2a4c0d48d2d91e672e7a655",
+      "audioSha256": "27946c1ffe33387c7db646107aacf66cc67bd74c81a4303096845d2ce5333232",
+      "auditSha256": "cbcc5b9e945d701f8fbcfb3c7f41ad914614edeff673fc794b43ab70d0a1b815"
+    },
+    {
+      "episode": "2026-11-29",
+      "reference": "WhisperX",
+      "fixedFrom": "v2",
+      "words": 5164,
+      "units": 386,
+      "changedOffsets": 7,
+      "fixedEnd": {
+        "total": 170,
+        "v4": 162,
+        "v5": 162,
+        "rateV5": 0.952941,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 166.75,
+        "p95V5": 166.75
+      },
+      "fixedStart": {
+        "total": 171,
+        "v4": 165,
+        "v5": 165,
+        "rateV5": 0.964912,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 157.0,
+        "p95V5": 157.0
+      },
+      "extraEnd": {
+        "total": 59,
+        "v4": 53,
+        "v5": 53,
+        "rateV5": 0.898305,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 294.4,
+        "p95V5": 294.4
+      },
+      "allMatchedEnds": {
+        "total": 229,
+        "v4": 215,
+        "v5": 215,
+        "rateV5": 0.938865,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 241.4,
+        "p95V5": 241.4
+      },
+      "strictlyUnder200": 162,
+      "over200Early": 2,
+      "over200Late": 6,
+      "over1000": 2,
+      "agreement": {
+        "approved": 340,
+        "candidate": 386,
+        "hits": 301,
+        "precision": 0.779793,
+        "recall": 0.885294,
+        "unmappedApproved": 2,
+        "unmappedCandidate": 5
+      },
+      "wer": 0.021965,
+      "driftUnits": 2,
+      "ambiguousReleases": 0,
+      "gapSeconds": [
+        9.92
+      ],
+      "over12": 0,
+      "slicesVerified": 386,
+      "contextsVerified": 386,
+      "seconds": 4.032,
+      "v4CandidateSha256": "a126985071b9866fe027be8b22cef33aaba40a67c8450f0d9c9b35a3e2c717c8",
+      "v5CandidateSha256": "4b4d3d4d357c430ccd781b66b23b6250e77531578822ab12a318e111db21b095",
+      "responseSha256": "0f03a2373d2186d2380bd9425d4d0cd3daa40991d6d4c80c84184e7f1cee9930",
+      "audioSha256": "0b32437aaf594deedecd7b624ce16199c2cc21cec5b1f0eb4b73b6670f608128",
+      "auditSha256": "308fe6f486b2d0300bc59b32f6cfedf09e5689c7fe485df456ea420f4bd7762d",
+      "withoutGuard": [
+        273,
+        293
+      ],
+      "withoutSplitOrRelabeledWords": [
+        162,
+        170
+      ]
+    },
+    {
+      "episode": "2026-12-06",
+      "reference": "WhisperX",
+      "fixedFrom": "v2",
+      "words": 5828,
+      "units": 484,
+      "changedOffsets": 4,
+      "fixedEnd": {
+        "total": 289,
+        "v4": 275,
+        "v5": 275,
+        "rateV5": 0.951557,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 199.2,
+        "p95V5": 199.2
+      },
+      "fixedStart": {
+        "total": 286,
+        "v4": 275,
+        "v5": 275,
+        "rateV5": 0.961538,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 144.25,
+        "p95V5": 144.25
+      },
+      "extraEnd": {
+        "total": 33,
+        "v4": 30,
+        "v5": 30,
+        "rateV5": 0.909091,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 247.2,
+        "p95V5": 247.2
+      },
+      "allMatchedEnds": {
+        "total": 322,
+        "v4": 305,
+        "v5": 305,
+        "rateV5": 0.947205,
+        "recovered": 0,
+        "regressed": 0,
+        "missing": 0,
+        "p95V4": 204.75,
+        "p95V5": 204.75
+      },
+      "strictlyUnder200": 274,
+      "over200Early": 4,
+      "over200Late": 10,
+      "over1000": 4,
+      "agreement": {
+        "approved": 413,
+        "candidate": 484,
+        "hits": 373,
+        "precision": 0.770661,
+        "recall": 0.903148,
+        "unmappedApproved": 4,
+        "unmappedCandidate": 7
+      },
+      "wer": 0.016652,
+      "driftUnits": 3,
+      "ambiguousReleases": 0,
+      "gapSeconds": [
+        4.79,
+        3.4,
+        6.54
+      ],
+      "over12": 0,
+      "slicesVerified": 484,
+      "contextsVerified": 484,
+      "seconds": 4.419,
+      "v4CandidateSha256": "f4e38b48931a0c8473a662eafe82e1b48012f280c38291a755ab27900b24fc8e",
+      "v5CandidateSha256": "e04e13bcdd1de6ffce0a2a60b249da76e696f6a8a486b0d61cb9d8cd802d0bd3",
+      "responseSha256": "099a1d93d10fa2f3b87ded984fda48bcf57ffd7f13f001376d9603ead04ca51a",
+      "audioSha256": "11a58c966633b1ff48f9c3eae5643d972523d339c2cdb608e963ed6753594bf1",
+      "auditSha256": "60582c749423ad97a88054ded147db5a5a250b1b330b04bc1e114bb7a67e755c",
+      "withoutGuard": [
+        344,
+        369
+      ],
+      "withoutSplitOrRelabeledWords": [
+        274,
+        287
+      ]
+    }
+  ]
+}

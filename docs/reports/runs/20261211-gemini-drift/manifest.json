@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-drift",
+  "runs": [
+    {
+      "label": "report",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-drift-20261211/report",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "report",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 301,
+      "truncated": false,
+      "sha256": "c86fa6653096ffbfdec984aad91c545a118336e32259cbf23883026d4f8210b5",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 13155,
+      "truncated": false,
+      "sha256": "2a62d6b3f84185114d5b2d379d81c67e9fe3a3f4e444b1521055b3b5d67ab43d",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 294,
+      "truncated": false,
+      "sha256": "6f288c0675ad365caf3a783b91355ebce1fb986e620353d94d3ef370ece8c3f6",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}
