@@ -78,6 +78,15 @@ Codex CLI 的 `exec --json` 只输出完整消息，不输出逐 token 时间，
 | Qwen3.5 4B Base BF16 | 26.174 | 27.919 | [完整报告](../data/benchmarks/live-sermon-translation-v1/runs/macbook-text-baselines/qwen35-4b-base-bf16-ollama-full-20260903/report.md) |
 | Qwen3.5 9B Base BF16 | 17.110 | 14.431 | [完整报告](../data/benchmarks/live-sermon-translation-v1/runs/macbook-text-baselines/qwen35-9b-base-bf16-ollama-full-20260903/report.md) |
 
+### 2026-12-11 Qwen4-35B-A3B（MLX，4-bit 纯文本）
+
+| 模型 | 路径 | 口径 | 吞吐 | 证据 |
+|---|---|---|---:|---|
+| Qwen4-35B-A3B 4-bit | MacBook／MLX server | decode（两次探针） | **35.553 / 38.393 tok/s** | [运行报告](reports/runs/20261211-qwen4-35b-a3b-mlx/INDEX.md) |
+| Qwen4-35B-A3B 4-bit | MacBook／MLX server | 端到端（含 prefill，239 段） | 28.90 tok/s | 同上 |
+
+decode 行来自 `mlx_lm.generate` 自报的 Generation tokens-per-second，与上表 Ollama 的 eval-duration 口径最接近，但仍是不同运行时；端到端行是 29,382 completion token ÷ 1,016.737 秒墙钟，含 prefill 和请求开销，不能与 decode 行混排。
+
 ## 未记录或仅为目标值
 
 - Codex CLI 纯生成 TPS：仓库没有任何记录，`codex exec --json` 也无法提供。

@@ -1,0 +1,61 @@
+{
+  "artifactSha256": "3feaf33990caf4d55569ab8181b32b707c200288d56fa3988ea500b74be5efa6",
+  "backend": "openai-chat",
+  "baseUrl": "http://127.0.0.1:8080/v1",
+  "hardwareProfileId": "macbook-pro-m1-max-64gb-v1",
+  "maxTokens": 1024,
+  "model": "/Users/jonathan_jing/models/qwen4-35b-a3b-4bit-text",
+  "modelId": "Qwen/Qwen4-35B-A3B",
+  "promptProfile": "sermon-a0",
+  "promptSha256": "be94463120a3b7affdee2afae398ef7183877834581c221b6fd563f8a8645d1e",
+  "promptVersion": "macbook-sermon-a0-chat-v1",
+  "referenceUsedForGeneration": false,
+  "repeatPenalty": 1.0,
+  "revision": "c93e56b88723",
+  "runtimeFingerprint": "mlx 0.32.5; mlx-lm 0.32.3.dev27+g7b35ab571; mlx-community/Qwen4-35B-A3B-4bit-text@a273992c21ffb7ce7fdfd67c360a6497d5bb364f; chat_template enable_thinking=false",
+  "schemaVersion": "live-sermon-macbook-text-run-identity-v1",
+  "seed": 42,
+  "selectedSegmentIds": [
+    "8u9B8u_5ISI_seg_0001",
+    "8u9B8u_5ISI_seg_0002",
+    "8u9B8u_5ISI_seg_0003",
+    "8u9B8u_5ISI_seg_0004",
+    "8u9B8u_5ISI_seg_0005",
+    "8u9B8u_5ISI_seg_0006",
+    "8u9B8u_5ISI_seg_0007",
+    "8u9B8u_5ISI_seg_0008",
+    "8u9B8u_5ISI_seg_0009",
+    "8u9B8u_5ISI_seg_0010"
+  ],
+  "sources": [
+    {
+      "path": "data/benchmarks/live-sermon-translation-v1/reference/8u9B8u_5ISI/segments.en.reference.jsonl",
+      "segmentCount": 49,
+      "sha256": "b800e37f09e2e760200528fb2bfdd67840040023b9489f84fcad38a57d6590c1"
+    },
+    {
+      "path": "data/benchmarks/live-sermon-translation-v1/reference/hAWaaBVaMzY/segments.en.reference.jsonl",
+      "segmentCount": 56,
+      "sha256": "a45da5b536b549021a33c85d7bcf525bcb04549a831d208c30699ffcf2154f0c"
+    },
+    {
+      "path": "data/benchmarks/live-sermon-translation-v1/reference/hoeJTwl-EJg/segments.en.reference.jsonl",
+      "segmentCount": 57,
+      "sha256": "46fcd8a1a0868d4f7069c174264939b239b8634897716d13dd5a706131a07104"
+    },
+    {
+      "path": "data/benchmarks/live-sermon-translation-v1/reference/qvImKpmvgaM/segments.en.reference.jsonl",
+      "segmentCount": 39,
+      "sha256": "aeec58d6e74d124511f427ef1290b4885a01693f1147faed8f32b817c2247ee2"
+    },
+    {
+      "path": "data/benchmarks/live-sermon-translation-v1/reference/z_UoOx-6mz4/segments.en.reference.jsonl",
+      "segmentCount": 38,
+      "sha256": "5ccbb6643fda88fabed7431028034b895e58d811a1e00e6edee8443b30ec7e0e"
+    }
+  ],
+  "stop": null,
+  "temperature": 0.0,
+  "topK": 1,
+  "topP": 1.0
+}

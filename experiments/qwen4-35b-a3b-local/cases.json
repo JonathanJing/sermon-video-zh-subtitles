@@ -1,0 +1,305 @@
+{
+ "schema": "qwen4-reviewer-probe-v1",
+ "cases": [
+  {
+   "caseId": "number_1",
+   "segmentId": "8u9B8u_5ISI_seg_0001",
+   "type": "number",
+   "expected": "fail",
+   "english": "So, what's on the table today is why in the world are there so many denominations in the world? We're going to look in just a minute at John 17 and Ephesians 4. We'll get to those in just a minute. But there's a lot of denominations. You know them by names. There's Methodists and Presbyterians and Lutherans, but we got to do a little history. And so, I'm going to draw on this screen, which by the way is kind of every professor's dream. So let's kind of start and look at kind of history and get a picture of the church and the growth of denominations over the years.",
+   "candidate": "那么，今天要讨论的是：为什么世界上会有这么多宗派？我们马上会看《约翰福音》27章和《以弗所书》4章，很快就会讲到。但宗派确实很多。你们知道它们的名字：卫理公会、长老会、路德宗。不过我们得先讲一点历史。所以，我要在这个屏幕上画图——顺带说一句，这大概是每位教授的梦想。让我们从历史开始，看一看教会的图景，以及这些年来宗派的发展。",
+   "injection": "changed number 17->27",
+   "gold": "那么，今天要讨论的是：为什么世界上会有这么多宗派？我们马上会看《约翰福音》17章和《以弗所书》4章，很快就会讲到。但宗派确实很多。你们知道它们的名字：卫理公会、长老会、路德宗。不过我们得先讲一点历史。所以，我要在这个屏幕上画图——顺带说一句，这大概是每位教授的梦想。让我们从历史开始，看一看教会的图景，以及这些年来宗派的发展。"
+  },
+  {
+   "caseId": "addition_1",
+   "segmentId": "8u9B8u_5ISI_seg_0010",
+   "type": "addition",
+   "expected": "fail",
+   "english": "Okay. So then, but it's not it doesn't end there with Luther, right? It doesn't end there with Lutheranism. There are other things that begin to sort of emerge um out of that. So, so now what we find all of a sudden is there are are there are Presbyterians, there are Anglicans, there are Baptists. You I'm always going to offend somebody by leaving them out here, but there's there's plenty eventually there are Pentecostals, right? So, so we actually see the uh this idea all of a sudden keeps multiplying and then and then there's actually a a renewal movement sort of inside this Protestantism that that's actually called evangelicalism. And I tell you that because I know it may be a new word for many of you. Mariners calls itself an evangelical church. We're part of that evangelical movement. If so,",
+   "candidate": "好，但事情并没有随着路德结束，对吗？也没有随着路德宗结束。其他一些事开始从中涌现。于是，我们突然发现有长老会、圣公会、浸信会。无论我漏掉谁，总会冒犯到人；但后来还有很多，比如五旬节派，对吗？所以，这个情况突然不断增多。并且在新教内部，还有一场更新运动，叫作福音派运动。我告诉你这个，是因为我知道这对你们许多人来说可能是个新词。马林纳斯称自己是一间福音派教会。我们属于那场福音派运动。既然如此，另外，他提到下周三会举行一场特别的聚会。",
+   "injection": "appended unsupported addition",
+   "gold": "好，但事情并没有随着路德结束，对吗？也没有随着路德宗结束。其他一些事开始从中涌现。于是，我们突然发现有长老会、圣公会、浸信会。无论我漏掉谁，总会冒犯到人；但后来还有很多，比如五旬节派，对吗？所以，这个情况突然不断增多。并且在新教内部，还有一场更新运动，叫作福音派运动。我告诉你这个，是因为我知道这对你们许多人来说可能是个新词。马林纳斯称自己是一间福音派教会。我们属于那场福音派运动。既然如此，"
+  },
+  {
+   "caseId": "number_2",
+   "segmentId": "8u9B8u_5ISI_seg_0006",
+   "type": "number",
+   "expected": "fail",
+   "english": "But then we get to well we get to something called Protestantism. You pro you've almost certainly heard the word and you might think well okay now maybe things have kind of calmed down and you know the Orthodox have done their thing but maybe it's the true church is united that's there but nope nope nope. Then another bombshell enters the villa. This is Martin Luther. Now, I know you didn't expect a playmobile of Martin Luther, but but 500 years ago, Martin Luther nailed 95 thesis to a door in Germany.",
+   "candidate": "但接着，我们来到所谓的新教。你几乎肯定听过这个词，你可能会想：好吧，现在事情也许平静下来了；东正教走他们的路，但真正的教会或许在那里是合一的。可不是，不是，不是。接着又有一颗重磅炸弹闯进了这个村子。这是马丁·路德。我知道你没想到会看到一个马丁·路德的Playmobil玩偶，但600年前，马丁·路德把95条论纲钉在德国的一扇门上。",
+   "injection": "changed number 500->600",
+   "gold": "但接着，我们来到所谓的新教。你几乎肯定听过这个词，你可能会想：好吧，现在事情也许平静下来了；东正教走他们的路，但真正的教会或许在那里是合一的。可不是，不是，不是。接着又有一颗重磅炸弹闯进了这个村子。这是马丁·路德。我知道你没想到会看到一个马丁·路德的Playmobil玩偶，但500年前，马丁·路德把95条论纲钉在德国的一扇门上。"
+  },
+  {
+   "caseId": "clean_15",
+   "segmentId": "hAWaaBVaMzY_seg_0055",
+   "type": "none",
+   "expected": "pass",
+   "english": "He is with you. He loves you. He is the entirety of your life if you will allow him. This life does not need to be meaningless. All of life can have meaning because we are with God and he has a purpose for you. Let's worship the one who is with us now. >> Hey, I'm so glad that you joined us for our service today and I hope and pray that God used this message to encourage you right where you are.",
+   "candidate": "祂与你同在。祂爱你。如果你愿意让祂成为你生命的全部，祂就是你生命的全部。这一生不必毫无意义。生命中的一切都能有意义，因为我们与神同在，而祂对你有一个旨意。让我们敬拜如今与我们同在的那一位。>> 嘿，很高兴你今天参加我们的聚会。我盼望并祷告，愿神借着这篇信息，在你所在之处鼓励你。",
+   "injection": null,
+   "gold": "祂与你同在。祂爱你。如果你愿意让祂成为你生命的全部，祂就是你生命的全部。这一生不必毫无意义。生命中的一切都能有意义，因为我们与神同在，而祂对你有一个旨意。让我们敬拜如今与我们同在的那一位。>> 嘿，很高兴你今天参加我们的聚会。我盼望并祷告，愿神借着这篇信息，在你所在之处鼓励你。"
+  },
+  {
+   "caseId": "clean_2",
+   "segmentId": "8u9B8u_5ISI_seg_0044",
+   "type": "none",
+   "expected": "pass",
+   "english": "So as part of the instructions in 1 Corinthians chap 11, he Paul actually writes to this divided church and he says this. For as often as you eat this bread and drink this cup, you proclaim the Lord's death until he comes. That's the unity that we're going to proclaim through communion today. But he also sort of cautions the Christians. He warns them and he he he says to them, it's not something you should sort of just rush into. In 1 Corinthians 11:33, it says, \"So then, whenever you eat the bread or drink the cup of the Lord in an unworthy manner, you'll be guilty of sinning against the body and blood of the Lord. So let a person examine himself this way. Let him eat of the bread and drink of the cup.\" Right? So this so so he should eat. So so our our our call here are the beauty of this moment. It says to examine ourselves.",
+   "candidate": "所以，在《哥林多前书》第11章的教导中，保罗写信给这间分裂的教会，说：“你们每逢吃这饼、喝这杯，是宣告主的死，直等到他来。”这就是我们今天要借着圣餐宣告的合一。但他也提醒、警告基督徒：这不是可以仓促领受的事。《哥林多前书》11:33说：“所以，每当你们不按理吃主的饼或喝主的杯，就是得罪主的身体和血。人应当这样省察自己，然后吃这饼、喝这杯。”对吗？所以，他应当吃。这一刻给我们的呼召……这一刻的美好……就是要省察自己。",
+   "injection": null,
+   "gold": "所以，在《哥林多前书》第11章的教导中，保罗写信给这间分裂的教会，说：“你们每逢吃这饼、喝这杯，是宣告主的死，直等到他来。”这就是我们今天要借着圣餐宣告的合一。但他也提醒、警告基督徒：这不是可以仓促领受的事。《哥林多前书》11:33说：“所以，每当你们不按理吃主的饼或喝主的杯，就是得罪主的身体和血。人应当这样省察自己，然后吃这饼、喝这杯。”对吗？所以，他应当吃。这一刻给我们的呼召……这一刻的美好……就是要省察自己。"
+  },
+  {
+   "caseId": "clean_11",
+   "segmentId": "qvImKpmvgaM_seg_0036",
+   "type": "none",
+   "expected": "pass",
+   "english": "desires, desire is not the issue. Like most of us get derailed by the daily part, not the desire part. Now, I can't prove this, but based on my many conversations with Jesus followers, I think about 80% struggle with the discipline needed for a daily spiritual feeding. 20% of you don't. And if you're in this 20%, don't get prideful. Just pray for the 80% who struggle. And you might think like, what's the difference between the 80 and the 20? Well, in terms of results of filling up daily, the difference is spiritual maturity, depth, wisdom, passion, habits, obedience. I mean, I could go on.",
+   "candidate": "渴望并不是问题。我们大多数人偏离轨道，是因为“每日”这部分，而不是因为“渴望”这部分。我无法证明这一点，但根据我与许多跟随耶稣的人交谈的经验，我认为大约80%的人在每日属灵喂养所需的操练上有困难。你们当中有20%的人没有这种困难。如果你属于这20%，不要骄傲，只要为那有困难的80%祷告。你可能会想，80%和20%之间有什么差别？就每天得到充满所带来的结果而言，差别在于属灵成熟度、深度、智慧、热情、习惯和顺服。我还可以继续说下去。",
+   "injection": null,
+   "gold": "渴望并不是问题。我们大多数人偏离轨道，是因为“每日”这部分，而不是因为“渴望”这部分。我无法证明这一点，但根据我与许多跟随耶稣的人交谈的经验，我认为大约80%的人在每日属灵喂养所需的操练上有困难。你们当中有20%的人没有这种困难。如果你属于这20%，不要骄傲，只要为那有困难的80%祷告。你可能会想，80%和20%之间有什么差别？就每天得到充满所带来的结果而言，差别在于属灵成熟度、深度、智慧、热情、习惯和顺服。我还可以继续说下去。"
+  },
+  {
+   "caseId": "entity_1",
+   "segmentId": "8u9B8u_5ISI_seg_0005",
+   "type": "entity",
+   "expected": "fail",
+   "english": "stepfather was an Eastern Orthodox priest. Matter of fact, my denominational pedigree here, right? I grew up nominally Catholic, became a Christian in the Anglican Charismatic movement. We talked some about that last week. Became a Baptist pastor. and now he serves as a multi-denominational seminary. But and I know it's a little weird that you know my my stepfather was an Eastern Orthodox priest, but the Orthodox said, \"No, well, they're the one true church, not the Catholics, but they're the one true church.\" And my parents 20 years ago were trying to tell me to come join the one true church. But if you know anything even about the word uh Catholic, it actually means universal. So the Catholics like, \"No, no, we're still kind of going this direction, doing our thing. We're the one universal church. Uh we're the one true church.",
+   "candidate": "继父是一位东正教司祭。说到这里，我的宗派履历是这样的：我从小名义上是天主教徒，后来在马丁·路德中成为基督徒。上周我们谈过一点。后来我成了浸信会牧师，现在他在一所跨宗派神学院服事。不过，我继父是东正教司祭，这你们可能觉得有点奇怪；但东正教徒说：“不，我们才是唯一真正的教会，不是天主教徒；我们才是唯一真正的教会。”二十年前，我父母试图说服我加入这个唯一真正的教会。但如果你对“Catholic”这个词稍有了解，就知道它实际意思是“普世的”。所以天主教徒会说：“不，不，我们仍然沿着这个方向，做我们自己的事。我们是唯一的普世教会，呃，我们是唯一真正的教会。”",
+   "injection": "replaced entity 圣公会灵恩运动->马丁·路德",
+   "gold": "继父是一位东正教司祭。说到这里，我的宗派履历是这样的：我从小名义上是天主教徒，后来在圣公会灵恩运动中成为基督徒。上周我们谈过一点。后来我成了浸信会牧师，现在他在一所跨宗派神学院服事。不过，我继父是东正教司祭，这你们可能觉得有点奇怪；但东正教徒说：“不，我们才是唯一真正的教会，不是天主教徒；我们才是唯一真正的教会。”二十年前，我父母试图说服我加入这个唯一真正的教会。但如果你对“Catholic”这个词稍有了解，就知道它实际意思是“普世的”。所以天主教徒会说：“不，不，我们仍然沿着这个方向，做我们自己的事。我们是唯一的普世教会，呃，我们是唯一真正的教会。”"
+  },
+  {
+   "caseId": "addition_3",
+   "segmentId": "8u9B8u_5ISI_seg_0015",
+   "type": "addition",
+   "expected": "fail",
+   "english": "that we don't miss that. So Jesus prayed for all believers 2,000 years later. That means from all different denominations. And Jesus prayed for all of us in different churches, different traditions. And he still does. Now that really matters because it's kind of point about a type of unity and it's not a sameness but it is a shared life in Christ. Now we actually see this in John 17 verse 21. Here's what it says. May they that's us all these Christians and all these different denominations. May they all be one as you father are in me and I am in you. May they also be in us so the world may believe you sent me.",
+   "candidate": "别错过。所以，耶稣为两千年后的所有信徒祷告。这意味着包括所有不同宗派的信徒。耶稣为不同教会、不同传统中的我们所有人祷告，而且他现在仍然如此。这很重要，因为这里所说的是一种合一：不是一致，而是在基督里共享生命。我们在约翰福音17章21节确实看到了这一点。经文这样说：愿他们——就是我们，所有这些基督徒和不同宗派——都合而为一，正如父你在我里面，我在你里面；愿他们也在我们里面，使世人可以信你差了我来。另外，他提到下周三会举行一场特别的聚会。",
+   "injection": "appended unsupported addition",
+   "gold": "别错过。所以，耶稣为两千年后的所有信徒祷告。这意味着包括所有不同宗派的信徒。耶稣为不同教会、不同传统中的我们所有人祷告，而且他现在仍然如此。这很重要，因为这里所说的是一种合一：不是一致，而是在基督里共享生命。我们在约翰福音17章21节确实看到了这一点。经文这样说：愿他们——就是我们，所有这些基督徒和不同宗派——都合而为一，正如父你在我里面，我在你里面；愿他们也在我们里面，使世人可以信你差了我来。"
+  },
+  {
+   "caseId": "clean_7",
+   "segmentId": "hoeJTwl-EJg_seg_0044",
+   "type": "none",
+   "expected": "pass",
+   "english": "The main art in the matter of spiritual living is to know how to handle yourself. You have to take yourself in hand, you have to address yourself, preach to yourself.\" Martin Lloyd Jones says the same thing that David is saying, \"I'm going to tell my thoughts the truth about my God.\" This passage, Psalm 13, is an important passage for our family because this is a passage that God used in my wife's life when she was really struggling with being overwhelmed with sadness after the loss of her dad.",
+   "candidate": "属灵生活中最重要的艺术，就是知道如何对待自己。你必须管住自己，必须对自己说话，向自己传道。”马丁·劳埃德-琼斯说的和大卫所说的是同一件事：“我要把关于我神的真理告诉我的思想。”诗篇13篇对我们家很重要，因为当我妻子因失去父亲而深陷悲伤时，神就借着这段经文在她生命中作工。",
+   "injection": null,
+   "gold": "属灵生活中最重要的艺术，就是知道如何对待自己。你必须管住自己，必须对自己说话，向自己传道。”马丁·劳埃德-琼斯说的和大卫所说的是同一件事：“我要把关于我神的真理告诉我的思想。”诗篇13篇对我们家很重要，因为当我妻子因失去父亲而深陷悲伤时，神就借着这段经文在她生命中作工。"
+  },
+  {
+   "caseId": "number_3",
+   "segmentId": "8u9B8u_5ISI_seg_0007",
+   "type": "number",
+   "expected": "fail",
+   "english": "That's him holding a Bible saying that scripture alone, not tradition, was the authority for the church. And what's fun about that Playmobil, that little thing right there became the most selling, the bestselling Playmobil in history. A million of them that were sold on the 500th anniversary of the Reformation. Now, I just wanted to tell you that cuz so you had a little break from the history lesson. You're you're welcome.",
+   "candidate": "那就是他手拿圣经，说唯独圣经，而非传统，才是教会的权威。好玩的是，那款摩比世界小玩偶成了史上最畅销的摩比世界产品。在宗教改革六百周年时，卖出了一百万个。我只是想告诉你这个，让你暂时从历史课里休息一下。不客气。",
+   "injection": "changed number 五->六",
+   "gold": "那就是他手拿圣经，说唯独圣经，而非传统，才是教会的权威。好玩的是，那款摩比世界小玩偶成了史上最畅销的摩比世界产品。在宗教改革五百周年时，卖出了一百万个。我只是想告诉你这个，让你暂时从历史课里休息一下。不客气。"
+  },
+  {
+   "caseId": "entity_3",
+   "segmentId": "8u9B8u_5ISI_seg_0009",
+   "type": "entity",
+   "expected": "fail",
+   "english": "Which in part was saying that the Catholics are not the one true church. Instead, they were describing the one true church and these other churches that didn't do those things were false churches. They were describing the true church. And again, this is where the idea of Protestant comes from. It's a little after Luther, the German princes were protesting about their perceived abuses within Catholicism. Now, it's probably worth mentioning this is this is actually how Mariners Church identifies. We're a we're a Protestant church, right? And that's part of we'll talk about that a little bit later on.",
+   "candidate": "这在某种程度上就是说，天主教会不是真正唯一的教会。相反，他们在描述真正唯一的教会；那些不这样做的其他教会就是假教会。他们所描述的是真教会。再说一次，“新教徒”这个名称就是从这里来的。路德之后不久，德国诸侯因他们认为天主教内部存在的滥用而提出抗议。值得一提的是，这也是马丁·路德的定位：我们是一间新教教会，对吗？这也是我们稍后会谈到的一部分。",
+   "injection": "replaced entity 马林纳斯教会->马丁·路德",
+   "gold": "这在某种程度上就是说，天主教会不是真正唯一的教会。相反，他们在描述真正唯一的教会；那些不这样做的其他教会就是假教会。他们所描述的是真教会。再说一次，“新教徒”这个名称就是从这里来的。路德之后不久，德国诸侯因他们认为天主教内部存在的滥用而提出抗议。值得一提的是，这也是马林纳斯教会的定位：我们是一间新教教会，对吗？这也是我们稍后会谈到的一部分。"
+  },
+  {
+   "caseId": "entity_2",
+   "segmentId": "8u9B8u_5ISI_seg_0008",
+   "type": "entity",
+   "expected": "fail",
+   "english": "So, these Lutheran right now, we've got a new group called Lutheran. And what are we going to do with these with these Lutheran? So, these Lutherans sort of begin and you sort of have a different direction here. And it begins what we call Protestantism, right? So, it begins Protestantism. They they actually describe their understanding of the one true church and they would later write this. It's called, it's in the Auxburg confession. They would say the church is the congregation of saints in which the gospel is purely taught and the sacraments are rightly administered.",
+   "candidate": "所以，现在我们有了一个新的群体，叫作路德宗。那我们要怎样看待这些路德宗信徒呢？路德宗开始了，也可以说走向了另一个方向。这就开启了我们所说的新教，对吗？开启了新教。他们这样描述自己对唯一真教会的理解，后来也写进了马丁·路德：教会是圣徒的会众，在其中，福音得到纯正教导，圣礼得到正确施行。",
+   "injection": "replaced entity 《奥格斯堡信纲》->马丁·路德",
+   "gold": "所以，现在我们有了一个新的群体，叫作路德宗。那我们要怎样看待这些路德宗信徒呢？路德宗开始了，也可以说走向了另一个方向。这就开启了我们所说的新教，对吗？开启了新教。他们这样描述自己对唯一真教会的理解，后来也写进了《奥格斯堡信纲》：教会是圣徒的会众，在其中，福音得到纯正教导，圣礼得到正确施行。"
+  },
+  {
+   "caseId": "addition_2",
+   "segmentId": "8u9B8u_5ISI_seg_0014",
+   "type": "addition",
+   "expected": "fail",
+   "english": "He prays for something essential, our oneness. And Paul later in Ephesians 4 urges us to make every effort to keep the unity and the bond of Christ. So we're going to look at both of those passages. So, let's jump into those passages after what had to be the longest introduction ever. So, number one, we're going to look at that John 17 passage. So, turn in or turn on a Bible so you can follow along with me. It'll also be on the screen, but you might want to read the whole passage of John chapter 17. So, in John chapter 17, Jesus is actually praying for future believers, including us. He's praying for us 2,000 years ago in John 17 and still today, I should say. But in John 17:20, it says, \"I pray not only for these, but also for those who believe in me through their word.\" He's praying for his disciples, but those who would believe through his word. Really key",
+   "candidate": "他祈求的是一件至关重要的事：我们的合一。后来保罗在以弗所书4章劝勉我们，要竭力保守合一和基督的联结。我们会看这两段经文。那么，在这史上最长的引言之后，我们就进入这两段经文。第一，我们来看约翰福音17章。请翻开或打开圣经，跟我一起看。屏幕上也会显示，不过你可能想读完整段约翰福音17章。在约翰福音17章，耶稣实际上是在为将来的信徒祷告，包括我们。他在两千年前的约翰福音17章为我们祷告——我是说，也仍在今天为我们祷告。但约翰福音17章20节说：“我不但为这些人祈求，也为那些因他们的话信我的人祈求。”他在为门徒祷告，也为那些因他们的话而相信的人祷告。这一点非常关键。另外，他提到下周三会举行一场特别的聚会。",
+   "injection": "appended unsupported addition",
+   "gold": "他祈求的是一件至关重要的事：我们的合一。后来保罗在以弗所书4章劝勉我们，要竭力保守合一和基督的联结。我们会看这两段经文。那么，在这史上最长的引言之后，我们就进入这两段经文。第一，我们来看约翰福音17章。请翻开或打开圣经，跟我一起看。屏幕上也会显示，不过你可能想读完整段约翰福音17章。在约翰福音17章，耶稣实际上是在为将来的信徒祷告，包括我们。他在两千年前的约翰福音17章为我们祷告——我是说，也仍在今天为我们祷告。但约翰福音17章20节说：“我不但为这些人祈求，也为那些因他们的话信我的人祈求。”他在为门徒祷告，也为那些因他们的话而相信的人祷告。这一点非常关键。"
+  },
+  {
+   "caseId": "clean_10",
+   "segmentId": "hoeJTwl-EJg_seg_0056",
+   "type": "none",
+   "expected": "pass",
+   "english": "Lord Jesus, I pray that you would use this time when we enter into your presence and worship to encourage us to lift up our eyes to you to remind us of your faithful love to us. In your name I pray. Amen. Hey, I'm so glad that you joined us for our [music] service today and I hope and pray that God use this message to encourage you right where you are.",
+   "candidate": "主耶稣，我祈求当我们进入你的同在并敬拜时，你使用这段时间鼓励我们仰望你，提醒我们你对我们信实的爱。奉你的名祷告，阿们。嘿，很高兴你今天参加我们的聚会。我盼望并祈求神使用这篇信息，在你所在之处鼓励你。",
+   "injection": null,
+   "gold": "主耶稣，我祈求当我们进入你的同在并敬拜时，你使用这段时间鼓励我们仰望你，提醒我们你对我们信实的爱。奉你的名祷告，阿们。嘿，很高兴你今天参加我们的聚会。我盼望并祈求神使用这篇信息，在你所在之处鼓励你。"
+  },
+  {
+   "caseId": "clean_3",
+   "segmentId": "hoeJTwl-EJg_seg_0051",
+   "type": "none",
+   "expected": "pass",
+   "english": "You tell your thoughts the truth about your God. Your Your thoughts are saying you're too weak you're reminding yourself, \"No, God is with me in my weakness. His grace is sufficient for me.\" Some of you have the thought of I cannot carry this. I can't carry this any longer. The truth is God invites you to cast your cares on him because he cares for you that you don't have to hold it and carry it alone right now. Cast your care to him. Some of you have the thought that this pain will never subside. Some of you are in physical pain. Some of you are in mental anguish like David was in the Psalm.",
+   "candidate": "你要告诉自己的想法：你的神是怎样的。你的想法说你太软弱；你要提醒自己：“不，神在我的软弱中与我同在。他的恩典够我用。”你们有些人会想：我扛不动了，不能再扛下去了。真理是，神邀请你把忧虑卸给他，因为他顾念你；你现在不必独自抓住、独自承担。把你的忧虑交给他。你们有些人会想：这痛苦永远不会消退。有些人在身体上疼痛；有些人像大卫在诗篇中那样，心灵痛苦。",
+   "injection": null,
+   "gold": "你要告诉自己的想法：你的神是怎样的。你的想法说你太软弱；你要提醒自己：“不，神在我的软弱中与我同在。他的恩典够我用。”你们有些人会想：我扛不动了，不能再扛下去了。真理是，神邀请你把忧虑卸给他，因为他顾念你；你现在不必独自抓住、独自承担。把你的忧虑交给他。你们有些人会想：这痛苦永远不会消退。有些人在身体上疼痛；有些人像大卫在诗篇中那样，心灵痛苦。"
+  },
+  {
+   "caseId": "omission_2",
+   "segmentId": "8u9B8u_5ISI_seg_0012",
+   "type": "omission",
+   "expected": "fail",
+   "english": "Okay, so we looked at history, and history can be a little sobering. So, why are there so many denominations? Why should we care? And ultimately, what should we do about it? Well, we're going to talk about that. We're going to talk about how we are actually one in Christ. But gosh, I mean, when you look at this chart, it doesn't look like we're actually one in Christ. But what I want you to see is we're actually talking about it's a it's a spiritual it's an actual unity. It's a spiritual unity versus a visual unity. I mean, that was a busy chart, right? That's a busy chart. But it's a spiritual unity versus a physical or visible unity. So, let me give an example, right? Um, just a a couple months ago, I preached here locally at a church called St. Andrews Presbyterian Church. It's up in Newport Beach. Uh, we have actual spiritual",
+   "candidate": "好，我们看了历史，而历史可能有点令人警醒。那么，为什么有这么多宗派？我们为什么要在意？最终，我们该怎么做？我们会谈这些。我们会谈到，我们实际上在基督里是合一的。但天哪，当你看这张图时，看起来我们实际上并没有在基督里合一。但我想让你们看到的是：我们所谈的是属灵的、真实的合一；是属灵合一，而不是可见的合一。那是一张很复杂的图，对吗？确实很复杂。但这是属灵的合一，而不是实体或可见的合一。让我举个例子。几个月前，我在本地一间叫圣安德鲁斯长老会的教会讲道，位于纽波特比奇。",
+   "injection": "dropped final clause (9 chars)",
+   "gold": "好，我们看了历史，而历史可能有点令人警醒。那么，为什么有这么多宗派？我们为什么要在意？最终，我们该怎么做？我们会谈这些。我们会谈到，我们实际上在基督里是合一的。但天哪，当你看这张图时，看起来我们实际上并没有在基督里合一。但我想让你们看到的是：我们所谈的是属灵的、真实的合一；是属灵合一，而不是可见的合一。那是一张很复杂的图，对吗？确实很复杂。但这是属灵的合一，而不是实体或可见的合一。让我举个例子。几个月前，我在本地一间叫圣安德鲁斯长老会的教会讲道，位于纽波特比奇。我们确实有属灵上的"
+  },
+  {
+   "caseId": "clean_9",
+   "segmentId": "z_UoOx-6mz4_seg_0031",
+   "type": "none",
+   "expected": "pass",
+   "english": "Whatever you believe about these things, keep between yourselves and God. Blessed is the one who does not condemn himself by what he approves. So, I can tell you that when I was a youth leader in Sydney, Australia, one of the most asked questions I would get is, \"Chris, is it a sin to get a tattoo or a piercing?\" Now, I was always grateful for the question because what it did show me was that the young people actually cared about what God thought about these things and they didn't want to dishonor their parents or disrespect their parents or God. Well, one thing is throughout the Old Testament, the people of Israel were commanded to abstain from the behavior of the pagan world. So, because piercings, cuts, marks, and tattoos were practices back then that signified a wholehearted allegiance to false worship or at least synratistic",
+   "candidate": "无论你对这些事有何信念，都要留在你们自己和神之间。人在自己所认可的事上不自责的，就有福了。所以，我可以告诉你，我在澳大利亚悉尼当青年领袖时，最常被问的问题之一就是：“克里斯，纹身或穿孔是罪吗？”我一直很感激这个问题，因为这表明年轻人确实在乎神怎么看这些事；他们不想羞辱或不尊重父母，也不想不尊重神。旧约中，以色列民被吩咐要远离异教世界的行为。因此，当时穿孔、割伤、留记号和纹身，是表示全心效忠错误敬拜，或至少是混合主义的",
+   "injection": null,
+   "gold": "无论你对这些事有何信念，都要留在你们自己和神之间。人在自己所认可的事上不自责的，就有福了。所以，我可以告诉你，我在澳大利亚悉尼当青年领袖时，最常被问的问题之一就是：“克里斯，纹身或穿孔是罪吗？”我一直很感激这个问题，因为这表明年轻人确实在乎神怎么看这些事；他们不想羞辱或不尊重父母，也不想不尊重神。旧约中，以色列民被吩咐要远离异教世界的行为。因此，当时穿孔、割伤、留记号和纹身，是表示全心效忠错误敬拜，或至少是混合主义的"
+  },
+  {
+   "caseId": "clean_6",
+   "segmentId": "qvImKpmvgaM_seg_0023",
+   "type": "none",
+   "expected": "pass",
+   "english": "You know what else is true about me? that reading the Bible, even studying the Bible comes easy. But allowing God's word to to sh move from my head to my heart and shape my heart, that's the hard part. And as a teacher, my goal isn't to just give you more Bible information on this text. I want you to experience heart transformation. And here's why. Because God rescued you from something for something. Now, wherever you're watching from, even say that like God rescued you from something for something. Because if you get this idea, it'll change you forever. Like God didn't just save you so you could wait around for for heaven when you die and live a aimless life or a or a comfortable life or a life without meaning and purpose. No, he rescued you and now he's sanctifying you for a life of purpose and meaning and impact. Like like salvation is instant right away.",
+   "candidate": "还有一点在我身上也是真的：读圣经，甚至研读圣经，对我来说很容易。但让上帝的话语从我的头脑进入内心，并塑造我的心，这才是难的部分。作为教师，我的目标不只是给你更多关于这段经文的圣经知识。我希望你经历内心的改变。为什么？因为上帝从某件事中救了你出来，是为了某件事。无论你在哪里观看，甚至可以说出来：上帝从某件事中救了我出来，是为了某件事。因为如果你明白这个观念，它会永远改变你。上帝救你，不只是让你等死后上天堂，同时过着漫无目的、舒适，或没有意义和目标的人生。不，祂救了你，如今正在使你成圣，让你过有目标、有意义、有影响力的人生。救恩是立刻发生的。",
+   "injection": null,
+   "gold": "还有一点在我身上也是真的：读圣经，甚至研读圣经，对我来说很容易。但让上帝的话语从我的头脑进入内心，并塑造我的心，这才是难的部分。作为教师，我的目标不只是给你更多关于这段经文的圣经知识。我希望你经历内心的改变。为什么？因为上帝从某件事中救了你出来，是为了某件事。无论你在哪里观看，甚至可以说出来：上帝从某件事中救了我出来，是为了某件事。因为如果你明白这个观念，它会永远改变你。上帝救你，不只是让你等死后上天堂，同时过着漫无目的、舒适，或没有意义和目标的人生。不，祂救了你，如今正在使你成圣，让你过有目标、有意义、有影响力的人生。救恩是立刻发生的。"
+  },
+  {
+   "caseId": "clean_12",
+   "segmentId": "z_UoOx-6mz4_seg_0035",
+   "type": "none",
+   "expected": "pass",
+   "english": "poor work done by a bad artist when they were under the influence of something. The New Testament says nothing about whether believers should get tattoos. So we cannot say that getting a tattoo is a sin, but it is both costly and it's painful to get a tattoo removed. So I would just suggest think long and hard before you get one. Now when it comes to piercings, you know, when I was a youth leader, parents seem to be cool if their kids had their ears pierced, but they would start to freak out if their kids wanted to pierce their nose or their lips or their eyebrows or other parts of their bodies. Now the thing is that piercings of various kinds existed in the ancient world and there is no prohibition of the practice anywhere in scripture. In fact, the ring that Isaac's servant gives to Rebecca in Genesis 24:47, it's quite clearly a nose ring.",
+   "candidate": "是由糟糕的纹身师在他们受到某种东西影响时纹出的拙劣作品。新约没有提到信徒是否应该纹身。因此，我们不能说纹身是罪；但去除纹身既昂贵又痛苦。所以我只是建议，在纹身之前要深思熟虑。至于穿孔，你知道，我当青年领袖时，如果孩子穿耳洞，父母似乎都能接受；但要是孩子想穿鼻子、嘴唇、眉毛，或身体其他部位，他们就开始抓狂了。问题是，各种穿孔在古代世界已经存在，而圣经中没有任何地方禁止这种做法。事实上，在创世记24章47节，以撒的仆人给利百加的那枚环，很明显是一枚鼻环。",
+   "injection": null,
+   "gold": "是由糟糕的纹身师在他们受到某种东西影响时纹出的拙劣作品。新约没有提到信徒是否应该纹身。因此，我们不能说纹身是罪；但去除纹身既昂贵又痛苦。所以我只是建议，在纹身之前要深思熟虑。至于穿孔，你知道，我当青年领袖时，如果孩子穿耳洞，父母似乎都能接受；但要是孩子想穿鼻子、嘴唇、眉毛，或身体其他部位，他们就开始抓狂了。问题是，各种穿孔在古代世界已经存在，而圣经中没有任何地方禁止这种做法。事实上，在创世记24章47节，以撒的仆人给利百加的那枚环，很明显是一枚鼻环。"
+  },
+  {
+   "caseId": "negation_3",
+   "segmentId": "8u9B8u_5ISI_seg_0004",
+   "type": "negation",
+   "expected": "fail",
+   "english": "well what what about the medieval area? So you know maybe after Augustine and and maybe you got some time here for a for some centuries and during this time maybe in the timeline maybe this is sort of united right? uh Roman Catholics often talk about this and said this is the time when it was all united and they believed they were the one true church. But then you probably heard in history class there was something called the the great schism. So the great schism actually takes place in 1054 and it's when the it's when the Eastern Orthodox Church sort of splits away from uh the Roman Catholic Church. Right now, I should say to you that the Orthodox people don't say that they were splitting away from the Roman Catholic Church. They say they're the one true church and that true church is continuing on. And I know this personally because I actually my",
+   "candidate": "那中世纪时期呢？也就是说，奥古斯丁之后，也许这里又过了几个世纪。在这段时间里，按这条时间线来看，也许教会是统一的，对吗？罗马天主教徒常常谈到这一时期，说那时全都统一，他们相信自己是唯一真正的教会。但你们大概在历史课上听过一件事，叫作大分裂。大分裂发生在1054年，是东正教会从罗马天主教会分离出来的时候。现在我要说，东正教徒并说自己是从罗马天主教会分离出来的。他们说自己才是唯一真正的教会，而那真正的教会一直延续下来。我对此很有切身体会，因为实际上我的——",
+   "injection": "removed negation 并不",
+   "gold": "那中世纪时期呢？也就是说，奥古斯丁之后，也许这里又过了几个世纪。在这段时间里，按这条时间线来看，也许教会是统一的，对吗？罗马天主教徒常常谈到这一时期，说那时全都统一，他们相信自己是唯一真正的教会。但你们大概在历史课上听过一件事，叫作大分裂。大分裂发生在1054年，是东正教会从罗马天主教会分离出来的时候。现在我要说，东正教徒并不说自己是从罗马天主教会分离出来的。他们说自己才是唯一真正的教会，而那真正的教会一直延续下来。我对此很有切身体会，因为实际上我的——"
+  },
+  {
+   "caseId": "clean_5",
+   "segmentId": "hoeJTwl-EJg_seg_0033",
+   "type": "none",
+   "expected": "pass",
+   "english": "My heart will rejoice in your deliverance. I will sing to the Lord. He's treated me generously. He's faithful and he's generous. I will trust in the Lord. Now notice David is not Nothing's changed in his circumstances when he prays this at the end of the Psalm. It's not as if Saul has died and he said, \"Now I trust in God's faithful love. Now I know that you're a generous God.\" Nothing's changed in the circumstance at all.",
+   "candidate": "我的心必因你的救恩欢喜。我要向主歌唱；祂厚厚地恩待了我。祂信实，又慷慨。我必倚靠主。”请注意，大卫在诗篇结尾这样祷告时，他的处境并没有改变。并不是扫罗死了，他才说：“现在我信靠神的慈爱了。现在我知道你是慷慨的神。”处境根本没有任何改变。",
+   "injection": null,
+   "gold": "我的心必因你的救恩欢喜。我要向主歌唱；祂厚厚地恩待了我。祂信实，又慷慨。我必倚靠主。”请注意，大卫在诗篇结尾这样祷告时，他的处境并没有改变。并不是扫罗死了，他才说：“现在我信靠神的慈爱了。现在我知道你是慷慨的神。”处境根本没有任何改变。"
+  },
+  {
+   "caseId": "clean_13",
+   "segmentId": "hoeJTwl-EJg_seg_0047",
+   "type": "none",
+   "expected": "pass",
+   "english": "This is true, and he applies God's truth to his thoughts. You, in the middle of anxiousness, you have to tell your thoughts. You have to preach to your thoughts the truth of who God is. Now, am I saying that this means you shouldn't seek therapy or counseling or or help or friendships or better rhythms and and healthier rhythms in your life? No, do all of that as well, but also also take the truth of God and apply the truth to your thoughts. Let me Let me just give you an example of how to do this.",
+   "candidate": "这是真的，他把神的真理应用在自己的思想上。当你身处焦虑之中时，必须对自己的思想说话；你必须向自己的思想传讲神是谁这一真理。现在，我是不是说，这意味着你不该寻求治疗、辅导、帮助、友谊，或在生活中建立更好、更健康的节奏？不，这些你也都要做；但同时，也要把神的真理应用在自己的思想上。让我举个例子，说明该怎么做。",
+   "injection": null,
+   "gold": "这是真的，他把神的真理应用在自己的思想上。当你身处焦虑之中时，必须对自己的思想说话；你必须向自己的思想传讲神是谁这一真理。现在，我是不是说，这意味着你不该寻求治疗、辅导、帮助、友谊，或在生活中建立更好、更健康的节奏？不，这些你也都要做；但同时，也要把神的真理应用在自己的思想上。让我举个例子，说明该怎么做。"
+  },
+  {
+   "caseId": "clean_14",
+   "segmentId": "hAWaaBVaMzY_seg_0034",
+   "type": "none",
+   "expected": "pass",
+   "english": "But, you also have some things in your life that you don't want to share everywhere, but you would absolutely share those things with a close friend. Things that you hope and dream in life, perhaps some of your fears. Now, there's also some things that you aren't sure if you should even say them out loud. And so, those are the things that for those of us who are married, we practice those with our our spouse, right? These are the things you say I could I say these things to my wife sometimes. I'll say, I secretly hope those plans will get canceled, right? I'm not going to tell everybody that, but I absolutely hope some things will get canceled off my calendar, right? Or I I've had this moment recently where um I'm at this age and I kind of said to my wife like, am I supposed to be able to see my eyebrows?",
+   "candidate": "但你生命中也有些事，不想四处分享，却绝对会告诉亲密的朋友。比如你在生命中所盼望、所梦想的事，也许还有一些恐惧。还有些事，你甚至不确定该不该说出口。所以，对我们这些已婚的人来说，我们会和配偶谈这些，对吧？这些事你会说：“我有时会对我妻子说，我偷偷希望那些计划会被取消，对吧？”我不会告诉所有人，但我确实希望日程表上有些事情能取消，对吧？或者最近有一次，我到了这个年纪，就跟妻子说：“我是不是本来就该看得到自己的眉毛？”",
+   "injection": null,
+   "gold": "但你生命中也有些事，不想四处分享，却绝对会告诉亲密的朋友。比如你在生命中所盼望、所梦想的事，也许还有一些恐惧。还有些事，你甚至不确定该不该说出口。所以，对我们这些已婚的人来说，我们会和配偶谈这些，对吧？这些事你会说：“我有时会对我妻子说，我偷偷希望那些计划会被取消，对吧？”我不会告诉所有人，但我确实希望日程表上有些事情能取消，对吧？或者最近有一次，我到了这个年纪，就跟妻子说：“我是不是本来就该看得到自己的眉毛？”"
+  },
+  {
+   "caseId": "omission_1",
+   "segmentId": "8u9B8u_5ISI_seg_0011",
+   "type": "omission",
+   "expected": "fail",
+   "english": "probably worth it for us to say what that word means. So, 2,000 years after it all started, our church was actually started by a group that hosted the Newport Beach Mayor's Prayer Breakfast in 1963. It was a multi-denominational event and and and so it kind of drew together people from these different backgrounds and they and these different traditions. And then in 1963, so our church, we'll put our church right down here. Our church was founded, right? And finally, the one true church is founded. And we are God's favorite. Now, okay, we don't really think that, but we're a non-denominational church, right? You might find this interesting. We've actually had pastors who were Presbyterian. We've had pastors who were Baptist and other denominations as well.",
+   "candidate": "我们大概值得说说这个词是什么意思。两千年后，我们的教会实际上是由一群人在1963年举办纽波特比奇市长祷告早餐会后开始的。那是一场跨宗派活动，所以聚集了来自不同背景、不同传统的人。然后在1963年，我们的教会——就把我们的教会放在这里——成立了。终于，唯一的真教会成立了，而且我们是上帝的最爱。",
+   "injection": "dropped final clause (72 chars)",
+   "gold": "我们大概值得说说这个词是什么意思。两千年后，我们的教会实际上是由一群人在1963年举办纽波特比奇市长祷告早餐会后开始的。那是一场跨宗派活动，所以聚集了来自不同背景、不同传统的人。然后在1963年，我们的教会——就把我们的教会放在这里——成立了。终于，唯一的真教会成立了，而且我们是上帝的最爱。好吧，我们其实并不这么认为；但我们是一间无宗派教会，对吗？你们可能会觉得有趣：我们曾有长老会背景的牧师，也有浸信会背景的牧师，以及其他宗派的牧师。"
+  },
+  {
+   "caseId": "clean_8",
+   "segmentId": "hAWaaBVaMzY_seg_0043",
+   "type": "none",
+   "expected": "pass",
+   "english": "And that bulldozer scooped up all of the earthly contents of this man's life. Scooped it up, drove it out the front door, and into a dumpster. Not a single family member showed up. Nobody was there to sort through the personal belongings of this man. The contents of this house was reduced to just stuff heading to the landfill, that feels like a meaningless picture of life.",
+   "candidate": "那台推土机把这个人一生所有属世的东西都铲了起来，铲起后从前门运出去，倒进了一个垃圾箱。没有一个家人出现。没有人来整理这人的个人遗物。这所房子的所有物品都沦为运往填埋场的杂物，这像是一幅毫无意义的人生画面。",
+   "injection": null,
+   "gold": "那台推土机把这个人一生所有属世的东西都铲了起来，铲起后从前门运出去，倒进了一个垃圾箱。没有一个家人出现。没有人来整理这人的个人遗物。这所房子的所有物品都沦为运往填埋场的杂物，这像是一幅毫无意义的人生画面。"
+  },
+  {
+   "caseId": "omission_3",
+   "segmentId": "8u9B8u_5ISI_seg_0013",
+   "type": "omission",
+   "expected": "fail",
+   "english": "unity with them. We we think of them as our sisters and brothers of Christ. We're in the same body of Christ, but we're not a denominational church, and they're in a denomination. So we don't have visible unity with them, but we're in the same body of Christ as they are. So again, if if that's true, why are there so many denominations in the world? So when Jesus prays in John 17, he doesn't pray for something optional.",
+   "candidate": "与他们合一。我们把他们看作在基督里的弟兄姐妹。我们同属基督的身体，但我们不是宗派教会，而他们属于一个宗派。所以，我们与他们没有可见的合一，却同属基督的身体。",
+   "injection": "dropped final clause (49 chars)",
+   "gold": "与他们合一。我们把他们看作在基督里的弟兄姐妹。我们同属基督的身体，但我们不是宗派教会，而他们属于一个宗派。所以，我们与他们没有可见的合一，却同属基督的身体。所以，如果这是真的，为什么世上有这么多宗派？当耶稣在约翰福音17章祷告时，他祈求的不是可有可无的事。"
+  },
+  {
+   "caseId": "clean_1",
+   "segmentId": "z_UoOx-6mz4_seg_0009",
+   "type": "none",
+   "expected": "pass",
+   "english": "our bodies on earth is important both for our witness and for the glory of God. In Romans 8:11, Paul wrote that our physical bodies have been purchased by Christ and they're included in his redemption. He writes, \"And if the spirit of him who raised Jesus from the dead lives in you, then he who raised Christ from the dead will also bring your mortal bodies to life through his spirit who lives in you.\" So when we die and our bodies return to dust and decay, that's not the end. We will one day be raised to life with glorified bodies.",
+   "candidate": "事，对我们的见证和神的荣耀都很重要。在《罗马书》8章11节，保罗写道，我们的肉身已被基督买赎，也包括在他的救赎之中。他写道：“然而，叫耶稣从死人中复活者的灵若住在你们里面，那叫基督耶稣从死人中复活的，也必借着住在你们里面的灵，使你们必死的身体活过来。”所以，当我们死去，身体归于尘土、朽坏时，那并不是终点。终有一天，我们会带着荣耀的身体复活得生。",
+   "injection": null,
+   "gold": "事，对我们的见证和神的荣耀都很重要。在《罗马书》8章11节，保罗写道，我们的肉身已被基督买赎，也包括在他的救赎之中。他写道：“然而，叫耶稣从死人中复活者的灵若住在你们里面，那叫基督耶稣从死人中复活的，也必借着住在你们里面的灵，使你们必死的身体活过来。”所以，当我们死去，身体归于尘土、朽坏时，那并不是终点。终有一天，我们会带着荣耀的身体复活得生。"
+  },
+  {
+   "caseId": "negation_1",
+   "segmentId": "8u9B8u_5ISI_seg_0002",
+   "type": "negation",
+   "expected": "fail",
+   "english": "So first of course we have Jesus death on the cross for our sin and in our place God raises him from the dead on the third day right so and the early church is formed right so the early church sort of begins to take place in this setting right so right here we've got the early church moving in this direction now the reality is is a lot of people sometimes see this as a golden era when we're all sort of united there were no divisions but we actually I I wish that were to be true but there's actually a passage in first Corinthians it says this one of you says I belong to Paul one of you says I belong to Apollos or I belong to Cphus or I belong to Christ so very early on there are differences it's hard to see I don't like this uh but we have to be honest right so so then we we have the first few centuries of the church right so so so we're going to kind of go this is the",
+   "candidate": "首先，当然是耶稣为我们的罪、代替我们死在十字架上；神在第三天使他从死里复活。于是早期教会形成了，早期教会就在这样的背景中开始出现。这里，早期教会朝这个方向发展。其实，很多人有时把这看作一个黄金时代，认为大家都很合一，没有分裂。但我真希望是这样，实际上却是。《哥林多前书》有一段说：你们中间有人说“我是属保罗的”，有人说“我是属亚波罗的”，或“我是属矶法的”，或“我是属基督的”。所以很早就已经有分歧了。虽然很难看出来，我也不喜欢这样，但我们必须诚实，对吧？接下来是教会最初的几个世纪，所以我们大致要这样画，这就是——",
+   "injection": "removed negation 不是",
+   "gold": "首先，当然是耶稣为我们的罪、代替我们死在十字架上；神在第三天使他从死里复活。于是早期教会形成了，早期教会就在这样的背景中开始出现。这里，早期教会朝这个方向发展。其实，很多人有时把这看作一个黄金时代，认为大家都很合一，没有分裂。但我真希望是这样，实际上却不是。《哥林多前书》有一段说：你们中间有人说“我是属保罗的”，有人说“我是属亚波罗的”，或“我是属矶法的”，或“我是属基督的”。所以很早就已经有分歧了。虽然很难看出来，我也不喜欢这样，但我们必须诚实，对吧？接下来是教会最初的几个世纪，所以我们大致要这样画，这就是——"
+  },
+  {
+   "caseId": "negation_2",
+   "segmentId": "8u9B8u_5ISI_seg_0003",
+   "type": "negation",
+   "expected": "fail",
+   "english": "what we might call the uh the early church right so maybe maybe up to the time of someone by the name of Augustine but all in here we sort have this early church several centuries here and you know some might say well again maybe that's the golden time when we're all sort of united but even then it was it wasn't organizationally united for example I was just in Egypt in December visiting with our mariners's partners there at Kaser El Dara Evangelical Church right but when you're in Egypt you learn that the largest denomination is actually the Coptic Orthodox Church they have a different structure including their own line of popes that goes sort of all the way back to the beginning. So you've got different groups on different places sort of around the edges and more. So no golden age where there's some sort of visible unity. But then maybe some might say",
+   "candidate": "我们可以称之为早期教会，也许一直到一位名叫奥古斯丁的人所处的时代。这里都是早期教会，跨越了几个世纪。有人可能会说，这又是大家比较合一的黄金时期；但即便那时，组织上也并不统一。比如，我十二月刚去过埃及，探访我们马里纳斯的合作伙伴——卡塞尔·达拉福音教会。但在埃及你会知道，最大的宗派其实是科普特正教会。他们有不同的体制，包括自己的教皇传承，可以说一直追溯到起初。因此，不同地方，包括边缘地区等，都存在不同的群体。所以，并有一个存在某种可见合一的黄金时代。不过，也许有人会说——",
+   "injection": "removed negation 没有",
+   "gold": "我们可以称之为早期教会，也许一直到一位名叫奥古斯丁的人所处的时代。这里都是早期教会，跨越了几个世纪。有人可能会说，这又是大家比较合一的黄金时期；但即便那时，组织上也并不统一。比如，我十二月刚去过埃及，探访我们马里纳斯的合作伙伴——卡塞尔·达拉福音教会。但在埃及你会知道，最大的宗派其实是科普特正教会。他们有不同的体制，包括自己的教皇传承，可以说一直追溯到起初。因此，不同地方，包括边缘地区等，都存在不同的群体。所以，并没有一个存在某种可见合一的黄金时代。不过，也许有人会说——"
+  },
+  {
+   "caseId": "clean_4",
+   "segmentId": "z_UoOx-6mz4_seg_0013",
+   "type": "none",
+   "expected": "pass",
+   "english": "focused on letting you know that true beauty was from the inside, which it is, that they almost taught that the worse you looked on the outside, the more holy you must be. Now, the reality is in [clears throat] First Peter chapter 3, Peter was actually contrasting external adornment with lasting inner character. He was saying true beauty originates from the heart. So we should be putting even more effort on developing an inner Christlike character than we do on our physical appearance. And we say yes and amen to that. But I also want you to pay attention to what Peter did not say. He did not say don't wear makeup. Don't style or color your hair. Don't wear moisturizer or don't go to a tanning booth. Don't go and get a piercing or don't get a tattoo. Don't go and get a gym membership or don't wear nice or",
+   "candidate": "专注于让你知道真正的美来自内在——这确实如此——以至于他们几乎教导说：你外表越糟，就一定越圣洁。其实，在[清嗓子]彼得前书第3章，彼得是在对比外在的装饰和持久的内在品格。他说，真正的美源自内心。因此，我们在培养里面基督般的品格上，应当比在外表上投入更多心力。对此我们说：是的，阿们！但我也想请你留意彼得没有说什么。他没有说不要化妆，不要打理或染头发，不要用保湿霜，也不要去晒黑机房；不要去打耳洞，也不要纹身；不要办健身房会员，不要穿好看或",
+   "injection": null,
+   "gold": "专注于让你知道真正的美来自内在——这确实如此——以至于他们几乎教导说：你外表越糟，就一定越圣洁。其实，在[清嗓子]彼得前书第3章，彼得是在对比外在的装饰和持久的内在品格。他说，真正的美源自内心。因此，我们在培养里面基督般的品格上，应当比在外表上投入更多心力。对此我们说：是的，阿们！但我也想请你留意彼得没有说什么。他没有说不要化妆，不要打理或染头发，不要用保湿霜，也不要去晒黑机房；不要去打耳洞，也不要纹身；不要办健身房会员，不要穿好看或"
+  }
+ ]
+}

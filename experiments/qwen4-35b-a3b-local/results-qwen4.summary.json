@@ -1,0 +1,44 @@
+{
+ "model": "/Users/jonathan_jing/models/qwen4-35b-a3b-4bit-text",
+ "caseCount": 30,
+ "parseOk": 28,
+ "corruptedCount": 15,
+ "detected": 8,
+ "detectionRatePercent": 53.33,
+ "errorFamilyHit": 8,
+ "errorFamilyHitPercent": 53.33,
+ "cleanCount": 15,
+ "cleanPass": 15,
+ "falsePositiveRatePercent": 0.0,
+ "latencySeconds": {
+  "mean": 1.953,
+  "max": 2.584
+ },
+ "byType": {
+  "addition": {
+   "n": 3,
+   "detected": 2,
+   "familyHit": 2
+  },
+  "entity": {
+   "n": 3,
+   "detected": 2,
+   "familyHit": 2
+  },
+  "negation": {
+   "n": 3,
+   "detected": 0,
+   "familyHit": 0
+  },
+  "number": {
+   "n": 3,
+   "detected": 3,
+   "familyHit": 3
+  },
+  "omission": {
+   "n": 3,
+   "detected": 1,
+   "familyHit": 1
+  }
+ }
+}

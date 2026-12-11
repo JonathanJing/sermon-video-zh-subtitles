@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "live-sermon-text-automatic-metrics-v1",
+  "generatedAt": "2026-12-11T20:16:17.854198+00:00",
+  "systemId": "MB-Qwen4-35B-A3B-oQ4e-MLX-Chat",
+  "referenceUsedForGeneration": false,
+  "referenceUsedForScoring": true,
+  "referenceStatus": "sol_reviewed_audio_audited_not_human_gold",
+  "predictionSha256": "dd732da3d7be210e4eff4d6b93b2be795b78b1212df5020fc3f670ecabe7f361",
+  "tool": {
+    "name": "sacrebleu",
+    "version": "2.5.1"
+  },
+  "metrics": {
+    "bleuSignature": "nrefs:1|case:mixed|eff:yes|tok:zh|smooth:exp|version:2.5.1",
+    "chrfSignature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:0|space:no|version:2.5.1",
+    "bleuZh": 41.4383,
+    "chrf2": 39.053,
+    "strictAnnotatedTermRecall": {
+      "definition": "Count of properNouns[].zh exact substrings present in the candidate divided by all annotated occurrences. Valid variants are not credited.",
+      "hitCount": 358,
+      "annotationCount": 480,
+      "percent": 74.5833
+    }
+  },
+  "perSermon": [
+    {
+      "sermonId": "8u9B8u_5ISI",
+      "segmentCount": 49,
+      "bleuZh": 42.9985,
+      "chrf2": 40.4479,
+      "strictAnnotatedTermHitCount": 62,
+      "strictAnnotatedTermCount": 105,
+      "strictAnnotatedTermRecallPercent": 59.0476
+    },
+    {
+      "sermonId": "hAWaaBVaMzY",
+      "segmentCount": 56,
+      "bleuZh": 42.7032,
+      "chrf2": 39.9843,
+      "strictAnnotatedTermHitCount": 58,
+      "strictAnnotatedTermCount": 71,
+      "strictAnnotatedTermRecallPercent": 81.6901
+    },
+    {
+      "sermonId": "hoeJTwl-EJg",
+      "segmentCount": 57,
+      "bleuZh": 39.0304,
+      "chrf2": 36.6231,
+      "strictAnnotatedTermHitCount": 80,
+      "strictAnnotatedTermCount": 106,
+      "strictAnnotatedTermRecallPercent": 75.4717
+    },
+    {
+      "sermonId": "qvImKpmvgaM",
+      "segmentCount": 39,
+      "bleuZh": 42.1113,
+      "chrf2": 39.921,
+      "strictAnnotatedTermHitCount": 83,
+      "strictAnnotatedTermCount": 104,
+      "strictAnnotatedTermRecallPercent": 79.8077
+    },
+    {
+      "sermonId": "z_UoOx-6mz4",
+      "segmentCount": 38,
+      "bleuZh": 40.3312,
+      "chrf2": 38.4126,
+      "strictAnnotatedTermHitCount": 75,
+      "strictAnnotatedTermCount": 94,
+      "strictAnnotatedTermRecallPercent": 79.7872
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "macbook-text-run-resource-metrics-v1",
+  "method": {
+    "processRss": "ps -axo rss: MLX/ Metal 缓冲区不计入 ps RSS，本轮 0.12-0.23 GiB，不能作为模型内存证据",
+    "physicalFootprint": "macOS footprint -p <pid> 的 phys_footprint；另用 mlx_lm.generate 自报 Peak memory 交叉核对",
+    "swapAndPressure": "tools/benchmarks/sample_macbook_resources.py，2 秒间隔",
+    "thermal": "pmset -g therm：全程无 warning"
+  },
+  "samples": {
+    "count": 475,
+    "intervalSeconds": 2,
+    "file": "resource-samples.jsonl"
+  },
+  "peakPhysicalFootprintGb": 31.666,
+  "physicalFootprintSource": [
+    "footprint -p (server, 30 GB / peak 31 GB)",
+    "mlx_lm.generate 自报 Peak memory 31.666 GB"
+  ],
+  "processTreeRssGib": {
+    "min": 0.122,
+    "max": 0.226,
+    "usableAsModelMemoryEvidence": false
+  },
+  "swapGrowthGib": 0,
+  "swapObservedGib": {
+    "first": 28.54,
+    "min": 23.59,
+    "max": 28.54,
+    "last": 23.59
+  },
+  "systemFreeMemoryPercent": {
+    "first": 84,
+    "min": 21,
+    "last": 79
+  },
+  "coldLoadSecondsEstimate": 14,
+  "decodeTokensPerSecondProbe": [
+    35.553,
+    38.393
+  ],
+  "prefillTokensPerSecondProbe": [
+    21.714,
+    19.084
+  ],
+  "endToEndTokensPerSecond": 28.9,
+  "notes": "采样期间 swap 下降 4.95 GiB，说明本轮没有新增 swap；系统空闲内存最低 21%，比 9B BF16 的 28% 更紧。"
+}
