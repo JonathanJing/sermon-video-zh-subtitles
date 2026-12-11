@@ -13,7 +13,8 @@
 3. **文本落后于现行链路。** 对人工批准的英文表，12-02 的 WER（严格 / 生产归一化）：`gpt-transcribe` 0.895% / 0.895%，`whisper-1` 4.765% / 4.752%，Cohere verbatim 7.437% / **5.818%**，Gemini 9.083% / 7.621%。11-08 单口证道：Gemini 3.105% / 2.709%，同期 `gpt-4o-transcribe` 原始文本 0.455%（该期参考文本就是在它的输出上改的，有锚定偏置）。
    机理：它确实是逐字的。12-02 它比参考多出 493 个 token（Cohere 425、`whisper-1` 90、`gpt-transcribe` 34），主要是语气词和被人工作者删掉的现场插话；生产归一化只能去掉语气词。
 4. **语言参数不值得依赖。** 不固定语言时自动识别在短段上很吵：12-02 出现 `en/ko/pt/ga/sq`，11-08 出现 11 种（把 “So this is Aaron O'Pag and his wife Krista.” 标成 `hi`）。固定 `languageCodes=["en-US"]` 后：时间戳不变（0.050 / 0.225），文本 11-08 略好（2.942% 对 3.105%）、12-02 略差（9.543% 对 9.083%），且不再返回逐段 `languageCode`。两边都不能拿语言标签当路由依据。
-5. **速度与成本是它唯一明显领先的地方。** 整期一次请求：2,318 秒音频 19.1 秒（121× 实时），2,147 秒 16.1 秒（133×）；Files API 上传 2.3–2.8 秒。实测付费 $0.1497 / 2318 秒（$0.0039/分钟）与 $0.1256 / 2147 秒（$0.0035/分钟），四个整期调用合计 **$0.55**；无本地权重、无显存、无分块接缝。
+5. **断句比 `whisper-1` 更像人工句表，但不如父本 `gpt-transcribe` 整齐。** 它的平均句长 13.54 / 13.11 词接近批准表（13.05 / 13.34，582 / 460 句）；标点句尾精确率 84.4% / 89.3%，独立的 `whisper-1` 是 79.4%，而 `gpt-transcribe` 的 99%+ 被"批准稿由它改出"的锚定偏置抬高。它自带词时间，句子可以直接标时，但句尾偏晚（P95 0.68–0.78 秒）。
+6. **速度与成本是它唯一明显领先的地方。** 整期一次请求：2,318 秒音频 19.1 秒（121× 实时），2,147 秒 16.1 秒（133×）；Files API 上传 2.3–2.8 秒。实测付费 $0.1497 / 2318 秒（$0.0039/分钟）与 $0.1256 / 2147 秒（$0.0035/分钟），四个整期调用合计 **$0.55**；无本地权重、无显存、无分块接缝。
 
 ## 建议
 
@@ -117,6 +118,38 @@
 
 句级（11-08，206 个双端可比单元）：句首 0.030 / 0.180 秒、96.6% 在 0.2 秒内；句尾 0.190 / 0.993 秒、**51.5%** 在 0.2 秒内（Cohere 句尾 0.010 / 0.160 秒、95.8%）。
 
+### 断句：自带标点与人工句表的吻合
+
+它并不"识别句子"：转写文本自带 `. ! ?`，句子是按标点自己切的；一次请求返回的 `parts`（12-02 是 17 段、11-08 是 22 段）是长段，不是句子。下表把各系统的标点句尾对齐到批准句表，看它自己的句尾有多少正好落在人工句尾上（精确率），以及人工句尾有多少被它覆盖（召回率）。
+
+2026-12-02（批准 582 单元 / 13.05 词每句）：
+
+| 系统 | 句数 | 平均词/句 | 可对齐句尾 | 落在批准句尾 | 精确率 | 召回率 |
+|---|---:|---:|---:|---:|---:|---:|
+| `gpt-transcribe` | 514 | 14.78 | 510 | 508 | **99.6%** | 88.0% |
+| `whisper-1`（独立基线） | 634 | 11.79 | 603 | 479 | 79.4% | **87.2%** |
+| **Gemini** | **590** | **13.54** | 537 | 453 | 84.4% | 82.4% |
+
+2026-11-08（批准 460 单元 / 13.34 词每句）：
+
+| 系统 | 句数 | 平均词/句 | 可对齐句尾 | 落在批准句尾 | 精确率 | 召回率 |
+|---|---:|---:|---:|---:|---:|---:|
+| `gpt-4o-transcribe` | 443 | 13.89 | 442 | 438 | **99.1%** | 95.2% |
+| **Gemini** | **474** | **13.11** | 457 | 408 | 89.3% | 91.3% |
+
+Gemini 自带的词时间可以把这些标点句直接标时（不需要额外对齐器）：
+
+| 期 | 句数 | 句首对上批准句首（±1 秒） | 句尾对上批准句尾（±1 秒） | 对上句尾的误差 P50 / P95 |
+|---|---:|---|---|---|
+| 12-02 | 590 | 498/582（85.6%） | 499/582（85.7%） | 0.14 / 0.68 秒 |
+| 11-08 | 474 | 417/460（90.6%） | 383/460（83.3%） | 0.19 / 0.78 秒 |
+
+读法：
+
+- **粒度更像人工句表。** Gemini 的平均句长（13.54 / 13.11 词）比 `whisper-1` 的 11.79 更接近批准表的 13.05 / 13.34，句数也接近（590 对 582、474 对 460）。
+- **精确率不能和 `gpt-transcribe` 直接比。** 批准稿就是在 `gpt-transcribe` 输出上改的，它的标点天然是父本，99% 是被口径抬高的；可比的是独立的 `whisper-1`（79.4%），Gemini 84.4% 略好，但约 16% 的句尾会切在人工句子的中间或把两句并成一句。
+- **能标时，但句尾偏晚。** 词时间连续，句尾继承词尾填充，即使按"最近批准句尾"宽松匹配，仍有约 14–17% 的批准句尾在 ±1 秒内找不到对应，误差 P95 是 0.68–0.78 秒。
+
 ## 机制：为什么会这样
 
 - **词尾 = 下一个词起点。** 相邻词间隙 P50 = 0.000 秒、97.7% 小于 5 毫秒（WhisperX 是 40 毫秒中位数、仅 0.2% 小于 5 毫秒）；整片词时长合计 2,218 秒，占 2,318 秒音频的 95.7%（WhisperX 62.1%，生产 `whisper-1` 85.7%）。词被拉长到填满停顿，句尾自然被推后。
@@ -170,6 +203,13 @@
   --gemini artifacts/gemini-transcribe1-ab/episode-11-08/result.json \
   --mfa artifacts/whisperx-timeline-ab/mfa-all-v3/mfa-aligned.json \
   --out artifacts/gemini-transcribe1-ab/episode-11-08/four-way.json
+
+# 6) 断句：标点句尾与人工句表的吻合
+.venv/bin/python experiments/gemini-transcribe1-ab/sentence_breaks.py \
+  --manifest artifacts/podcasts/if-i-had-more-time-jesus-will-begin-a-better-beginning/layer1/anchor-manifest.json \
+  --system gpt_transcribe=artifacts/podcasts/if-i-had-more-time-jesus-will-begin-a-better-beginning/layer1/raw-gpt-transcribe.txt \
+  --system gemini=artifacts/gemini-transcribe1-ab/episode-12-02/result.json \
+  --out artifacts/gemini-transcribe1-ab/episode-12-02/sentence-breaks.json
 ```
 
 ## 产物与脚本
@@ -180,6 +220,7 @@
 | `experiments/gemini-transcribe1-ab/score_gemini.py` | 12-02 文本 WER、对 WhisperX 的词/句时间误差 |
 | `experiments/gemini-transcribe1-ab/three_way_gemini.py` | Cohere 三方定标脚本 + Gemini 臂（对 MFA） |
 | `experiments/gemini-transcribe1-ab/wer_text.py` | 通用文本 WER（两档归一化） |
+| `experiments/gemini-transcribe1-ab/sentence_breaks.py` | 标点句尾与人工句表的精确率/召回率、句级标时误差 |
 | `experiments/gemini-transcribe1-ab/fastwer.py` | rapidfuzz 后端的同一 Levenshtein 定义 |
 | `artifacts/gemini-transcribe1-ab/episode-12-02/` | `result.json` 与原始响应、`score.json`/`score.md` |
 | `artifacts/gemini-transcribe1-ab/episode-12-02-pinned/` | pinned 臂结果、`score-timing.md`、`wer.md` |
