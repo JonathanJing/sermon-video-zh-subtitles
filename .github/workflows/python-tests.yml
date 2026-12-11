@@ -248,6 +248,16 @@ jobs:
           tests/test_weekly_auto_tracks.py
           tests/test_weekly_auto_publish.py
 
+      # These pytest functions only use synthetic audio and a stubbed Google API.
+      - name: Check Gemini Layer 1, paid recovery and weekly handoff
+        if: matrix.shard_index == 2
+        run: >-
+          python -m pytest -q
+          tests/test_gemini_layer1.py
+          tests/test_gemini_transport.py
+          tests/test_gemini_audit.py
+          tests/test_weekly_gemini.py
+
       - name: Run unit tests
         run: >-
           python tools/development/run_unittest_ci.py
