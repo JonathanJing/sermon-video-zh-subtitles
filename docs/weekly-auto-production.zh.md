@@ -4,6 +4,8 @@
 
 长期授权和决定（2026-11-25 用户给出）记录在 [`config/weekly-sermon-auto.json`](../config/weekly-sermon-auto.json)：来源文件夹自动开工；付费转写每周 50 美元上限；页面上的提交算正式结论；英文表批准不要求逐句审完；配音跟不上视频时先由 Opus 口语化、不够再由 Opus 精简。
 
+**可选的单讲员路线**　[Gemini Transcribe 1 设置和离线检查](design/gemini-transcribe1-layer1-production.zh.md)只适用于新运行，保留现行默认配置。需要独立的 Google 项目、上传与付费授权和预算。选择此路线会跳过旧的双遍转写与强制对齐，仍须完成开工及英文表审核。
+
 ## 它做什么
 
 ```text
