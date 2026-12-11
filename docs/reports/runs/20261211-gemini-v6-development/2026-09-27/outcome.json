@@ -1,0 +1,10 @@
+{
+  "startedAt": "2026-12-11T23:26:22.142+00:00",
+  "endedAt": "2026-12-11T23:26:26.272+00:00",
+  "status": "machine_candidate_timing_target_met",
+  "exitCode": 0,
+  "humanApproval": false,
+  "productionEligible": false,
+  "diagnosticOnly": false,
+  "formalTimingTargetMet": true
+}
