@@ -15,7 +15,7 @@
 - 平均每段 4.254 秒对 6.708 秒（快 36.6%），p95 6.816 秒对 9.945 秒；
 - decode 35.55–38.39 tok/s 对 17.110 tok/s；
 - 峰值物理内存 31.666 GB 对 25.344 GiB 进程树 RSS；
-- 采样期间 swap 没有增长（同期系统回收 4.95 GiB）。
+- 采样期间 swap 没有增长（同期 swap 用量从 28.54 GiB 降到 23.59 GiB）。
 
 这不是一次明确的质量超越：自动指标一升一降，5 篇证道里 BLEU 有 4 篇低于 9B、chrF2 5 篇全部高于 9B。输出平均比参考长 15.3%，更啰嗦但覆盖面更宽。因此它不能凭本结果替换 A0-9B 的质量参照；可以作为“更快、更宽、但更啰嗦”的离线候选，进入语义审核与共存测试。
 
@@ -57,7 +57,7 @@
 
 - 12/239 段残留至少 3 个连续英文词。按类型：5 段是专名或宗派名（Kaser El Dara、Assemblies of God、Church of God in Christ、Martin Lloyd Jones ×2），1 段是称号（our Lord Christ Jesus），3 段是经文短语（bearing with one another、given by one shepherd、came to fulfill the law），3 段是散文片段（VERY early on、became a Christian、he asks God）。
 - 用现行 zh-Hans 确定性插件（`script_problems`、`untranslated_problems`）跑这 239 段：0 命中。拉丁字母占比阈值（>0.30）拦不住这些短残留，说明现有确定性规则存在一个已证实的盲区。
-- 239 段全部自然 stop，没有触到 1024 token 上限；输出最长的段 347 字，没有 runaway。
+- 239 段全部自然 stop，没有触到 1024 token 上限；输出最长的段 359 字，没有 runaway。
 
 ## 审核角色 probe（同一模型，非正式门禁）
 
