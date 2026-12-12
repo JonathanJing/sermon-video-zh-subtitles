@@ -40,7 +40,8 @@ def sha_bytes(data: bytes) -> str:
 
 
 def sha(path: Path) -> str:
-    return sha_bytes(path.read_bytes())
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def json_sha(value) -> str:
@@ -81,6 +82,36 @@ def build(args) -> dict:
               "pauseAfterSeconds": u["boundary"]["pauseAfterSeconds"]} for u in anchors["sourceUnits"]]
     unit_ids = [u["sourceUnitId"] for u in units]
     media_sha, duration = anchors["input"]["mediaSha256"], anchors["input"]["mediaDurationSeconds"]
+    gemini = anchors["input"].get("gemini")
+    if gemini is not None or "gemini-transcribe-1" in (args.timing_model, args.text_model):
+        from l1_anchor import revise_manifest
+        from tongxing_production.source.gemini_layer1 import MODEL, validate_response_binding
+
+        if not gemini or args.timing_model != MODEL or args.text_model != MODEL:
+            raise SystemExit("Gemini must supply both the transcript and word times")
+        proof_path = out_dir / "gemini.receipt.json"
+        proof = json.loads(proof_path.read_text(encoding="utf-8"))
+        candidate = json.loads((out_dir / "candidate" / "anchor-manifest.json").read_text(encoding="utf-8"))
+        raw = validate_response_binding(anchors, out_dir / "gemini.raw.json")
+        words = [{k: word[k] for k in ("text", "start", "end")}
+                 for unit in anchors["sourceUnits"] for word in unit["words"]]
+        expected, _ = revise_manifest(candidate, decision["payload"].get("edits") or {})
+        if (proof["schemaVersion"] != "gemini-transcribe-receipt-v1"
+                or proof["model"] != MODEL or proof["modelVersion"] != MODEL or gemini.get("replay") is not False
+                or proof["source"]["sourceId"] != anchors["input"]["sourceId"]
+                or proof["source"]["date"] != anchors["input"]["date"]
+                or proof["source"]["sourceUrlHash"] != sha_bytes(anchors["input"]["sourceUrl"].encode())
+                or proof["source"]["mediaSha256"] != media_sha or sha(args.media) != media_sha
+                or proof["source"]["windowStart"] != 0 or proof["source"]["windowEnd"] != duration
+                or gemini["receiptSha256"] != sha(proof_path)
+                or any(gemini[k] != proof[k] for k in ("model", "modelVersion", "requestSha256", "responseSha256", "audioSha256"))
+                or gemini["audioSha256"] != sha(args.upload)
+                or args.raw_text.read_bytes() != (raw + "\n").encode()
+                or json.loads(args.words.read_bytes()) != words
+                or decision["bindings"]["anchorManifestJsonSha256"] != json_sha(candidate)
+                or decision["bindings"]["sourceMediaSha256"] != media_sha
+                or expected != anchors):
+            raise SystemExit("the Gemini transcript does not match this source and decision")
 
     aligned = out_dir / "aligned-words.json"
     aligned.write_bytes(args.words.read_bytes())
@@ -162,6 +193,12 @@ def build(args) -> dict:
         "evidence": [evidence(args.anchor, anchors), evidence(aligned), evidence(window_path, window),
                      evidence(receipt_path, receipt), evidence(args.review_csv), evidence(decision_copy, record)],
     }
+    if gemini:
+        package["anchors"]["input"] = {"timingKind": "gemini_native_word_offsets", "alignedWordsSha256": sha(aligned),
+                                        "responseSha256": gemini["responseSha256"], "requestSha256": gemini["requestSha256"]}
+        package["evidence"].extend(evidence(path) for path in
+                                   (proof_path, out_dir / "gemini.raw.json", args.upload, args.raw_text,
+                                    out_dir / "english-edits-applied.json"))
     write(args.out, package)
     summary = {"out": str(args.out), "units": len(units), "jsonSha256": json_sha(package), "status": package["status"],
                "humanApproval": human, "receiptSha256": sha(receipt_path)}

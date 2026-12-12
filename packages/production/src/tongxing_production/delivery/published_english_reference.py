@@ -94,10 +94,21 @@ def build_reference(public, page_id, source_path):
             "Incomplete approval receipt")
     require(receipt.get("anchorManifestJsonSha256") == source["anchors"]["artifact"]["jsonSha256"],
             "Approval receipt does not cover these anchors")
-    # The package always carries the binding; older agent-built manifests may omit the
-    # duplicate copy in the manifest header, so fall back to the package field.
-    anchor_binding = (anchors.get("input", {}).get("mfaSegmentsSha256")
-                      or source.get("anchors", {}).get("input", {}).get("mfaSegmentsSha256"))
+    header = anchors.get("input", {})
+    binding = source["anchors"].get("input", {})
+    model = "gemini-transcribe-1"
+    if ("gemini" in header or binding.get("timingKind") == "gemini_native_word_offsets"
+            or model in (source["transcript"].get("model"), source["transcript"].get("textModel"))):
+        gemini = header.get("gemini") or {}
+        require(gemini.get("replay") is False and binding.get("timingKind") == "gemini_native_word_offsets"
+                and gemini.get("model") == gemini.get("modelVersion") == model
+                and source["transcript"].get("model") == source["transcript"].get("textModel") == model
+                and all(re.fullmatch(r"[a-f0-9]{64}", str(binding.get(key))) and gemini.get(key) == binding[key]
+                        for key in ("requestSha256", "responseSha256")), "Gemini evidence mismatch")
+        anchor_binding = binding.get("alignedWordsSha256")
+    else:
+        # Older agent-built manifests may omit the duplicate binding in the header.
+        anchor_binding = header.get("mfaSegmentsSha256") or binding.get("mfaSegmentsSha256")
     require(receipt.get("alignedSegmentsSha256") == source["transcript"]["artifact"]["sha256"]
             == anchor_binding, "Transcript binding mismatch")
     units = anchors["sourceUnits"]

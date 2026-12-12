@@ -1,10 +1,115 @@
 # Gemini Transcribe 1 单模型生产 Layer 1
 
-2026-12-11 · **设计提案，尚未接入周更**。基于 [PR #1715](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1715) 的[完整报告](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/INDEX.md)和[摘要](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/summary.json)，对照 `dev@591703f11` 的[周更驱动](../../tools/ops/weekly_auto.py)。
+2026-12-11 · **周更可选路线已实现，待独立实录与人工听审**。基于 [PR #1715](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1715) 的[完整报告](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/INDEX.md)和[摘要](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/summary.json)，对照 `dev@591703f11` 的[周更驱动](../../tools/ops/weekly_auto.py)。
 
 **先支持单讲员英文证道，每期一次整段转写，沿用一次英文表审核。** 同一响应提供逐字文本、标点和词时间。本地只做确定性的字符映射、断句、声学测量、经文匹配和校验。Layer 1 不调用第二个 ASR、对齐模型、模型裁判或清稿模型，失败也不自动换模型。Layer 2 以后的模型与人审规则不变。
 
 首版作为新一期可选路线。先用现有响应修好词表和时间轴，再验证人审和三语交接。保留现行默认值和所有旧运行。**是否切换取决于从接收音频到英文批准的总时间、漏错和切音情况**。只算生成草稿的速度会漏掉最费时的人工工作。
+
+## 当前实现与启用条件
+
+已接入 [周更驱动](../../tools/ops/weekly_auto.py) 的单讲员整段路线。[周更配置](../../config/weekly-sermon-auto.json)已为 Gemini 指定 `languageCodes=["en-US"]`。既有默认路线、已冻结运行和生产机部署未改。下文 §1 保留旧演练基线，§2–5 记录设计及尚待验证的目标。本节说明实际行为。
+
+- [上传和转写](../../packages/production/src/tongxing_production/source/gemini_transport.py)一次发送来源 WAV，使用同一份响应取原稿和词时间。周更选择此路线会跳过旧文本遍、提示词、MP3、第二路识别和强制对齐，既有路线的参数仍留给旧运行。凭据只由 Google 客户端从指定文件读取。模型元数据、上传状态和项目账本均在派发之前检查。没有执行新的付费请求。
+- [词表和边界](../../packages/production/src/tongxing_production/source/gemini_layer1.py)在每段内核对原文字符、标点和词时间。保留原偏移，在末词内找到持续静音时留 80 ms 余量。声音跨过末词时只能向未归属间隙延长，通常最多 300 ms，距下一个有效词至少 40 ms。短于或等于 240 ms 的词若有持续声和额外 150 ms 安静区间，允许延长至多 600 ms。跨句连读和明显起音错误按下文第二版规则处理。预判延长后超过 12 秒的句子，寻找从句或停顿再切，找不到则保留并标记。大幅裁剪、延长、起音等会显示在英文审核页。没有静音检测能替代听审。
+- 人审支持可唯一映射的一对一订正、整行排除和在词界重分组。改变分组、句末状态或边界提示会触发复审。插词、词内拆分、需要猜时间的订正不能批准，人工时间编辑器尚未实现。审核回放文件不能替代周更收据。只有真实的开工和英文批准都生效、媒体及证据仍匹配，才可用批准包初始化三语运行。
+- 已用模拟 Google 响应、合成音频和测试决定跑通真实 SFA 三语初始化与预检。英文对照读取端核验原生词表以及请求、响应哈希，拒绝回放包。正式四层通用 schema 的迁移、真实计费、线上发布与设备听审均未验证。
+
+### 周更配置
+
+在隔离的周更配置副本中，把以下字段并入 `transcription`，保留其他配置。驱动用全局参数 `--config` 指向该副本。为同一运行的启动、继续、审核应用和对账使用同一配置、代码及工作根。以下示例主动关闭上传和付费，零预算也会被拒绝。
+
+```json
+{
+  "route": "gemini-transcribe-1",
+  "gemini": {
+    "projectAlias": "replace-project",
+    "credentialVersion": "replace-version",
+    "authorizationId": "replace-authorization",
+    "uploadAuthorized": false,
+    "paidTranscriptionAuthorized": false,
+    "perRequestCapUsd": 0,
+    "weeklyCapUsd": 0,
+    "languageCodes": ["en-US"],
+    "customVocabulary": []
+  }
+}
+```
+
+1. 部署机在 `~/Library/Application Support/org.sermonvideo.weekly-auto/local.json` 单独配置 `geminiEnvFile`。该文件中只认一条 `GOOGLE_API_KEY`。先核实实际结算项目、数据条款、配额及整段来源的上传与付费授权。别名不证明项目归属。周更打开开工页后即可派发，`--rehearsal` 也可能付费，不能用它做离线测试。
+2. 只有授权覆盖的项目和来源才能填写真实非密别名、两个授权开关和美元上限。按模型上限预留每次 **3.2768 美元**，须同时满足单次及当周剩余额度。这是预留上限，实际用量另记估算。每个项目固定一个别名及账本根，不能通过改名或切目录绕开未决请求。每周 50 美元的 OpenAI 授权不适用于 Google。
+3. 新运行冻结路线和设置哈希。新周更的 Gemini 配置采用 `en-US` 和空词表。旧自动语言实验保留供对照。未完成录音核对前不要更改默认值。旧运行不切路线。仅在批准前可用 `rebuild-english` 从已有响应重建，已核准的来源包不原地替换。
+4. 出现通信超时或费用未知时，先查同一工作根的 `artifacts/weekly-auto/budget/google/<projectAlias>/ledger.json`及该期 `layer1/gemini.request.json`。有已落盘响应时优先恢复。否则确认实际扣费后再用驱动的 `reconcile --production <本期> --entry-id <requestSha256> --outcome charged` 或 `not_charged`。已扣费且响应遗失不会自动重买。清理为 `expiry_pending` 时另行核实文件到期。
+
+### 复现本次离线检查
+
+依赖仓库虚拟环境、[实验的 rapidfuzz](../../experiments/gemini-transcribe1-ab/README.zh.md)、同一录音、旧演练、人工批准表及既有 MFA 参照。选择新的输出目录。在仓库根目录运行以下命令。去掉 `-pinned` 可测自动语言，须同时更换输出目录。
+
+```sh
+src=artifacts/sentence-first-agent/20261108-sermon-source
+exp=experiments/gemini-transcribe1-ab
+out=artifacts/gemini-layer1-check-en-US
+.venv/bin/python "$exp/replay_layer1.py" \
+  --result artifacts/gemini-transcribe1-ab/episode-11-08-pinned/result.json \
+  --audio "$src/media/sermon-16k.wav" --reference "$src/layer1/english-source.json" \
+  --out "$out/candidate"
+.venv/bin/python "$exp/audit_layer1.py" --candidate "$out/candidate" --out "$out/audit"
+.venv/bin/python "$exp/listen_layer1.py" --candidate "$out/candidate" --audit "$out/audit"
+```
+
+`candidate/试听.html` 可筛选重点句、英文差异、时间异常和无提示抽样，精确切片和前后各一秒的原声均在本机。页面不提交决定。英文全文、听审材料和诊断文件只保存在忽略目录中。
+
+| 11 月 8 日回放 | 自动语言 | en-US |
+|---|---:|---:|
+| Gemini 词条 / 导出句数 | 6,205 / 480 | 6,207 / 478 |
+| 归一化 WER，参照为已编辑的批准稿 | 2.7093% | 2.5470% |
+| 句尾与批准表相同 / 批准表全部句尾 | 411 / 460 | 412 / 460 |
+| 可比句首在 ±200 ms 内 | 180 / 185 | 179 / 185 |
+| 可比句尾在 ±200 ms 内，原始 → 修正 | 96 → 163 / 192 | 100 → 168 / 193 |
+| 修正后句尾绝对偏差 P50 / P95 | 40 / 320 ms | 40 / 308 ms |
+| 早 / 晚超过 200 ms | 6 / 23 | 5 / 20 |
+
+第一版的两组各保留 36 个问号，最长 11.70 秒。958 个切片与母带的指定采样区间逐个相同，只能证明切片按指定时间生成。en-US 有 354 行带至少一项提示，优先复听 u0176 的重复数字、u0281 的否定和 u0425 的章号及问句边界。指标来自同一篇调参材料，MFA 只作评估参照，193 个可比句尾不代表全部 478 句。**仍未达到 95% 的试行目标**。双人样本的自动和固定语言响应各有 7 和 14 个零时长词，两个都被拒绝。
+
+### en-US 句尾复核与第二版规则
+
+2026-12-11 已选择 `en-US`。本节基于 [第一版报告 #1717](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1717) 的同一条录音、同一份冻结返回，替代第一版的时间轴试验结论。生产派生过程只读 Gemini 原始词表和同源 WAV。旧 MFA 和英文批准表仅供离线评估，不进入生成器。规则版本为 `gemini-verbatim-clauses-v2`。
+
+| 验收项 | 第一版 | 第二版 |
+|---|---:|---:|
+| 原有 193 个句尾在 ±200 ms 内 | 168（87.05%） | **187（96.89%）** |
+| 固定句尾绝对偏差 P50 / P95 | 40 / 308 ms | 30 / 160 ms |
+| 固定句尾过早 / 过晚 | 5 / 20 | 0 / 6 |
+| 固定 185 个句首在 ±200 ms 内 | 179（96.76%） | 182（98.38%） |
+| 同录音额外 87 个可比末词 | 76（87.36%） | 82（94.25%） |
+| 两组合计，按 280 个不重复末词 | 244（87.14%） | 270（96.43%） |
+| 断句命中批准稿 / 全部批准句尾 | 412 / 460 | 417 / 460 |
+| 断句命中批准稿 / 全部候选句尾 | 412 / 478 | 417 / 484 |
+| 带提示的审核行 | 354 / 478 | 384 / 484 |
+
+原来达标的句首和句尾均未掉出容差。按新断句独立重算，可比句尾变为 195 个，189 个达标。上表按原末词 ID 固定比较，不把新增的两个算进提升。主组要求批准单元两端均能映射且通过 MFA 分块边缘保护，补充组只要求末词满足条件，排除主组。两组来自同一篇，不能外推到新讲员。补充组曾达到 83/87，加入短促尾音保护后保留一处约 30 ms 的孤立声音，降至 82/87。优先复听该处，再判断是否可裁。
+
+**25 个超差句尾的处理**。只用 10 ms 级音量、低频能量与相邻采样差分，不使用词名单、样本编号、参照时间或额外模型。见 [词边界规则](../../packages/production/src/tongxing_production/source/gemini_word_edges.py)。
+
+| 观察与处置 | 进入容差 | 第一版句号 |
+|---|---:|---|
+| 末词后有疑似换气的宽带噪声。要求能量回落、低频不足、无新元音，保护强擦音，保留 90 ms | 10 | 0052、0056、0082、0114、0211、0230、0270、0286、0416、0466 |
+| 弱声衰减后有持续静音，局部阈值确认并保留 80 ms | 4 | 0122、0253、0260、0385 |
+| 很短的原词后仍有音节、辅音或释放声。有足够空隙和明确的结束才允许补齐 | 4 | 0091、0174、0217、0285 |
+| 原偏移把尾音划入下一词。持续声、至少 200 ms 停顿和新起音同时成立才联动改两侧 | 1 | 0254 |
+| 证据冲突或可能损失尾音。维持当前切点，听审待定 | 0 | 0010、0019、0025、0119、0366、0453 |
+
+**剩余 6 个均偏晚**。原 0010 和 0025（新 0010、0026）是按字母读的缩写，分别晚 560、1,270 ms，后者的参照末端甚至早于 Gemini 末词起点。原 0019（新 0020）晚 460 ms，人名后短暂停顿又出现持续强声。原 0119 和 0366（新 0121、0370）分别晚 220、230 ms，弱尾或短促释放音不宜直接裁掉。原 0453（新 0459）晚 270 ms，下一句起音可能进入上一词。上述归因来自波形和词表，需听原声确认。
+
+**断句**。新增 6 处有标点和可测停顿的从句切分，5 处与批准稿一致。并列句要求主语线索和至少 200 ms 停顿，其他重启至少 600 ms，保护章节数字和短句。断句召回从 89.57% 到 90.65%，精确率从 86.19% 到 86.16%，没有达到 95%。本次 95% 目标只对应时间偏差。6,207 个原词与 36 个问号均保留，归一化 WER 仍为 2.547%。全篇 484 句，最长 11.70 秒。新表中的原语义复听位置为 u0179、u0285、u0430。
+
+**复现对照**。先按上节生成新候选和试听页。第一版目录须保留原始 `anchor-manifest.json` 和 `slices/`。比较工具核对同源录音与同一份返回、逐词 ID、原字符串和原时间。任一旧端点失配会阻止生成成功报告。私有对照页可依次听旧切片、新切片和新句前后文。
+
+```sh
+.venv/bin/python "$exp/compare_layer1_edges.py" \
+  --before artifacts/gemini-l1-20261211/final/en-US --after "$out/candidate" \
+  --out "$out/compare"
+```
 
 ## 1. 演练离生产还有多远
 
@@ -140,6 +245,6 @@ Gemini 的一次响应没有对任意修订稿重新做强制对齐的接口。*
 3. **小规模实录对照**。确认 Google 授权和项目后，先用独立于上述两期的单讲员材料，在易错专名片段上比较有无词表，随后冻结一套配置。建议至少两期不同讲员的整场盲听对照，覆盖读经、快速连读和现场噪声。基准优先复用已冻结的现行产物，独立标注漏词、专名、否定和数字。分别记录机器耗时、人工有效分钟、等待时间、改字及拆并数、实际用量和批准后漏错。
 4. **决定是否替换默认值**。建议试行目标为人工标注的可比句首、句尾各至少 95% 在 ±200 ms 内，另报全体端点覆盖，遗漏不得剔除。无未解决的关键语义错误或可听截音。相对同源基准，人工改字和复听负担不增加，总用时下降。以上是待验证目标。先证明英文包能被三语预检消费，再讨论默认切换。回退只影响新开运行，未决付费请求仍先对账。
 
-### 本次复核的本地依据
+### 设计阶段复核的本地依据
 
-仅重读既有产物，未重新转写或启动周更。可在 `artifacts/gemini-transcribe1-ab/episode-{11-08,12-02}[-pinned]/` 对照 `result.raw.json`、`result.json` 和自动语言目录的 `sentence-breaks.json`。11-08 自动、固定和 12-02 自动、固定的 `result.json` SHA-256 前缀分别为 `58689e3179ab`、`bcd98fb0f97b`、`254805c6b939`、`397ee41bee70`。11-08 演练 `sentences.jsonl` 为 `1fea5dc403b5`，批准锚点为 `c4ba7dd76593`，MFA 参照为 `b901801cf636`。音频、原文、凭据及项目账单不入库。
+最初设计只重读既有产物，后续离线回放见本文开头。可在 `artifacts/gemini-transcribe1-ab/episode-{11-08,12-02}[-pinned]/` 对照 `result.raw.json`、`result.json` 和自动语言目录的 `sentence-breaks.json`。11-08 自动、固定和 12-02 自动、固定的 `result.json` SHA-256 前缀分别为 `58689e3179ab`、`bcd98fb0f97b`、`254805c6b939`、`397ee41bee70`。11-08 演练 `sentences.jsonl` 为 `1fea5dc403b5`，批准锚点为 `c4ba7dd76593`，MFA 参照为 `b901801cf636`。音频、原文、凭据及项目账单不入库。

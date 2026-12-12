@@ -1,0 +1,150 @@
+"""Private listening sheet for the audited November 8 replay. No network or approval actions."""
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict
+from html import escape
+from pathlib import Path
+import re
+import wave
+
+from audit_layer1 import ART, AUDIO, NUMERIC, read, sha
+
+
+def clock(seconds):
+    minutes, rest = divmod(round(seconds * 1000), 60000)
+    return f"{minutes:02d}:{rest / 1000:06.3f}"
+
+
+def content_risk(edit):
+    def numeric(tokens):
+        return any(t in NUMERIC or t.isnumeric() for t in tokens)
+    return ("negation" in edit["flags"] or
+            ("number" in edit["flags"] and numeric(edit["before"]) != numeric(edit["after"])))
+
+
+def build(candidate, audit):
+    if not all(p.resolve().is_relative_to(ART.resolve()) for p in (candidate, audit)):
+        raise ValueError("Keep private review material inside artifacts/")
+    report = read(audit / "summary.json")
+    detail = read(audit / "diagnostics.private.json")
+    if (not report["structurePassed"] or report["sha256"]["audio"] != sha(AUDIO)
+            or report["sha256"]["candidate"] != sha(candidate / "anchor-manifest.json")
+            or report["sha256"]["package"] != sha(candidate / "english-source.json")):
+        raise ValueError("Expected a matching audited replay")
+    by_id, edges = defaultdict(list), defaultdict(dict)
+    for edit in detail["edits"]:
+        by_id[edit["id"]].append(edit)
+    for side in ("start", "end"):
+        for edge in detail["timing"][side].values():
+            if abs(edge["effective"]) > 200:
+                edges[edge["id"]][side] = edge["effective"]
+    units = read(candidate / "anchor-manifest.json")["sourceUnits"]
+    rows = read(candidate / "rows.json")["rows"]
+    context = candidate / "context"
+    context.mkdir()
+    cards = []
+    with wave.open(str(AUDIO), "rb") as original:
+        for row, unit in zip(rows, units, strict=True):
+            uid = row["id"]
+            if (not re.fullmatch(r"u[0-9]+", uid) or uid != unit["sourceUnitId"]
+                    or any(row[k] != unit[k] for k in ("english", "start", "end"))):
+                raise ValueError("Rows changed after the audit")
+            start, end = row["start"], row["end"]
+            rate = original.getframerate()
+            first = max(0, round(start * rate) - rate)
+            original.setpos(first)
+            with wave.open(str(context / (uid + ".wav")), "wb") as excerpt:
+                excerpt.setparams(original.getparams())
+                excerpt.writeframes(original.readframes(round(end * rate) + rate - first))
+            edits = by_id[uid]
+            tags, notes = [], []
+            if any(content_risk(e) for e in edits):
+                tags.append("focus")
+                notes.append("核对否定或数字")
+            if any(e["flags"] for e in edits):
+                tags.append("number")
+            if edits:
+                tags.append("word")
+            for side, delta in edges[uid].items():
+                tags.append(side)
+                if side == "end" and delta < 0:
+                    tags.append("early")
+                notes.append(("句首" if side == "start" else "句尾") + f"相对 MFA {delta:+d} ms")
+            if not row["flags"] and not edges[uid] and not edits:
+                tags.append("sample")
+            notes.extend(row.get("boundary") or [])
+            diff = "".join('<div class="diff">已审稿 <b>' + escape(" ".join(e["before"]) or "∅")
+                           + '</b>　候选 <b>' + escape(" ".join(e["after"]) or "∅") + '</b></div>' for e in edits)
+            cards.append(f'''<article id="{uid}" data-tags="{' '.join(tags)}">
+<small>{uid}　{clock(start)} – {clock(end)}　{end-start:.2f} 秒</small>
+<p lang="en">{escape(row["english"])}</p>{diff}
+<div class="risk">{escape(' · '.join(notes))}</div>
+<button data-dir="slices">▶ 精确切片</button> <button data-dir="context">听前后各 1 秒</button></article>''')
+    stats = report["timing"]["end"]["effective"]
+    heading = f'''<header>2026.11.08　 /　GEMINI TRANSCRIBE 1　 /　{escape(report["arm"])}
+<h1>英文逐句复听</h1>{len(cards)} 句 · 机器候选 · 未经人工批准
+<p>可比句尾中 {stats["within200ms"]:.2%} 在 ±200 ms 内（共 {stats["count"]} 个）。
+MFA 是旧对齐参照。已审稿含人工编辑，∅ 表示该侧没有对应词。请以原声为准。</p></header>'''
+    page = candidate / "试听.html"
+    with page.open("x", encoding="utf-8") as stream:
+        stream.write(HEAD + heading + NAV + "".join(cards) + SCRIPT)
+    return page
+
+
+HEAD = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Layer 1 · 英文逐句复听</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:0 14px 60px;max-width:880px;background:#f4f6f3;color:#172e2e;font:16px/1.55 system-ui}
+header{padding:32px 5px 8px;color:#285952;font-size:14px}h1{margin:6px 0;font-size:32px}
+nav{position:sticky;top:0;background:#f4f6f3;padding:8px 0;border-bottom:1px solid #bdcfc9;z-index:1}
+select,input,button{font:inherit;border:1px solid #bed2c9;border-radius:8px;background:white;padding:7px 10px;color:#164d44;max-width:100%}
+select,input{width:43%}input{margin:0 1%}button{cursor:pointer}button:hover,button:first-of-type{background:#105d52;color:white}
+audio{width:100%;height:38px}#now,small{font-size:14px;color:#475f5a;font-variant-numeric:tabular-nums}
+article{background:white;border:1px solid #dee7e1;border-radius:14px;margin-top:14px;padding:18px;scroll-margin-top:165px}
+article.active{outline:2px solid #157f6b}article p{font:21px/1.45 Georgia,serif;margin:10px 0}
+.risk{margin:9px 0;color:#90451d;font-size:14px}.diff{color:#435851;font-size:15px}.diff b{color:#213e37}
+</style><body>"""
+
+NAV = """<nav><select aria-label="复听分类" id="kind"><option value="focus">优先 · 否定或数字</option>
+<option value="early">句尾偏早</option><option value="end">全部句尾偏差</option><option value="start">句首偏差</option>
+<option value="number">所有否定及数字差异</option><option value="word">全部英文差异</option>
+<option value="sample">无提示抽听</option><option value="all">全篇按时间</option></select>
+<input id="query" aria-label="查找句号或英文" placeholder="查句号或英文"><span id="count"></span>
+<div id="now" role="status">选择切片或上下文 · 原速播放</div><audio controls preload="none"></audio></nav>"""
+
+SCRIPT = """<script>
+const $=s=>document.querySelector(s), items=[...document.querySelectorAll('article')], player=$('audio');
+const kind=$('#kind'), query=$('#query');
+function show(){
+  const q=query.value.trim().toLowerCase();
+  let count=0;
+  for(const card of items){
+    card.hidden=!(kind.value==='all'||card.dataset.tags.split(' ').includes(kind.value))||!card.textContent.toLowerCase().includes(q);
+    if(!card.hidden) count++;
+  }
+  $('#count').textContent=count+' 句';
+}
+kind.onchange=show;
+query.oninput=()=>{if(query.value)kind.value='all';show()};
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if(!button)return;
+  const card=button.closest('article');
+  $('.active')?.classList.remove('active');
+  card.classList.add('active');
+  $('#now').textContent=card.id+' · '+button.textContent;
+  player.src=button.dataset.dir+'/'+card.id+'.wav';
+  player.playbackRate=1;
+  player.play().catch(()=>{$('#now').textContent='请用浏览器打开本地文件，并保留同目录中的音频。'});
+});
+if(location.hash||!items.some(c=>c.dataset.tags.includes('focus')))kind.value='all';
+show();
+</script></body></html>"""
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--audit", type=Path, required=True)
+    print(build(**vars(parser.parse_args())))
