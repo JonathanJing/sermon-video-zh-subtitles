@@ -1,12 +1,16 @@
 # Codex 本地周末生产 Runbook
 
-**Drive 证道从[周更操作指南](weekly-auto-production.zh.md)开始。** 2026-12-12 接收的 12 月 13 日单讲员正式证道只使用 Gemini Transcribe 1（en-US）整段转写和原生词时间，再按 v6 规则处理断句及时间轴。自动开工、手动启动和恢复都使用 `20261212-sermon`。在生产机上先只读核对当期路线。
+**Drive 正式证道先查[周更操作指南](weekly-auto-production.zh.md)。** 2026-12-19 起，生产机对指定 Drive 文件夹中每周新接收的单讲员正式证道默认使用 Gemini Transcribe 1（en-US）。自动开工、手动接手与恢复共用以洛杉矶周六日期命名的 `YYYYMMDD-sermon`。2026-12-12 沿用原单期授权。其他来源、播客、演练不沿用此授权。
+
+先在生产机只读核对路线。将示例日期换成实际接收证道的周六。
 
 ```sh
-.venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-12
+.venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-19
 ```
 
-应看到 `route=gemini-transcribe-1` 和 `languageCodes=["en-US"]`。建档前的 `budgetAvailableNow=true` 只表示当下额度够用。若路线不符，先核对部署和授权。已有运行按冻结记录续跑，沿用其来源、账本和缓存。开工确认与英文表批准后，各语言复用已审英文包，避免另开统一 Source、双 PDF 或独立 ASR 任务重建同一份英文。
+新任务应显示 `route=gemini-transcribe-1` 和 `languageCodes=["en-US"]`。`productionWeek` 对应所查的周六，`budgetWeek` 对应检查当天。跨周预查时，`budgetAvailableNow=true` 只表示检查当周的项目余额足够，实际派发前仍会复查。缺少授权、路线不符、预算不足或有未决费用时先停止并核对原项目，禁止换模型或另开账本。
+
+已有任务按冻结记录续跑，复用来源、账本和缓存。整段英文和词时间来自同一次请求，v6 在本地处理断句和时间轴。开工确认与英文表批准后，各语言共用已审英文包。不要另开统一 Source、双 PDF 或独立 ASR 任务重建同一份英文。
 
 当前新 dev／正式任务以[2026-10-21 模型及调用策略](production-model-runtime-policy.zh.md)为准：Layer 2 默认 DeepSeek Flash low 初译、high 独立复核；Sol 6.1 high／medium 和 Opus 5.5 high／medium 仅显式选择，不自动回退。Supervisor 使用 `gpt-6-luna`／medium／fast，走 ChatGPT 登录的 Codex CLI。已有运行保留冻结的后端、模型、凭据、预算与收据身份；下文带日期的 Agents API／Astra／Sol 记录保持原参数，不用于推定新任务状态。DeepSeek 默认已接线，canonical 真实运行验收仍见策略中的证据边界。
 
@@ -366,7 +370,7 @@ export SERMON_YOUTUBE_COOKIES_FILE=/absolute/path/youtube.cookies.txt
 - **开始时刻没有记录。** 18:00 机器没开机或没登录时，实际开始时间取决于登录时刻（11-07 是 18:25:52，窗口前的约 26 分钟没有轮询）。开始消息是 `passive`，正文固定写 18:00–22:00，`watch.log` 与 `state.json` 都不记开始时刻；这段空档靠启动后的第一次读取兜住，窗口内已经存在的文件不会漏。
 - **跨午夜不补读。** 22:00 后、当天午夜前登录会补读一次再收尾；跨过午夜再登录只剩 `outside the window`，既没有补读也没有「未见新文件」的收尾消息，需要手动 `check`。
 
-2026-11-25 起，每个新文件除了通知，还会在同目录的 `triggers/` 下写一个触发文件（`<文件 ID>.json`，只写一次，不管通知有没有送达）。监控自己不读它；生产机上装了[周六自动开工](weekly-auto-production.zh.md)的驱动时，由驱动据此开工。来源授权记录在 `config/weekly-sermon-auto.json`，Google 上传与付费另按当期授权核对。
+2026-11-25 起，每个新文件除了通知，还会在同目录的 `triggers/` 下写一个触发文件（`<文件 ID>.json`，只写一次，不管通知有没有送达）。监控自己不读它；生产机上装了[周六自动开工](weekly-auto-production.zh.md)的驱动时，由驱动据此开工。来源授权记录在 `config/weekly-sermon-auto.json`，Google 上传与付费另按生产机上覆盖该周、该文件夹和项目的授权核对。
 
 边界：该检查只读，不下载视频，不写 GCS state，不建立 Layer 1 来源身份，自己也不启动任何生产阶段。检测到文件不等于确认它与周六直播或周日讲道同篇，也不等于确认可用于生产；要把它作为来源，须另行核实使用授权与来源署名，并按[四层合同](multilingual-production-interfaces.zh.md)从 Layer 1 开始绑定 source ID、URL、媒体哈希与时长。
 

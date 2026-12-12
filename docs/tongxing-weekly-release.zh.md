@@ -2,7 +2,7 @@
 
 本流程接收既有生产脚本生成的单周候选包，保存完整历史目录，再核验发布后的公共资源。它不调用模型、不重新生成音频、不授予内容审核或现场同步批准，也不创建或替换现有定时任务。Drive 证道的自动开工、人工接手及续跑见[周更操作指南](weekly-auto-production.zh.md)，其他来源见[本地生产手册](codex-local-production-runbook.zh.md)。
 
-为 2026-12-13 证道制作发布候选时，须核对 `20261212-sermon` 的 Gemini Transcribe 1 英文包、v6 时间轴和人工批准收据。发布重试沿用同一来源与英文包摘要，缺少批准或绑定变化时回到对应生产阶段处理。
+2026-12-19 起，指定 Drive 文件夹中新接收的单讲员正式证道默认使用 Gemini Transcribe 1（en-US）和 v6 时间轴。制作发布候选时，按接收日的 `YYYYMMDD-sermon` 记录核对英文包、时间轴和人工批准收据。2026-12-13 证道仍绑定原单期记录 `20261212-sermon`。发布重试沿用原来源和英文包摘要，缺少批准或绑定变化时回到对应生产阶段处理。
 
 正文核查日期：2026-10-22；2026-10-28 同步音频门禁：音频机器听审已退役，人工整轨 1× 听审（`audio-human-review-receipt-v5`）是唯一音频收据。当前 registry／`weekly.json` 流程是 Layer 4 的 legacy adapter。Production 多语言周更输入同一 `targetLocale` 的有效 `Target-Language Candidate` 和 `Target-Language Audio Package`，文字按人工审核或有效的[文本机器质检豁免](machine-quality-waiver.zh.md)生成，音频按人工整轨 1× 听审收据生成逐语言 Release。当前目录以 [Catalog v3](../schemas/sermon-multilingual-catalog-v3.schema.json) 为人工审核基数、[v4](../schemas/sermon-multilingual-catalog-v4.schema.json) 增加文字机器质检、[v5](../schemas/sermon-multilingual-catalog-v5.schema.json) 汇聚跨来源 family；两端优先读取 v5→v4→v3。Release schema v3 提供四产物合同，v4 增加文字机器质检，历史 v2 继续可读；`/releases-v2/` 同时承载 v2/v3，`/releases-v4/` 承载 v4，旧 `/releases/` 保留 v1 兼容。纯文字发行也必须由同语言 Layer 3 显式记录 `audio_unavailable`，且先确认 Web/iOS 都支持该能力。旧 v1/v2 CLI 不能作为正式 v3 周更证据。`published_http_verified` 不反向提升翻译、音频或现场审核状态。
 

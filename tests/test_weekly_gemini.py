@@ -387,3 +387,141 @@ def test_saturday_pending_manual_and_review_apply_share_one_request(driver, nati
     assert len(native) == 1 and len(google._ledger(dated_grant)["entries"]) == 1
     assert approve(driver, record)["state"] == "layer1_ready"
     assert len(native) == 1
+
+
+def weekly_trigger(day="2026-12-19"):
+    saturday = weekly_auto.dt.date.fromisoformat(day)
+    sunday = saturday + weekly_auto.dt.timedelta(days=1)
+    row = trigger(file_id=f"drive-weekly-{saturday:%Y%m%d}")
+    row.update(window=day, sunday=sunday.isoformat(), firstSeenPT=f"{day}T19:22:40-08:00")
+    return row
+
+
+@pytest.fixture
+def standing(driver, dated_grant, monkeypatch):
+    single = driver.local["weeklyGemini"]
+    single["saturday"] = "2026-12-12"
+    settings = {k: v for k, v in single.items() if k != "saturday"}
+    settings.update(authorizationId="standing", customVocabulary=[], perRequestCapUsd=3.2768, weeklyCapUsd=4.153215)
+    driver.local["weeklyGeminiDefault"] = dict(enabled=True, fromSaturday="2026-12-19",
+                                               folderId=trigger()["folderId"], settings=settings)
+    driver.today = lambda: weekly_auto.dt.date(2026, 12, 19)
+    monkeypatch.setattr(google, "_week", lambda: driver.today().strftime("%G-W%V"))
+    return dated_grant
+
+
+def test_standing_saturdays_retain_their_own_identity_and_share_the_project(driver, native, standing):
+    single = dict(driver.local["weeklyGemini"])
+    assert driver.config["transcription"]["formalDefault"] == {"fromSaturday": "2026-12-19", "route": MODEL}
+    assert driver.dated_grant("2026-12-05") is None
+    assert driver.dated_grant("2026-12-12") == single
+    assert driver.dated_grant("2026-12-19", rehearsal=True) is None
+    first = driver.start(weekly_trigger("2026-12-12"))
+    assert first["geminiSettingsSha256"] == weekly_auto.json_sha(single)
+    digests = set()
+    for day in ("2026-12-19", "2026-12-26", "2027-01-02", "2027-01-09"):
+        driver.today = lambda value=day: weekly_auto.dt.date.fromisoformat(value)
+        info = driver.route_info(driver.today())
+        assert info["productionWeek"] == info["budgetWeek"] and info["budgetAvailableNow"]
+        assert info["route"] == MODEL and info["languageCodes"] == ["en-US"]
+        record = driver.start(weekly_trigger(day))
+        assert driver.transcription_settings(record)["gemini"]["saturday"] == day
+        digests.add(record["geminiSettingsSha256"])
+        assert driver.gemini_budget(record) == standing.parents[2]
+        assert driver.advance(record["production"])["stages"]["wait.review"]["state"] == "waiting"
+        assert driver.route_info(driver.today())["frozen"]
+        assert driver.stage_l1_transcribe(driver.store.production(record["production"])) == "done"
+    assert driver.transcription_settings(first)["gemini"] == single
+    assert len(digests) == len(native) == 4
+    assert [e["week"] for e in google._ledger(standing)["entries"]] == [
+        "2026-W51", "2026-W52", "2026-W53", "2027-W01"]
+    assert not any(c in driver.run_command.calls for c in ("transcribe", "cohere", "whisperx"))
+
+
+@pytest.mark.parametrize("change", ["missing", "paused", "wrong_folder", "wrong_start", "wrong_language",
+                                    "no_upload", "no_payment", "changed_config"])
+def test_standing_grant_cannot_downgrade_or_enroll_a_different_source(driver, native, standing, change):
+    policy = driver.local["weeklyGeminiDefault"]
+    if change == "missing":
+        del driver.local["weeklyGeminiDefault"]
+    elif change == "paused":
+        policy["enabled"] = False
+    elif change == "wrong_folder":
+        policy["folderId"] = "unapproved"
+    elif change == "wrong_start":
+        policy["fromSaturday"] = "2027-01-09"
+    elif change == "wrong_language":
+        policy["settings"]["languageCodes"] = []
+    elif change == "no_upload":
+        policy["settings"]["uploadAuthorized"] = False
+    elif change == "no_payment":
+        policy["settings"]["paidTranscriptionAuthorized"] = False
+    else:
+        del driver.config["transcription"]["formalDefault"]
+    with pytest.raises(weekly_auto.StageError, match="Gemini"):
+        driver.start(weekly_trigger())
+    assert not driver.store.productions() and not native
+    assert driver.dated_grant("2026-12-12") == driver.local["weeklyGemini"]
+
+
+def test_standing_grant_pause_keeps_pending_trigger_and_restarts_once(driver, native, standing, tmp_path):
+    from types import SimpleNamespace
+
+    inbox = tmp_path / "triggers"
+    inbox.mkdir()
+    row = weekly_trigger()
+    name = "20261219-sermon"
+    with pytest.raises(weekly_auto.StageError, match="正式生产名"):
+        driver.start(row, rehearsal=True, production=name)
+    with pytest.raises(weekly_auto.StageError, match="正式生产名"):
+        driver.start(trigger(), production=name)
+    rehearsal = driver.start(row, rehearsal=True)
+    assert not weekly_auto.uses_gemini(rehearsal)
+    rehearsal["state"] = "rehearsal_complete"
+    driver.save(rehearsal)
+    (inbox / "source.json").write_text(json.dumps(row))
+    args = SimpleNamespace(triggers=inbox)
+    driver.local["weeklyGeminiDefault"]["enabled"] = False
+    assert weekly_auto.cmd_pending(driver, args) == 1
+    assert name not in driver.store.productions() and not native
+    assert not list((driver.store.root / "drive-intake").glob("*.json"))
+    driver.local["weeklyGeminiDefault"]["enabled"] = True
+    assert weekly_auto.cmd_pending(driver, args) == weekly_auto.cmd_pending(driver, args) == 0
+    assert driver.start(row)["stages"]["wait.review"]["state"] == "waiting"
+    assert len(native) == 1
+
+
+def test_standing_grant_no_early_dispatch_and_revocation_preserves_reconciliation(driver, native, standing):
+    record = driver.start(weekly_trigger())
+    name = record["production"]
+    driver.today = lambda: weekly_auto.dt.date(2026, 12, 18)
+    assert driver.advance(name)["stages"]["l1.transcribe"]["state"] == "failed"
+    assert not native
+    driver.today = lambda: weekly_auto.dt.date(2026, 12, 19)
+    driver.timeout = True
+    record = driver.advance(name, retry=True)
+    entry, = google._ledger(standing)["entries"]
+    assert entry["state"] == "unknown" and len(native) == 1
+    driver.today = lambda: weekly_auto.dt.date(2026, 12, 26)
+    with pytest.raises(google.GeminiError, match="reconciliation"):
+        driver.route_info(driver.today())
+    driver.local["weeklyGeminiDefault"]["enabled"] = False
+    assert driver.reconcile_gemini(record, charged=False, entry_id=entry["requestSha256"]) == 1
+    with pytest.raises(weekly_auto.StageError, match="停用"):
+        driver.stage_l1_transcribe(record)
+    assert google._ledger(standing)["entries"][0]["state"] == "released" and len(native) == 1
+
+
+def test_revocation_during_download_stops_the_loaded_driver(driver, native, standing, tmp_path, monkeypatch):
+    monkeypatch.setattr(weekly_auto, "SUPPORT", tmp_path)
+    path = tmp_path / "local.json"
+    path.write_text(json.dumps(driver.local))
+    loaded = weekly_auto.Driver(driver.work_root, config_path=driver.config_path, push=False,
+                                run=driver.run_command, opener=driver.opener, notifier=driver.notifier(),
+                                python=sys.executable, today=driver.today)
+    record = loaded.start(weekly_trigger())
+    driver.local["weeklyGeminiDefault"]["enabled"] = False
+    path.write_text(json.dumps(driver.local))
+    blocked = loaded.advance(record["production"])
+    assert "授权已更改" in blocked["stages"]["l1.transcribe"]["message"]
+    assert not native and not google._ledger(standing)["entries"]
