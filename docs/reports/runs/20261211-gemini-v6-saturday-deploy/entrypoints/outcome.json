@@ -1,0 +1,12 @@
+{
+  "status": "entrypoints_deployed_legacy_failure_reproduced",
+  "deliveryType": "test",
+  "exitCode": 1,
+  "startedAt": "2026-12-12T00:47:14Z",
+  "endedAt": "2026-12-12T01:00:01+00:00",
+  "productionRunStarted": false,
+  "humanApproval": false,
+  "failedStages": {
+    "legacyOpenAiReconcile": "same failure on pinned production baseline"
+  }
+}

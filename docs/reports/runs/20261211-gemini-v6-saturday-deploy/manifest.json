@@ -13,6 +13,12 @@
       "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-deploy-20261212/activation",
       "skipped": {},
       "stageTimes": []
+    },
+    {
+      "label": "entrypoints",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-deploy-20261212/entrypoints",
+      "skipped": {},
+      "stageTimes": []
     }
   ],
   "files": [
@@ -68,6 +74,33 @@
       "bytes": 69,
       "truncated": false,
       "sha256": "f463c73c827b36aaae55f8136c08a6af466eb0c6ea43f17fe546fcfb36086ece",
+      "redactions": {}
+    },
+    {
+      "run": "entrypoints",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 347,
+      "truncated": false,
+      "sha256": "921580baf617ffe361e56451c385678e21210d547478f2516e559ec2229e68f8",
+      "redactions": {}
+    },
+    {
+      "run": "entrypoints",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1687,
+      "truncated": false,
+      "sha256": "28da6cd4738a0980d5de6c714fa45640dc64784ca86320888e797f0b46876c0d",
+      "redactions": {}
+    },
+    {
+      "run": "entrypoints",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 214,
+      "truncated": false,
+      "sha256": "afe583409c286bb4928e6464c2984aeece29b982596a6f234783e6cff3dd7f45",
       "redactions": {}
     }
   ],

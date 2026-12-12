@@ -1,6 +1,6 @@
 # Run digest 20261211-gemini-v6-saturday-deploy
 
-Generated 2026-12-12T00:44:49+00:00. Redacted copies only; source hashes are in manifest.json.
+Generated 2026-12-12T01:01:09+00:00. Redacted copies only; source hashes are in manifest.json.
 
 ## report
 
@@ -37,3 +37,24 @@ Timings `timings.tsv`:
 | activation_to_service_readback | passed | 18 |
 
 Failed stages: `activation_to_service_readback`
+
+## entrypoints
+
+Source: `~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-deploy-20261212/entrypoints`
+
+- outcome `outcome.json`: **entrypoints_deployed_legacy_failure_reproduced** exit 1 (2026-12-12T00:47:14Z → 2026-12-12T01:00:01+00:00)
+- summary `summary.json`: **entrypoints_deployed_legacy_failure_reproduced**
+
+Timings `timings.tsv`:
+
+| stage | status | elapsedSeconds |
+|---|---|---|
+| integration | passed | 205.93 |
+| deployment | failed | 113.42 |
+| feature-final | passed | 13.18 |
+| pin-final | passed | 12.76 |
+| source-handoff | passed | 14.7 |
+| pin-handoff | passed | 14.23 |
+| cloud_sync_interval | passed | 16.34 |
+
+Failed stages: `integration`, `deployment`, `feature-final`, `pin-final`, `source-handoff`, `pin-handoff`, `cloud_sync_interval`
