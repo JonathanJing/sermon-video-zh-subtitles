@@ -62,6 +62,7 @@ def score(rows):
 
 
 LABELS = {
+    "background": "持续背景声覆盖原句尾，请听完整空档并核对最后一个词",
     "unvoiced_gap": "停顿后有疑似换气声，复听末尾辅音",
     "quiet_decay": "轻声衰减后已进入静音，缩短等待",
     "short_release": "短词时间不足，补入尾音或下一音节",

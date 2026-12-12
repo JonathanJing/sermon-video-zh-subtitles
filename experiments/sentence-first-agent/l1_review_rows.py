@@ -66,7 +66,11 @@ GEMINI_NOTES = {
           "There was no second transcription. Check the flagged sentences in context.",
 }
 GEMINI_HINTS = {
-    "gemini_large_trim": ("句尾静音修正超过 300 毫秒，请听原声", "End trimmed by over 300 ms. Check the recording."),
+    "gemini_large_trim": ("句尾缩短超过 300 毫秒，请听原声", "End trimmed by over 300 ms. Check the recording."),
+    "gemini_consonant": ("已补入疑似尾辅音，核对下一词起音", "Possible final consonant restored. Check the next onset."),
+    "gemini_uncertain_release": ("句尾后另有擦音，请核对归属", "Check the hiss after the cut against the final word."),
+    "gemini_background": ("句尾有持续背景声，请复听完整停顿", "Steady background sound. Listen through the pause."),
+    "gemini_timing_drift": ("有声空档前词时间疑似压缩，请整段复听", "Possibly compressed word times before an audio gap. Listen to the full passage."),
     "gemini_weak_tail": ("尾音位置不明确", "Uncertain ending"),
     "gemini_extended_tail": ("尾音延长，请听原声", "Continued speech after the last word. Check the recording."),
     "gemini_breath": ("句尾疑似换气，请复听尾辅音", "Possible breath after speech. Check the final consonant."),

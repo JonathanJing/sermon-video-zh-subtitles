@@ -351,3 +351,116 @@ def test_stop_requires_new_onset_after_silence(monkeypatch):
         word = dict(start=0., rawEnd=.4, end=.4, text="wait.")
         layer.edges.refine_release(word, [400.]*30 + [1.]*10 + following, 400., None)
         assert word["end"] == end
+
+
+def test_v5_keeps_v4_margin_and_binds_new_flags_to_the_rules(inputs):
+    layer.build_candidate(**inputs)
+    m = json.loads((inputs["out"] / "anchor-manifest.json").read_bytes())
+    unit = m["sourceUnits"][0]
+    word = unit["words"][-1]
+    unit["end"] = word["end"] = .55
+    word.update(releaseMarginMs=40, tailCorrection="quiet_decay")
+    unit["boundary"]["pauseAfterSeconds"] = .05
+    m["policy"]["unitPolicy"] = "gemini-verbatim-clauses-v4"
+    layer.validate_response_binding(m, inputs["raw"])
+    word["driftHint"] = True
+    with pytest.raises(ValueError, match="drift"):
+        layer.validate_manifest(m)
+    m["policy"]["unitPolicy"] = layer.POLICY
+    layer.validate_manifest(m)
+    assert "gemini_timing_drift" in layer.boundary_hints(m)["units"]["u0001"]
+    word["tailCorrection"] = "background"
+    with pytest.raises(ValueError, match="background"):
+        layer.validate_manifest(m)
+
+
+@pytest.mark.parametrize(("step", "gap", "active", "flag"), [
+    (.113, 3., True, True), (.12, 3., True, False), (.213, 3., True, False),
+    (.113, 1., True, False), (.113, 3., False, False),
+])
+def test_compressed_offsets_require_both_an_irregular_run_and_long_active_gap(step, gap, active, flag):
+    tokens = "We saw it. There were many more to come. Now.".split()
+    _, words = layer.parse_response(response(part(" ".join(tokens), *tokens)), 100000)
+    for i, w in enumerate(words):
+        offset = gap if i == len(words)-1 else 0
+        t, end = round(i*step + offset, 3), round((i+1)*step + offset, 3)
+        w.update(start=t, rawStart=t, end=end, rawEnd=end)
+    original = [(w["rawStart"], w["rawEnd"]) for w in words]
+    units = layer._units(words, [300. if active else 0.] * 600)
+    assert len(units) == 3
+    assert [w.get("driftHint", False) for w in words] == [flag]*9 + [False]
+    assert original == [(w["rawStart"], w["rawEnd"]) for w in words]
+    assert units[-2]["end"] <= original[-2][1]+.300001
+
+
+@pytest.mark.parametrize(("text", "ratio", "quiet", "expected"), [
+    ("this?", 1.7, 22, True), ("this?", 1., 22, False),
+    ("we.", 1.7, 22, False), ("this?", 1.7, 12, False),
+])
+def test_consonant_bridge_requires_matching_spectrum_spelling_and_landing(monkeypatch, text, ratio, quiet, expected):
+    levels = [250.]*10 + [1.]*5 + [120.]*36 + [1.]*quiet
+    def bands(audio, start, end):
+        return [0.]*(end-start), [(x*ratio)**2 for x in levels[start:end]]
+    monkeypatch.setattr(layer.edges, "_bands", bands)
+    w = dict(rawStart=0., rawEnd=.1, start=0., end=.1, text=text)
+    layer.edges.recover_consonant(w, len(levels)/100, levels, 400., None)
+    assert w["end"] == (.52 if expected else .1)
+    assert w["rawEnd"] == .1
+    assert w.get("extendedTail", False) is expected
+    if expected:
+        assert w["tailCorrection"] == "short_release" and w["tailHint"] == "gemini_consonant"
+
+
+def test_detached_hiss_is_flagged_and_adjacent_word_is_untouched(monkeypatch):
+    levels = [160.]*20 + [1.]*12 + [100.]*22 + [1.]*40
+    monkeypatch.setattr(layer.edges, "_bands", lambda _, a, b: ([0.]*(b-a), [(x*1.7)**2 for x in levels[a:b]]))
+    w = dict(rawStart=0., rawEnd=.34, start=0., end=.2, text="ends.")
+    layer.edges.recover_consonant(w, .94, levels, 350., None)
+    assert w["end"] == .2 and w["tailHint"] == "gemini_uncertain_release"
+    w.update(end=.5, extendedTail=True, tailCorrection="shared_pause")
+    layer.edges.recover_consonant(w, .94, levels, 350., None)
+    assert w["end"] == .5 and w["tailCorrection"] == "shared_pause"
+
+
+def test_background_needs_sustained_broadband_and_a_stop(monkeypatch):
+    levels = [500.]*20 + [200.]*200
+    low = [(x*.8 if i < 20 else x*.3)**2 for i, x in enumerate(levels)]
+    diff = [x*x for x in levels]
+    monkeypatch.setattr(layer.edges, "_bands", lambda _, a, b: (low[a:b], diff[a:b]))
+    def check(text):
+        word = dict(start=0., end=2.2, rawEnd=2.2, text=text)
+        layer.edges.check_decay(word, levels, 400., None)
+        return word
+    assert check("stop.")["end"] == .28
+    assert check("sing.")["end"] == 2.2
+    assert check("sing.")["tailHint"] == "gemini_background"
+    low[100:120] = [200.**2]*20
+    assert check("stop.")["end"] == 2.2
+
+
+def test_short_weak_breath_and_returning_vowel():
+    levels = [220.]*18 + [10.]*6 + [75.]*28 + [2.]*10
+    power = [x*x for x in levels]
+    low = [p*(.7 if i < 18 else .05) for i, p in enumerate(power)]
+    assert layer.edges._fading_voice(levels, low, power, 400., 52) == 26
+    low[30:38] = power[30:38]
+    assert layer.edges._fading_voice(levels, low, power, 400., 52) is None
+    clip = [450.]*20 + [10.]*5 + [125.]*15 + [280.]*8 + [95.]*40
+    low = [(x*(.8 if i < 20 else .5 if 40 <= i < 48 else .2))**2 for i, x in enumerate(clip)]
+    cut = layer.edges._breath_after_voice(clip, low, [x*x for x in clip], 450., len(clip))
+    assert cut is None or cut >= 48
+
+
+def test_background_requires_v5_and_a_bound_multi_second_word(inputs):
+    layer.build_candidate(**inputs)
+    m = json.loads((inputs["out"] / "anchor-manifest.json").read_bytes())
+    m["input"]["gemini"].update(audioSeconds=4., audioFrames=64000, windowEnd=8.)
+    u = m["sourceUnits"][-1]
+    w = u["words"][0]
+    w.update(rawEnd=3., tailCorrection="background")
+    u["end"] = w["end"] = .88
+    layer.validate_manifest(m)
+    assert {"gemini_background", "gemini_large_trim"} <= set(layer.boundary_hints(m)["units"]["u0002"])
+    m["policy"]["unitPolicy"] = "gemini-verbatim-clauses-v4"
+    with pytest.raises(ValueError, match="background"):
+        layer.validate_manifest(m)

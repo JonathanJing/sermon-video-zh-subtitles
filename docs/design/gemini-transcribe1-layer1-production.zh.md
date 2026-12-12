@@ -1,6 +1,6 @@
 # Gemini Transcribe 1 单模型生产 Layer 1
 
-2026-12-11 · **周更可选路线已实现，两期实录已测，待新样本验证与人工听审**。基于 [PR #1715](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1715) 的[完整报告](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/INDEX.md)和[摘要](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/summary.json)，对照 `dev@591703f11` 的[周更驱动](../../tools/ops/weekly_auto.py)。
+2026-12-11 · **周更可选路线已实现，第五版在五期开发样本上回放，待新样本验证与人工听审**。基于 [PR #1715](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1715) 的[完整报告](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/INDEX.md)和[摘要](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/summary.json)，对照 `dev@591703f11` 的[周更驱动](../../tools/ops/weekly_auto.py)。
 
 **先支持单讲员英文证道，每期一次整段转写，沿用一次英文表审核。** 同一响应提供逐字文本、标点和词时间。本地只做确定性的字符映射、断句、声学测量、经文匹配和校验。Layer 1 不调用第二个 ASR、对齐模型、模型裁判或清稿模型，失败也不自动换模型。Layer 2 以后的模型与人审规则不变。
 
@@ -41,11 +41,31 @@
 3. 新运行冻结路线和设置哈希。新周更的 Gemini 配置采用 `en-US` 和空词表。旧自动语言实验保留供对照。未完成录音核对前不要更改默认值。旧运行不切路线。仅在批准前可用 `rebuild-english` 从已有响应重建，已核准的来源包不原地替换。
 4. 出现通信超时或费用未知时，先查同一工作根的 `artifacts/weekly-auto/budget/google/<projectAlias>/ledger.json`及该期 `layer1/gemini.request.json`。有已落盘响应时优先恢复。否则确认实际扣费后再用驱动的 `reconcile --production <本期> --entry-id <requestSha256> --outcome charged` 或 `not_charged`。已扣费且响应遗失不会自动重买。清理为 `expiry_pending` 时另行核实文件到期。
 
-### 两期整篇实测和第四版规则
+### 第五版句尾与整段复听
+
+[冻结 v4 的独立验证 #1721](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1721) 保留原结果。9 月 27 日和 10 月 4 日从这轮起参与调参。五期按下表顺序逐期读取原 en-US 响应和同源 WAV，未调用新模型。重建前固定实现文件哈希。生成器不读历史参照，不按录音、词 ID 或句号选规则。
+
+| 2026 年主日 | 历史时间参照 | v4 → v5 固定句尾达标数 | v5 达标率 | 绝对偏差 P95 | 已审断句召回 |
+|---|---|---:|---:|---:|---:|
+| 9 月 27 日 | MFA | 338 → 346 / 363 | 95.32% | 200 ms | 372 / 420 |
+| 10 月 4 日 | MFA | 366 → 378 / 397 | 95.21% | 200 ms | 406 / 474 |
+| 11 月 8 日 | MFA | 187 → 187 / 193 | 96.89% | 160 ms | 417 / 460 |
+| 11 月 29 日 | WhisperX | 162 → 162 / 170 | 95.29% | 166.75 ms | 301 / 340 |
+| 12 月 6 日 | WhisperX | 275 → 275 / 289 | 95.16% | 199.2 ms | 373 / 413 |
+
+**口径**。沿用两端通过 750 ms 分块保护的原句尾词 ID。11 月 8 日沿用 v1 的 193 处，其余沿用 v2。绝对误差 ≤ 200 ms 的句尾从 1,328 增至 1,348 / 1,412，原达标项无新增超差，未丢失原端点。加上只通过末词筛选的补充组为 1,526 / 1,603。8 处恰好 200 ms，严格小于 200 ms 为 1,340 / 1,412（94.90%）。取消分块保护后，前两期分别为 347 / 364 和 379 / 399，后者为 94.99%。人工审过英文，旧模型时间仍可能偏移。
+
+**实现**。[词尾规则](../../packages/production/src/tongxing_production/source/gemini_word_edges.py)用 10 ms PCM 的能量、低频和相邻采样差区分换气、持续背景声和尾辅音。存在新元音时保护发音，分离的擦音归属不明时只提示复听。至少两秒的末词若持续呈现稳定背景声，仅在拼写提示塞音时才提前收尾，保留 80 ms 余量。原词、原时间、延长上限和下一词保护不变。v4 的既有余量仍可校验，v5 的背景裁剪独立校验。
+
+**复听**。密集词时间偏离常见的 20 ms 网格，且紧接至少 2 秒有声空档时，按词记录疑似压缩。该信号来自本批录音的观察，不能单独证明漏词。[离线试听页](../../experiments/gemini-transcribe1-ab/listen_layer1.py)可跨句听整段及随后的空档，避免按空档长度拉伸词时间。优先核对 10 月 4 日 10.04 秒空档、9 月 27 日分离的擦音和多秒背景裁剪。
+
+**边界**。只调整了 38 个切点，2,247 句分组、句首和 28,374 个原词不变。五期切片与指定原音采样区间一致。断句召回、文字准确性和真实听感需要分别评估。默认生产配置未改。下一期先冻结 v5 并记录首轮分数，人工复听后再决定是否可用于周更。
+
+### 两期整篇实测和第四版规则（历史）
 
 [测试报告 PR #1719](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1719) · [脱敏摘要](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/cf3d05b57904e0d020fe1424f10e9ab678444615/docs/reports/runs/20261211-gemini-weekly-series/report/summary.json)
 
-每期仅用一次 `gemini-transcribe-1` 的完整 en-US 响应生成候选。先用 11 月 29 日校准并冻结 v3，再测 12 月 6 日。后者的首次独立验证仍为 87.20%，一处改善，一处退化。随后只读两份缓存迭代出 v4。**两期现在都是开发样本，v4 尚未在第三期新录音上盲测。** 默认生产路线保持不变。
+每期仅用一次 `gemini-transcribe-1` 的完整 en-US 响应生成候选。先用 11 月 29 日校准并冻结 v3，再测 12 月 6 日。后者的首次独立验证仍为 87.20%，一处改善，一处退化。随后只读两份缓存迭代出 v4。两期均为开发样本，后续 v4 独立验证见上节。默认生产路线保持不变。
 
 | 指标 | 11 月 29 日 | 12 月 6 日 |
 |---|---:|---:|
@@ -65,7 +85,7 @@
 
 [第四版边界规则](../../packages/production/src/tongxing_production/source/gemini_word_edges.py)保留原始词、标点和偏移。超过 12 秒且普通标点和停顿均不足时，才尝试被下一起音遮蔽的至少 400 ms 停顿。弱尾和孤立音要检查持续静音、跨界连续性及频谱。强擦音需要词尾拼写和高频证据同时支持，才把衰减后余量缩至 10 ms。完全停声后紧接强起音的情况留 40 ms。两类都带复听提示。延长遇到持续非语音背景时复核局部频谱，不跨过下一词。
 
-固定主组仍有 8、14 个超差。两期各有 1、3 处至少 2 秒的有声空档，可能涉及时间挤压、现场声或缺词。不要用长延音填满。审核页先看长有声空档，再听超差及短余量的擦音。11 月 29 日中间版达到过 164/170，合成信号发现孤立尾音可能被切掉，保留保护后采用 162/170。新候选未经人工批准。下一期应先记录冻结 v4 的结果，再在原缓存上调整。
+固定主组仍有 8、14 个超差。两期各有 1、3 处至少 2 秒的有声空档，可能涉及时间挤压、现场声或缺词。不要用长延音填满。审核页先看长有声空档，再听超差及短余量的擦音。11 月 29 日中间版达到过 164/170，合成信号发现孤立尾音可能被切掉，保留保护后采用 162/170。新候选未经人工批准。后续两期在调整前已单独记录冻结 v4 的结果。
 
 #### 逐期离线回放
 

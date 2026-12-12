@@ -102,6 +102,11 @@ def _breath_after_voice(clip, low, diff, local, effective):
         if any(sum(low[k:k+6]) > (.56**2 * sum(v*v for v in clip[k:k+6]))
                and min(clip[k:k+6]) > .2 * local for k in range(j, len(clip)-11)):
             continue
+        # A strong returning syllable can be hidden by surrounding breath.
+        if len(tail) >= 35 and any(
+                min(clip[k:k+6]) > .5 * local and sum(low[k:k+6]) > .4**2 * sum(v*v for v in clip[k:k+6])
+                for k in range(j, len(clip)-11)):
+            continue
         # A word can end in a hiss after a weaker syllable. The average
         # spectrum can look like breath even when the last phoneme is clear.
         if any(min(clip[k:k+4]) > .1 * local
@@ -138,6 +143,26 @@ def _soft_decay(clip, local, following):
     return None
 
 
+def _steady_background(clip, low, diff, local, start):
+    """After a strong voice, require at least a second of stable broadband sound."""
+    powers = []
+    for j in range(start, len(clip)-9, 10):
+        power = sum(v*v for v in clip[j:j+10])
+        if (sum(low[j:j+10]) > .45**2 * power
+                or not .72**2 * power < sum(diff[j:j+10]) < 1.1**2 * power):
+            return False
+        powers.append(power)
+    # The level can fall as the room quiets. Require a stable first second
+    # and veto renewed loudness or a change of spectrum anywhere after it.
+    first = powers[:10]
+    if (len(first) < 10 or min(first) < 10 * (.2 * local)**2
+            or max(powers) > 4 * min(first)):
+        return False
+    prior = max(sum(v*v for v in clip[j:j+10]) for j in range(start-10, max(-1, start-40), -10))
+    return (prior >= 1.5**2 * sum(first)/len(first)
+            and max(low[:start]) >= .5**2 * prior / 10)
+
+
 def limit_background(word, next_start, levels, local, audio):
     """A continuous background can saturate the normal extension cap."""
     if round((word["end"] - word["rawEnd"]) * 1000) != NORMAL_LIMIT_MS:
@@ -145,9 +170,16 @@ def limit_background(word, next_start, levels, local, audio):
     b = round(word["rawEnd"] * 100)
     a = max(b-40, round(word["start"] * 100))
     stop = min(len(levels), round(next_start * 100), b + 125)
-    if stop - b < 60 or next_start - word["rawEnd"] > 3:
+    if stop - b < 60:
         return
     low, diff = _bands(audio, a, stop)
+    if b-a >= 20 and _steady_background(levels[a:stop], low, diff, local, b-a):
+        word.update(end=word["rawEnd"], tailHint="gemini_background")
+        word.pop("extendedTail")
+        word.pop("tailCorrection", None)
+        return
+    if next_start - word["rawEnd"] > 3:
+        return
     cut = _breath_after_voice(levels[a:stop], low, diff, local, round(word["end"] * 100) - a)
     if cut and (a + cut) / 100 > word["rawEnd"]:
         word.update(end=(a + cut) / 100, tailHint="gemini_breath")
@@ -156,7 +188,7 @@ def limit_background(word, next_start, levels, local, audio):
 def refine_release(word, levels, local, audio):
     """Shorten padding only after a measured hiss or clean stop before a new onset."""
     a, b = (round(word[k] * 100) for k in ("start", "end"))
-    if b - a < 12 or b > len(levels) or word.get("tailCorrection") in ("shared_pause", "unvoiced_gap"):
+    if b - a < 12 or b > len(levels) or word.get("tailCorrection") in ("shared_pause", "unvoiced_gap", "background"):
         return
     start = max(a, b - 25)
     clip = levels[start:b]
@@ -185,6 +217,124 @@ def refine_release(word, levels, local, audio):
     word.update(end=proposed, releaseMarginMs=margin * 10)
     if proposed < word["rawEnd"]:
         word["tailCorrection"] = "quiet_decay"
+
+
+def recover_consonant(word, next_start, levels, local, audio):
+    """Recover a stranded final consonant after a short closure.
+
+    Require compatible spelling, sustained high-frequency energy and a
+    quiet landing before the next word. Search from the effective end so
+    a premature trim inside the native word can also be reversed.
+    """
+    short = round((word["rawEnd"] - word["rawStart"]) * 1000) <= 240
+    if (not (re.search(r"(?:[szx]|[csz]e|sh|ch|[st]ion)\W*$", word["text"], re.I)
+             or short and re.search(r"t\W*$", word["text"], re.I))
+            or word.get("tailCorrection") in ("shared_pause", "background") or local <= 0):
+        return
+    end, raw = (round(word[k] * 100) for k in ("end", "rawEnd"))
+    stop = min(round(next_start * 100), end + 75, len(levels))
+    if stop-end < 20:
+        return
+    clip = levels[end:stop]
+    gate = max(8., local * .05)
+    low, diff = _bands(audio, end, stop)
+    # A lower-frequency /sh/ can lead directly into a voiced syllable.
+    if (word["end"] == word["rawEnd"] and re.search(r"(?:ch|[st]ion)\W*$", word["text"], re.I)
+            and min(clip[:12]) > gate*3 and sum(low[:12]) < .32**2 * sum(x*x for x in clip[:12])
+            and sum(diff[:12]) > 1.1**2 * sum(x*x for x in clip[:12])):
+        # Follow the release to a measured fall, or the next onset if it
+        # directly abuts the noise. Never claim more than the normal limit.
+        fall = next((j for j in range(12, min(len(clip)-3, 30))
+                     if max(clip[j:j+4]) < .3 * max(clip[:j])), len(clip))
+        if fall <= 30:
+            target = min((end+fall+2)*10, round(next_start*1000)-GUARD_MS,
+                         round(word["rawEnd"]*1000)+NORMAL_LIMIT_MS)
+            word.update(end=target/1000, extendedTail=True, tailHint="gemini_consonant")
+        return
+    hiss = [x >= gate and lo < (.32*x)**2 and hi > (1.35*x)**2 for x, lo, hi in zip(clip, low, diff)]
+    start = next((i for i in range(13) if sum(hiss[i:i+6]) >= 5), None)
+    if start is None or (start > 6 and min(clip[:start]) >= gate):
+        return
+    last = next((i for i in range(start+6, len(clip)-9)
+                 if max(clip[i:i+6]) < gate and max(clip[i:i+10]) < 2.5*gate), None)
+    if (last is None or last < 8 or sum(hiss[start:last]) < .5 * (last-start)
+            or max(clip[start:last]) < gate * 2 or max(clip[start:last]) > local * 1.5):
+        return
+    # A separate burst near a discarded boundary may be a new word.
+    if raw-end >= 10 and end+start >= raw-4:
+        word["tailHint"] = "gemini_uncertain_release"
+        return
+    limit = SHORT_WORD_LIMIT_MS if short else NORMAL_LIMIT_MS
+    target = min((end+last+1)*10, round(word["rawEnd"]*1000) + limit)
+    if target > round(word["rawEnd"]*1000) + NORMAL_LIMIT_MS:
+        landing = clip[last:last+15]
+        if len(landing) < 15 or max(landing) >= gate * 1.5 or sum(v >= gate for v in landing) > 2:
+            return
+    if (target <= round(word["end"]*1000) or target < (end+last-5)*10
+            or target > round(next_start*1000)-GUARD_MS):
+        return
+    word.update(end=target/1000, tailHint="gemini_consonant")
+    word.pop("releaseMarginMs", None)
+    word.pop("tailCorrection", None)
+    if word["end"] > word["rawEnd"]:
+        word["extendedTail"] = True
+        if target > round(word["rawEnd"]*1000) + NORMAL_LIMIT_MS:
+            word["tailCorrection"] = "short_release"
+    elif word["end"] < word["rawEnd"]:
+        word["tailCorrection"] = "quiet_decay"
+
+
+def _fading_voice(clip, low, diff, local, effective):
+    """Look for a voice-to-air transition even when the raw tail contains a pickup."""
+    stop = min(effective, len(clip)-6)
+    for j in range(8, min(75, stop-15)):
+        peak = max(clip[max(0, j-25):j])
+        if (peak < .12 * local or max(clip[j:j+4]) > .25 * peak
+                or max(low[max(0, j-15):j]) < (.42 * peak)**2):
+            continue
+        tail = clip[j:stop]
+        power = sum(v*v for v in tail)
+        if (max(tail) > min(peak * .6, local * .35)
+                or sum(low[j:stop]) > .4**2 * power
+                or not .80**2 * power < sum(diff[j:stop]) < 1.27**2 * power
+                or sum(v > local * .04 for v in tail) < 10):
+            continue
+        if any(max(clip[k:k+4]) > .1*local and (
+                sum(low[k:k+4]) > .5**2 * sum(v*v for v in clip[k:k+4])
+                or sum(diff[k:k+4]) > 1.35**2 * sum(v*v for v in clip[k:k+4]))
+                for k in range(j, stop-3)):
+            continue
+        return j+8
+    return None
+
+
+def check_decay(word, levels, local, audio):
+    """Only check the residual tail after the ordinary word-level trims."""
+    a, b, e = (round(word[k]*100) for k in ("start", "rawEnd", "end"))
+    if b > len(levels) or local <= 0 or e > b:
+        return
+    if 200 <= e-a <= b-a <= 600:
+        clip = levels[a:e]
+        low, diff = _bands(audio, a, e)
+        for start in range(10, 71, 10):
+            if _steady_background(clip, low, diff, local, start):
+                # Nasals can continue under the noise. Do not infer a
+                # multi-second cut unless the ending suggests a stop.
+                if re.search(r"[bdgkpt]\W*$", word["text"], re.I) and not re.search(r"ng\W*$", word["text"], re.I):
+                    word.update(end=(a+start+8)/100, tailCorrection="background")
+                else:
+                    word["tailHint"] = "gemini_background"
+                return
+    if not 40 <= b-a <= 250 or e-a < 34 or word.get("tailCorrection") == "unvoiced_gap":
+        return
+    clip = levels[a:b]
+    low, diff = _bands(audio, a, b)
+    # Do not ignore a final isolated burst as if it were a pickup.
+    if e == b and max(clip[-6:]) > .12 * local and sum(v > .12 * local for v in levels[b:b+6]) < 3:
+        return
+    cut = _fading_voice(clip, low, diff, local, e-a)
+    if cut is not None:
+        word.update(end=(a+cut)/100, tailCorrection="unvoiced_gap")
 
 
 def refine_end(word, levels, local, gate, audio):
