@@ -1,0 +1,4 @@
+stage	status	elapsedSeconds
+replay_two_candidates_and_audits_approx	pass	5.539
+integrated_pytest	pass	81.52
+ci_coverage_follow_up	pass	14.21
