@@ -3,11 +3,13 @@
 ffmpeg, ffprobe, the Drive download and the paid transcription are replaced; the Layer 1 scripts
 and the gate store run for real, so the test covers what the files on disk end up saying.
 """
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import json
 from pathlib import Path
 import subprocess
 import sys
+from threading import Barrier
 
 import pytest
 
@@ -208,7 +210,7 @@ def test_a_new_file_runs_by_itself_up_to_the_two_review_steps(driver, tmp_path):
 
 def test_transcription_is_reserved_settled_and_goes_through_the_launcher(driver, tmp_path):
     start(driver)
-    ledgers = sorted(path.name for path in (tmp_path / "artifacts/weekly-auto/budget").iterdir())
+    ledgers = sorted(path.name for path in (tmp_path / "artifacts/weekly-auto/budget").glob("openai-*.json"))
     assert ledgers == ["openai-2026-W48.json"], "the week the money is spent in (2026-11-25), not the sermon's week (W47)"
     ledger = json.loads((tmp_path / "artifacts/weekly-auto/budget/openai-2026-W48.json").read_text())
     entry = ledger["entries"][0]
@@ -472,6 +474,30 @@ def test_an_unclear_paid_result_stops_paid_work_until_it_is_reconciled(driver, t
     assert done["stages"]["l1.transcribe"]["state"] == "done" and driver.run_command.calls.count("transcribe") == 2
     states = [e["state"] for e in json.loads(next((tmp_path / "artifacts/weekly-auto/budget").glob("*.json")).read_text())["entries"]]
     assert states == ["released", "settled"]
+
+
+def test_weekly_budget_reserves_and_settles_atomically_between_productions(tmp_path):
+    day = dt.date(2026, 11, 25)
+    budget = weekly_auto.Budget(tmp_path, 50, day)
+    ready = Barrier(2)
+
+    def reserve(production):
+        ledger = weekly_auto.Budget(tmp_path, 50, day)
+        ready.wait(timeout=5)
+        try:
+            return ledger.reserve(production, "l1.transcribe", 40)
+        except weekly_auto.StageError as error:
+            assert error.error_class == "unknown_outcome"
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        outcomes = list(workers.map(reserve, ("first", "second")))
+    accepted = [entry for entry in outcomes if entry is not None]
+    assert len(accepted) == 1 and budget.committed() == 40 and len(budget.unknown()) == 1
+    budget.close(accepted[0], "settled", 40)
+    with pytest.raises(weekly_auto.StageError) as error:
+        budget.reserve("next", "l1.transcribe", 40)
+    assert error.value.error_class == "budget" and budget.committed() == 40
 
 
 def test_download_resumes_and_refuses_a_page_or_a_short_file(driver, tmp_path):

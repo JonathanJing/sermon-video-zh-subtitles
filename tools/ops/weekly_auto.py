@@ -219,6 +219,16 @@ def file_lock(path: Path):
         yield
 
 
+def sync_file_and_directory(path: Path) -> None:
+    with path.open("rb") as handle:
+        os.fsync(handle.fileno())
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 # ---------------------------------------------------------------- weekly budget ledger
 
 class Budget:
@@ -230,6 +240,7 @@ class Budget:
     def __init__(self, work_root: Path, cap_usd: float, when: dt.date):
         year, week, _ = when.isocalendar()
         self.path = work_root / review_gates.ROOT_NAME / "budget" / f"openai-{year}-W{week:02d}.json"
+        self.lock = self.path.parent / "openai.lock"
         self.cap = float(cap_usd)
 
     def _load(self) -> dict:
@@ -240,27 +251,73 @@ class Budget:
         return round(sum(e["actualUsd"] if e["state"] == "settled" else e["reservedUsd"] for e in entries
                          if e["state"] in ("settled", "reserved", "unknown")), 4)
 
+    def _ledgers(self):
+        for path in sorted(self.path.parent.glob("openai-????-W??.json")):
+            yield path, read_json(path)
+
+    @staticmethod
+    def _unsettled(ledger: dict):
+        return (entry for entry in ledger["entries"] if entry["state"] in ("reserved", "unknown"))
+
     def unknown(self) -> list[dict]:
-        return [e for e in self._load()["entries"] if e["state"] in ("reserved", "unknown")]
+        with file_lock(self.lock):
+            return [entry for _, ledger in self._ledgers() for entry in self._unsettled(ledger)]
+
+    @staticmethod
+    def _persist(path: Path, ledger: dict) -> None:
+        review_gates.write_json(path, ledger)
+        sync_file_and_directory(path)
 
     def reserve(self, production: str, stage: str, usd: float) -> str:
-        ledger = self._load()
-        spent = self.committed(ledger)
-        if spent + usd > self.cap + 1e-9:
-            raise StageError("budget", "超过每周预算上限", event="budget.blocked",
-                             spent=f"{spent:.2f}", reserve=f"{usd:.2f}", cap=f"{self.cap:g}")
-        entry_id = f"{production}:{stage}:{len(ledger['entries']) + 1}"
-        ledger["entries"].append({"id": entry_id, "production": production, "stage": stage, "state": "reserved",
-                                  "reservedUsd": round(usd, 4), "actualUsd": None, "at": review_gates.now_iso()})
-        review_gates.write_json(self.path, ledger)
+        with file_lock(self.lock):
+            if any(next(self._unsettled(value), None) is not None for _, value in self._ledgers()):
+                raise StageError("unknown_outcome", "之前有一次付费请求结果未知，先对账",
+                                 event="paid.unknown_outcome", stageName="英文转写")
+            ledger = self._load()
+            spent = self.committed(ledger)
+            if spent + usd > self.cap + 1e-9:
+                raise StageError("budget", "超过每周预算上限", event="budget.blocked",
+                                 spent=f"{spent:.2f}", reserve=f"{usd:.2f}", cap=f"{self.cap:g}")
+            entry_id = f"{self.path.stem}:{production}:{stage}:{len(ledger['entries']) + 1}"
+            ledger["entries"].append({"id": entry_id, "production": production, "stage": stage, "state": "reserved",
+                                      "reservedUsd": round(usd, 4), "actualUsd": None, "at": review_gates.now_iso()})
+            self._persist(self.path, ledger)
         return entry_id
 
+    @staticmethod
+    def _settle(entry: dict, state: str, actual_usd: float | None) -> None:
+        entry.update(state=state, actualUsd=None if actual_usd is None else round(actual_usd, 4), closedAt=review_gates.now_iso())
+
     def close(self, entry_id: str, state: str, actual_usd: float | None = None) -> None:
-        ledger = self._load()
-        for entry in ledger["entries"]:
-            if entry["id"] == entry_id:
-                entry.update(state=state, actualUsd=None if actual_usd is None else round(actual_usd, 4), closedAt=review_gates.now_iso())
-        review_gates.write_json(self.path, ledger)
+        with file_lock(self.lock):
+            ledger = self._load()
+            entry = next((entry for entry in self._unsettled(ledger) if entry["id"] == entry_id), None)
+            if entry is None:
+                raise StageError("unknown_outcome", "找不到本次付费预留，先对账",
+                                 event="paid.unknown_outcome", stageName="英文转写")
+            self._settle(entry, state, actual_usd)
+            self._persist(self.path, ledger)
+
+    def reconcile(self, production: str, *, charged: bool, entry_id: str | None = None) -> int:
+        with file_lock(self.lock):
+            pending = {}
+            for path, ledger in self._ledgers():
+                for entry in self._unsettled(ledger):
+                    if entry["production"] == production:
+                        key = entry["id"]
+                        if not key.startswith(path.stem + ":"):
+                            key = f"{path.stem}:{key}"       # disambiguate entries written before the ID included the week
+                        pending[key] = (path, ledger, entry)
+            if entry_id is None and len(pending) > 1:
+                raise ValueError("有多笔未结项，请用 --entry-id 指定其中一笔：" + "、".join(pending))
+            if entry_id is not None and entry_id not in pending:
+                raise ValueError("本期没有这个未结项：" + entry_id)
+            if not pending:
+                return 0
+            path, ledger, entry = pending[entry_id] if entry_id else next(iter(pending.values()))
+            self._settle(entry, "settled" if charged else "released", entry["reservedUsd"] if charged else None)
+            self._persist(path, ledger)
+            return 1
 
 
 # ---------------------------------------------------------------- the driver
@@ -309,8 +366,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         self._remote = value
 
     # ---- small helpers
-    def log(self, production: str, event: str, **fields) -> None:
-        path = self.store.production_dir(production) / "events.ndjson"
+    def log(self, production: str, event: str, *, event_directory: Path | None = None, **fields) -> None:
+        path = (event_directory or self.store.production_dir(production)) / "events.ndjson"
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps({"at": review_gates.now_iso(), "event": event, **fields}, ensure_ascii=False) + "\n")
@@ -505,7 +562,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         saturday = dt.date.fromisoformat(record["saturday"])
         if (record["saturday"] != saturday.isoformat()
                 or record["sunday"] != (saturday + dt.timedelta(days=1)).isoformat()
-                or record["production"] != f"{saturday:%Y%m%d}-sermon"
+                or record["production"] not in (f"{saturday:%Y%m%d}-sermon", f"{saturday:%Y%m%d}-sermon-source-recovery")
                 or record["trigger"].get("window") != record["saturday"]
                 or record["trigger"].get("sunday") != record["sunday"]
                 or ("folderId" in weekly and record["trigger"].get("folderId") != weekly["folderId"])
@@ -549,11 +606,19 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         google._load_key(Path(self.local["geminiEnvFile"]).expanduser())
         root = self.project_budget(settings)
         ledger = google._ledger(root / "google" / settings["projectAlias"] / "ledger.json")
-        week = google._week()
-        google._check_budget(settings, ledger, week)
+        # The request is paid in the Saturday's own ISO week, so that week's ledger is the one to read.
+        # A shortfall is reported, not raised: the operator can still see the route the week would take.
+        week = saturday.strftime("%G-W%V")
+        try:
+            google._check_budget(settings, ledger, week)
+            available, reason = True, None
+        except google.GeminiError as exc:
+            if exc.kind != "budget":
+                raise
+            available, reason = False, str(exc)
         spent = sum(item["costMicrousd"] for item in ledger["entries"] if item["week"] == week)
         return dict(result, budgetWeek=week, committedMicrousd=spent, reserveMicrousd=google.RESERVE,
-                    budgetAvailableNow=True)
+                    budgetAvailableNow=available, **({"budgetReason": reason} if reason else {}))
 
     def gemini_budget(self, record: dict) -> Path:
         """Transcribe and reconcile must share the existing project lock, ledger and cache."""
@@ -575,7 +640,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         file = trigger["file"]
         saturday = dt.date.fromisoformat(trigger["window"])
         name = production or (f"rehearsal-{dt.datetime.now(TZ):%Y%m%d-%H%M}" if rehearsal else f"{saturday:%Y%m%d}-sermon")
-        if re.fullmatch(r"[0-9]{8}-sermon", name):
+        if re.fullmatch(r"[0-9]{8}-sermon(-source-recovery)?", name):
             named_day = f"{name[:4]}-{name[4:6]}-{name[6:8]}"
             if self.grant_kind(named_day) and (rehearsal or saturday.isoformat() != named_day):
                 raise StageError("config", "指定周六的正式生产名不能用于演练或其他日期")
@@ -616,9 +681,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             if not rehearsal:
                 raise SystemExit("--quiet is for rehearsals only")
             record["quiet"] = True
-        settings = self.transcription_settings(record)
         if not rehearsal and self.grant_kind(record["saturday"]):
             self.check_source(trigger)  # reject invalid manual triggers before claiming the week's name
+        settings = self.transcription_settings(record)
         route = settings.get("route")
         if route is not None:
             if route != GEMINI_ROUTE or not isinstance(settings.get("gemini"), dict):
@@ -902,8 +967,6 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if backend == "cohere":
             self.cohere_words(record)
         budget, limits = self.budget(record), self.config["transcription"]
-        if budget.unknown():
-            raise StageError("unknown_outcome", "之前有一次付费请求结果未知，先对账", event="paid.unknown_outcome", stageName="英文转写")
         minutes = record["source"]["durationSeconds"] / 60
         rates = limits["estimatedUsdPerAudioMinute"]
         usage_path = layer1 / "transcribe-usage.json"
@@ -2800,19 +2863,26 @@ def main(argv=None) -> int:
     elif args.command in ("run", "apply"):
         record = driver.advance(args.production, retry=getattr(args, "retry", False))
     elif args.command == "reconcile":
-        record = driver.store.production(args.production)
-        if uses_gemini(record):
-            driver.reconcile_gemini(record, charged=args.outcome == "charged", entry_id=args.entry_id)
-            driver.log(args.production, "budget.reconciled", outcome=args.outcome, entryId=args.entry_id)
-        else:
-            if args.entry_id:
-                raise SystemExit("--entry-id 只用于 Gemini 对账")
-            budget = driver.budget(record)
-            for entry in budget.unknown():
-                if entry["production"] == args.production:
-                    budget.close(entry["id"], "settled" if args.outcome == "charged" else "released",
-                                 entry["reservedUsd"] if args.outcome == "charged" else None)
-            driver.log(args.production, "budget.reconciled", outcome=args.outcome)
+        folder = driver.store.production_dir(args.production)
+        if not (folder / "production.json").is_file():
+            folder = driver.store.root / "archive" / args.production
+        if not (folder / "production.json").is_file():
+            raise SystemExit("活动或归档目录里都没有这一期生产")
+        with (folder / "driver.lock").open("a+b") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise SystemExit("该期驱动仍在运行，等驱动退出后再对账") from exc
+            record = read_json(folder / "production.json")
+            try:
+                if uses_gemini(record):
+                    count = driver.reconcile_gemini(record, charged=args.outcome == "charged", entry_id=args.entry_id)
+                else:
+                    count = driver.budget(record).reconcile(args.production, charged=args.outcome == "charged", entry_id=args.entry_id)
+            except ValueError as exc:
+                raise SystemExit(str(exc)) from exc
+            driver.log(args.production, "budget.reconciled", event_directory=folder, outcome=args.outcome, entries=count,
+                       entryId=args.entry_id)
     elif args.from_last_request:
         record = driver.store.production(args.production)
         if uses_gemini(record) and record.get("geminiEnglishPackageSha256"):

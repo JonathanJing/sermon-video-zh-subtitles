@@ -302,7 +302,7 @@ def test_saturday_opt_in_stays_local_and_out_of_rehearsals(driver, dated_grant, 
         elsewhere.start(trigger())
     fixture = weekly_auto.Driver(tmp_path, config_path=ROOT / "config/weekly-sermon-auto.json", local=driver.local)
     with pytest.raises(weekly_auto.StageError, match="默认配置"):
-        fixture.start(trigger())
+        fixture.start(trigger(size=200_000_000))          # a source the real config accepts: the config path itself is refused
     grant = driver.local.pop("weeklyGemini")
     driver.start(trigger())
     driver.local["weeklyGemini"] = grant
@@ -346,8 +346,8 @@ def test_read_only_route_shares_the_ledger_without_starting_a_run(driver, native
     assert driver.route_info(day + weekly_auto.dt.timedelta(days=7))["route"] == "legacy"
     assert not native and dated_grant.read_bytes() == before
     driver.local["weeklyGemini"]["weeklyCapUsd"] = 0.1
-    with pytest.raises(google.GeminiError, match="cap"):
-        driver.route_info(day)
+    short = driver.route_info(day)                        # a shortfall is reported with the route, not raised
+    assert short["route"] == MODEL and short["budgetAvailableNow"] is False and "cap" in short["budgetReason"]
     driver.local["weeklyGemini"]["weeklyCapUsd"] = 8
     driver.start(trigger())
     assert driver.route_info(day)["frozen"]
@@ -525,3 +525,44 @@ def test_revocation_during_download_stops_the_loaded_driver(driver, native, stan
     blocked = loaded.advance(record["production"])
     assert "授权已更改" in blocked["stages"]["l1.transcribe"]["message"]
     assert not native and not google._ledger(standing)["entries"]
+
+
+def test_route_reads_the_production_week_and_reports_a_shortfall(driver, native, standing):
+    """This week's experiments on the shared project must not hide next Saturday's route; a true shortfall is shown."""
+    ledger = google._ledger(standing)
+    ledger["entries"].append({"week": "2026-W50", "state": "settled", "costMicrousd": 6_000_000,
+                              "requestSha256": "e" * 64, "requestedAt": "2026-12-11T20:00:00Z"})
+    standing.write_text(json.dumps(ledger))
+    driver.today = lambda: weekly_auto.dt.date(2026, 12, 12)
+    this_week = driver.route_info(driver.today())          # single-date grant, cap 8: 6 + 3.2768 does not fit
+    assert this_week["budgetWeek"] == "2026-W50" and this_week["committedMicrousd"] == 6_000_000
+    assert this_week["route"] == MODEL and this_week["budgetAvailableNow"] is False and "cap" in this_week["budgetReason"]
+    coming = driver.route_info(weekly_auto.dt.date(2026, 12, 19))
+    assert coming["budgetWeek"] == coming["productionWeek"] == "2026-W51"
+    assert coming["committedMicrousd"] == 0 and coming["budgetAvailableNow"] and "budgetReason" not in coming
+    assert not native and driver.store.productions() == []
+
+
+def test_manual_start_rejects_the_source_before_judging_the_grant(driver, native, dated_grant):
+    with pytest.raises(weekly_auto.StageError) as failure:
+        driver.start(trigger(folder="another-folder"))
+    assert failure.value.error_class == "source" and failure.value.fields["reason"] == "不在授权的来源文件夹里"
+    with pytest.raises(weekly_auto.StageError) as failure:
+        driver.start(trigger(mime="application/pdf"))
+    assert failure.value.error_class == "source" and not native and driver.store.productions() == []
+
+
+def test_source_recovery_keeps_the_saturday_on_the_google_route(driver, native, dated_grant):
+    """A production rejected at source.accept keeps its evidence; the week's valid file still gets this Saturday's route."""
+    first = driver.start(trigger(file_id="a" * 30))
+    first["stages"] = {"source.accept": {"state": "failed", "errorClass": "source", "message": "不是视频文件"}}
+    first["state"] = "blocked"
+    driver.save(first)
+    record = driver.start(trigger(file_id="v" * 30))
+    assert record["production"] == first["production"] + "-source-recovery" and weekly_auto.uses_gemini(record)
+    assert driver.transcription_settings(record)["gemini"]["saturday"] == "2026-11-21"
+    record = driver.advance(record["production"])
+    assert record["stages"]["wait.review"]["state"] == "waiting" and len(native) == 1
+    assert driver.store.production(first["production"])["source"]["fileId"] == "a" * 30
+    with pytest.raises(weekly_auto.StageError, match="正式生产"):
+        driver.start(trigger(file_id="w" * 30), production=first["production"] + "-source-recovery", rehearsal=True)

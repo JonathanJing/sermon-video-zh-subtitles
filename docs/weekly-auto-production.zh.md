@@ -12,7 +12,7 @@
 .venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-19
 ```
 
-新任务应显示 `route=gemini-transcribe-1`、`languageCodes=["en-US"]` 和 `frozen=false`。`productionWeek` 是所查周六的 ISO 周，`budgetWeek` 是查询当天的洛杉矶当地 ISO 周。`budgetAvailableNow=true` 只表示查询时可预留一笔，不能保证未来余额。命令只读本机设置、凭据格式和项目账本，不建档、不预留费用、不联系 Google。已建档时读取冻结路线和状态。新一期显示 `legacy` 或报错时，先检查授权、检出和账本，勿在另一个目录试付费。
+新任务应显示 `route=gemini-transcribe-1`、`languageCodes=["en-US"]` 和 `frozen=false`。`productionWeek` 和 `budgetWeek` 都是所查周六的 ISO 周：转写在周六当晚付费，读的是那一周在共用项目账本上的现状。`budgetAvailableNow=false` 时命令仍然显示路线，并在 `budgetReason` 给出原因（该周已记账加一次预留超过 `weeklyCapUsd`），这不保证未来余额；账本与 Gemini 实验共用，正式转写前同一周的实验也计入。命令只读本机设置、凭据格式和项目账本，不建档、不预留费用、不联系 Google。已建档时读取冻结路线和状态。新一期显示 `legacy` 或报错时，先检查授权、检出和账本，勿在另一个目录试付费。
 
 | 入口 | 本期操作 |
 |---|---|
