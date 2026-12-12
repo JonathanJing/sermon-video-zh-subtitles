@@ -45,7 +45,9 @@
 
 ![两路来源、中文配音审核与同行页面发行](../diagrams/saturday-chinese-voice-workflow.svg)
 
-预制内容有两条生产路线：正式四层流水线（本节主线）与逐句优先代理直做（见本节末）；两者产出同一种 `four_layer_release` 页面。正式周更以[Codex 本地周末生产 Runbook](../codex-local-production-runbook.zh.md)与[周更运行配置](../weekly-run-profile.zh.md)开工；中文配音 legacy adapter 见[配音操作 Runbook](../../experiments/sermon-dubbing-poc/SATURDAY_AUDIO_RUNBOOK.zh.md)，经文引用见[CUV 生产合同](../sermon-cuv-production.zh.md)，页面与资产发布见[每周发行流程](../tongxing-weekly-release.zh.md)。早期的[原讲员音色方案草案](../saturday-to-sunday-chinese-voice-plan.zh.md)只保留设计历史，不再描述当前实现状态。
+预制内容有两条生产路线：正式四层流水线（本节主线）与逐句优先代理直做（见本节末）；两者产出同一种 `four_layer_release` 页面。Drive 周更的自动任务、人工接手和恢复共用[周更操作入口](../weekly-auto-production.zh.md)。其他来源见[本地周末生产手册](../codex-local-production-runbook.zh.md)与[周更运行配置](../weekly-run-profile.zh.md)。中文配音 legacy adapter 见[配音操作 Runbook](../../experiments/sermon-dubbing-poc/SATURDAY_AUDIO_RUNBOOK.zh.md)，经文引用见[CUV 生产合同](../sermon-cuv-production.zh.md)，页面与资产发布见[每周发行流程](../tongxing-weekly-release.zh.md)。早期的[原讲员音色方案草案](../saturday-to-sunday-chinese-voice-plan.zh.md)只保留设计历史，不再描述当前实现状态。
+
+**2026-12-12 单期安排。** 12 月 13 日单讲员证道的整段英文和逐词时间来自同一次 Gemini Transcribe 1（en-US）请求，由 v6 在本地断句并调整时间。开工确认和英文表批准后，周更自动交接与手工逐句配音均复用同一份英文包。统一 Source v4 管道的输入契约另行校验。双人播客、双 PDF、现场字幕和演练各走原入口。
 
 2026-09-20 的 legacy 中文链已连接以下阶段；下列模型与算力说明按当前策略校准，不改写该次运行身份：
 
@@ -70,7 +72,7 @@
 
 英文词序、句／停顿锚、逐句覆盖、独立语义复核、自然语速音频和滚动同传排程已实现为版本化 shadow 合同，见[句级锚定与滚动同传设计](../sentence-aligned-interpretation.zh.md)及[英文逐字稿与词级时间轴 POC](../../experiments/english-word-timeline-poc/README.zh.md)。13 个分层区块的 99 个意义单元已完成 Astra 初译和不同 request 的独立复核，99/99 机器语义检查通过；99 组自然语速 Qwen TTS 也已生成并完整解码，但实测滚动结束延迟中位数 8.33 秒、P95 20.56 秒、最大 26.13 秒，52/99 组超过 8 秒门槛，因此状态仍为 `candidate_blocked`。
 
-未来周生产现已接入 Layer 1 clause-stable v2 的**自动 shadow 阶段**：主生产入口 `workflows.dual_pdf.post_live`（`.venv/bin/python tools/ops/run.py workflows.dual_pdf.post_live`；旧脚本名 `run_post_live_subtitle_generation.py` 已于 2026-10-19 移除）配置 `--dubbing-config` 时，默认从同一 run 的 `segments_timed_en_corrected.json` 生成哈希隔离的 `anchor-manifest.json`、`english-source-package.json` 和 `receipt.json`。干净锚点先记录 `waiting_machine_judge`；绑定独立逐句机器裁判通过的收据后，`candidate_ready_for_translation` 才允许 Layer 2 shadow 实验。用 `--sentence-interpretation-english-review` 绑定来源、完整性、字词对齐和句／停顿人工审核后，才可进入 `ready_for_translation`。锚点问题写入 `waiting_anchor_review` 并停止新候选链。只做双 PDF 时可以显式关闭 shadow，但那个 run 不得称为四层生产完成。Layer 1 不调用翻译或 TTS，也不改变双 PDF 产物；完整 Layer 2–4 及全篇听审通过前，不宣称播放问题已解决。详见[四层接口](../multilingual-production-interfaces.zh.md)与[9 月 20 日制作记录](../production-2026-09-20.zh.md#当日实际播放复盘)。
+双 PDF 流程保留 Layer 1 clause-stable v2 的**自动 shadow 阶段**。入口 `workflows.dual_pdf.post_live`（`.venv/bin/python tools/ops/run.py workflows.dual_pdf.post_live`；旧脚本名 `run_post_live_subtitle_generation.py` 已于 2026-10-19 移除）配置 `--dubbing-config` 时，默认从同一 run 的 `segments_timed_en_corrected.json` 生成哈希隔离的 `anchor-manifest.json`、`english-source-package.json` 和 `receipt.json`。干净锚点先记录 `waiting_machine_judge`；绑定独立逐句机器裁判通过的收据后，`candidate_ready_for_translation` 才允许 Layer 2 shadow 实验。用 `--sentence-interpretation-english-review` 绑定来源、完整性、字词对齐和句／停顿人工审核后，才可进入 `ready_for_translation`。锚点问题写入 `waiting_anchor_review` 并停止新候选链。只做双 PDF 时可以显式关闭 shadow，但那个 run 不得称为四层生产完成。Layer 1 不调用翻译或 TTS，也不改变双 PDF 产物；完整 Layer 2–4 及全篇听审通过前，不宣称播放问题已解决。详见[四层接口](../multilingual-production-interfaces.zh.md)与[9 月 20 日制作记录](../production-2026-09-20.zh.md#当日实际播放复盘)。
 
 [9 月 20 日制作记录](../production-2026-09-20.zh.md)保存了一次已完成页面、音频修复、用户听审／Firebase／iOS 播放确认及海报交付的运行证据。该记录不证明未来周次自动成功，也不证明真实现场同步；同录制声音定位、实体设备、现场音频路由与其他场次复用仍分别验收。
 

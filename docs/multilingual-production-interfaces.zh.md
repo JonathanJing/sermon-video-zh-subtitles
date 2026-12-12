@@ -72,9 +72,11 @@ Target-Language Candidate + Target-Language Audio Package
 
 ## Layer 1：共享英文事实与锚点
 
-输入：授权媒体身份、人工批准的证道范围、冻结英文转写、一个选定的词级对齐结果，以及可选的英文人工审核收据。
+输入包括授权媒体身份、人工批准的证道范围、冻结英文转写、唯一的词级时间轴，以及可选的英文人工审核收据。
 
-处理：
+[Drive 周更](weekly-auto-production.zh.md)的 2026-12-12 单讲员正式运行从一次 Gemini Transcribe 1（en-US）请求获得整段原文及词时间。英文包的 `transcript.model` 和 `transcript.textModel` 均为 `gemini-transcribe-1`，`anchors.input.timingKind` 为 `gemini_native_word_offsets`。v6 的断句与时间修正须能追溯到原响应。开工和英文表均获人工批准、包通过绑定检查后，各语言复用这份包和时间轴。
+
+采用独立词级对齐的路线按以下步骤处理。
 
 1. 验证英文转写与 aligned segments 的内容 hash。
 2. 记录唯一 `alignment.provider`；MFA 和 Qwen ForcedAligner 可以做 A/B，但同一个正式包不能混合两条词时间轴。

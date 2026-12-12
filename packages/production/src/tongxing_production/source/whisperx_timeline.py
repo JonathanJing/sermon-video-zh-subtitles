@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Production timeline revision: WhisperX forced alignment of an approved English source.
 
+Gemini Transcribe 1 packages already contain native word times. Resume these productions
+through tools/ops/weekly_auto.py.
+
 The parent English Source Package already binds the human-approved text, source
 media and window. This producer changes **only the word/unit timing**: it aligns
 the parent unit text with WhisperX wav2vec2, validates the token sequence and
@@ -48,6 +51,7 @@ import time
 from typing import Any
 
 from . import timeline_rules
+from .legacy_timeline_guard import RESUME, gemini_destination, is_gemini
 
 SCHEMA = "sermon-whisperx-timeline-receipt-v1"
 PACKAGE_SCHEMA = "sermon-english-source-package-v1"
@@ -1044,6 +1048,7 @@ def _write_listening_page(out: Path, units: list[dict], aligned_units: list[dict
 
 def _validate_parent(package_path: Path, package: dict, media_path: Path | None) -> tuple[dict, Path, Path, dict, float, float]:
     _require(package.get("schemaVersion") == PACKAGE_SCHEMA, "parent_package_schema")
+    _require(not is_gemini(package), "gemini_native_timeline", RESUME)
     _require(package.get("translationEligible") is True, "parent_not_translation_eligible")
     review = package.get("review") or {}
     _require(review.get("humanApproval") is True, "parent_not_human_approved")
@@ -1052,6 +1057,7 @@ def _validate_parent(package_path: Path, package: dict, media_path: Path | None)
     _require(anchor_path.is_file(), "parent_anchor_missing", str(anchor_path))
     _require(sha256_file(anchor_path) == (anchors.get("artifact") or {}).get("sha256"), "parent_anchor_sha_changed")
     manifest = read_json(anchor_path, "parent anchor manifest")
+    _require(not is_gemini(manifest), "gemini_native_timeline", RESUME)
     _require(manifest.get("schemaVersion") == ANCHOR_SCHEMA, "parent_anchor_schema")
     _require(isinstance(manifest.get("sourceUnits"), list) and manifest["sourceUnits"], "parent_units_missing")
     window = (package.get("source") or {}).get("approvedWindow") or {}
@@ -1086,6 +1092,7 @@ def run_candidate(args: argparse.Namespace) -> int:
     adapter = (args.adapter or Path("tools") / "ops" / f"{aligner}_align_runtime.py").resolve()
     parent_anchor_sha = sha256_file(parent_anchor_path)
     out = args.out.resolve()
+    _require(not gemini_destination(out), "gemini_native_timeline", RESUME)
     out.mkdir(parents=True, exist_ok=True)
     clip = out / "source-clip.wav"
     _clip_audio(media_path, clip, window_start, duration)
@@ -1179,6 +1186,7 @@ def _shift_units(units: list[dict], delta: float) -> list[dict]:
 def _validate_anchor_manifest(path: Path, media: Path, window_start: float | None,
                               window_end: float | None) -> tuple[dict, float, float, float]:
     manifest = read_json(path, "anchor manifest")
+    _require(not is_gemini(manifest), "gemini_native_timeline", RESUME)
     _require(manifest.get("schemaVersion") == ANCHOR_SCHEMA, "anchor_manifest_schema")
     units = manifest.get("sourceUnits")
     _require(isinstance(units, list) and bool(units), "anchor_units_missing")
@@ -1333,6 +1341,7 @@ def run_anchor_candidate(args: argparse.Namespace) -> int:
     adapter = (args.adapter or Path("tools") / "ops" / f"{aligner}_align_runtime.py").resolve()
     relative = _shift_units(units, -window_start)
     out = args.out.resolve()
+    _require(not gemini_destination(out), "gemini_native_timeline", RESUME)
     out.mkdir(parents=True, exist_ok=True)
     clip = out / "source-clip.wav"
     _clip_audio(media_path, clip, window_start, duration)

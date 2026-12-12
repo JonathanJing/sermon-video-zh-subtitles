@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Layer 1 transcription for a single-speaker sermon: the paid OpenAI passes.
+"""Run the paid OpenAI passes for a single-speaker sermon on the legacy route.
+
+For a Gemini production, use tools/ops/weekly_auto.py to resume the original request.
 
   text pass     gpt-transcribe over the audio in chunks cut at the reference segment starts
                 (text only; the base text of the English table, see l1_anchor.py base)
   timing pass   whisper-1 verbose_json with word and segment timestamps; only for the
-                whisper-1 / WhisperX timeline backends. The weekly default (Cohere) gets its
+                whisper-1 / WhisperX timeline backends. The Cohere route gets its
                 word times and segments locally from l1_cohere.py instead, and passes that
                 file as --reference-raw.
 
@@ -36,6 +38,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "production" / "src"))
+from tongxing_production.source.legacy_timeline_guard import RESUME, gemini_audio, gemini_destination  # noqa: E402
 
 
 def client():
@@ -98,6 +103,8 @@ def segment_word_count(segments: list[dict], lo: float, hi: float) -> int:
 
 
 def run_timing(args, api=None) -> dict:
+    if gemini_destination(args.out) or gemini_audio(args.audio):
+        raise SystemExit(RESUME)
     raw_path = args.out / "raw-whisper.json"
     if raw_path.exists() and not args.force:
         data = json.loads(raw_path.read_text(encoding="utf-8"))
@@ -128,6 +135,8 @@ def text_request(model: str, prompt: str) -> dict:
 
 
 def run_text(args, api=None) -> dict:
+    if gemini_destination(args.out) or gemini_audio(args.audio):
+        raise SystemExit(RESUME)
     reference = args.reference_raw or args.out / "raw-whisper.json"
     if not reference.is_file():
         raise SystemExit(f"text pass needs the reference segments: {reference} is missing")
@@ -202,6 +211,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if gemini_destination(args.out) or gemini_audio(args.audio):
+        raise SystemExit(RESUME)
     if args.prompt_file:
         args.prompt = args.prompt_file.read_text(encoding="utf-8").strip()
     args.out.mkdir(parents=True, exist_ok=True)
