@@ -1,0 +1,256 @@
+{
+  "episode": "2026-10-25",
+  "website": "https://www.youtube.com/watch?v=4gcPgvARNaM",
+  "audioReference": "YouTube automatic English subtitle onsets, signed candidate minus reference",
+  "humanApproval": false,
+  "translationEligible": false,
+  "productionEligible": false,
+  "independentOfDevelopment": true,
+  "structurePassed": true,
+  "diagnosticOnly": true,
+  "sentenceEndWithin200Ms": null,
+  "endpointTargetMet": null,
+  "rawStart": {
+    "eligible": 5380,
+    "within200": 4759,
+    "medianSignedMs": 140.0,
+    "count": 5380,
+    "p50AbsMs": 140.0,
+    "p95AbsMs": 221.0,
+    "earlyOver200ms": 4,
+    "lateOver200ms": 617,
+    "within200ms": 0.884572,
+    "runs": 20,
+    "runWords": 65,
+    "lateRuns": 20,
+    "earlyRuns": 0,
+    "longest": 5,
+    "atLeastFive": 2,
+    "overOneSecond": 0,
+    "runsTouchingHint": 0,
+    "referenceWithoutMatch": 73,
+    "candidateWithoutMatch": 85,
+    "triples": 25,
+    "spansCrossingEvents": 8,
+    "maxAbsMs": 541
+  },
+  "start": {
+    "eligible": 5380,
+    "within200": 4759,
+    "medianSignedMs": 140.0,
+    "count": 5380,
+    "p50AbsMs": 140.0,
+    "p95AbsMs": 221.0,
+    "earlyOver200ms": 4,
+    "lateOver200ms": 617,
+    "within200ms": 0.884572,
+    "runs": 20,
+    "runWords": 65,
+    "lateRuns": 20,
+    "earlyRuns": 0,
+    "longest": 5,
+    "atLeastFive": 2,
+    "overOneSecond": 0,
+    "runsTouchingHint": 0,
+    "referenceWithoutMatch": 73,
+    "candidateWithoutMatch": 85,
+    "triples": 25,
+    "spansCrossingEvents": 8,
+    "maxAbsMs": 541
+  },
+  "segmentation": {
+    "all": {
+      "hits": 351,
+      "reference": 375,
+      "candidate": 405,
+      "precision": 0.866667,
+      "recall": 0.936,
+      "f1": 0.9,
+      "missing": 24,
+      "extra": 54,
+      "unmappedReference": 4,
+      "unmappedCandidate": 5
+    },
+    "punctuation": {
+      "hits": 349,
+      "reference": 375,
+      "candidate": 379,
+      "precision": 0.920844,
+      "recall": 0.930667,
+      "f1": 0.925729,
+      "missing": 26,
+      "extra": 30,
+      "unmappedReference": 4,
+      "unmappedCandidate": 5
+    },
+    "internalCuts": 26,
+    "internalAtReferenceEnd": 2,
+    "basis": {
+      "punctuation": 379,
+      "clause_punctuation": 24,
+      "audible_pause": 2
+    }
+  },
+  "captionWords": 5453,
+  "candidateWords": 5465,
+  "hintWords": 0,
+  "structure": {
+    "words": 5465,
+    "units": 405,
+    "questions": 17,
+    "rawQuestions": 17,
+    "longUnits": 0,
+    "errors": {
+      "responseTextMismatch": 0,
+      "rawCountDifference": 0,
+      "rawWordMismatch": 0,
+      "invalidWordIds": 0,
+      "wordIdSequenceMismatch": 0,
+      "unitWordIdsMismatch": 0,
+      "invalidUnitIds": 0,
+      "wordBounds": 0,
+      "overlaps": 0,
+      "wordUnitEdgeMismatch": 0,
+      "unitWordTextMismatch": 0,
+      "pauseMismatch": 0,
+      "sliceContentMismatch": 0,
+      "sliceCountDifference": 0,
+      "wordFileMismatch": 0,
+      "reviewRowsMismatch": 0
+    }
+  },
+  "candidate": {
+    "maxUnitSeconds": 11.71,
+    "units": 405,
+    "words": 5465,
+    "over12s": 0,
+    "zeroDurationRepeats": 0,
+    "trimmed": 197,
+    "extended": 122,
+    "boundaryHints": 272
+  },
+  "captionDifferences": {
+    "strict": {
+      "referenceWords": 5468,
+      "hypothesisWords": 5468,
+      "wordCountRatio": 1.0,
+      "substitutions": 61,
+      "deletions": 15,
+      "insertions": 15,
+      "distance": 91,
+      "wer": 0.016642
+    },
+    "production": {
+      "referenceWords": 5467,
+      "hypothesisWords": 5467,
+      "substitutions": 60,
+      "deletions": 15,
+      "insertions": 15,
+      "distance": 90,
+      "wer": 0.016462
+    },
+    "changedSpans": 79,
+    "negationSpans": 1,
+    "numberSpans": 18
+  },
+  "estimatedCostMicrousd": 108198,
+  "cleanup": "deleted",
+  "invoiceVerified": false,
+  "sha256": {
+    "freeze": "0c27d129557ac6437d11251f1aed5bd6020e4a96ce5e0d8cf3ff52361f417697",
+    "clip": "94e14afad13744a197b3ed2fb1eb6c0a7d4bd0506f8cee6d21b4c6d6087effda",
+    "reference": "452a4c44a049ba1015d530b4c02d7dbc85bd0d1062d6e68c149c57c647a9e8b8",
+    "raw": "5c50d849185a4b66e092ffed58a250e0405a85dfc5e412c4df2067a2d22bd880",
+    "candidate": "6dcc536c60c9fde3d38d80f3537610d8f0e3d8acde149a86d4b62d3bbcc99ae4",
+    "package": "59de8353968fb534d85953071e9aefd5106f2c8cd62ac883373a88e5b1ff3cab",
+    "request": "674d3641be618245aa68f14ebed7692d85d06ca0bcd8ed26ca831fbe817a9adc",
+    "receipt": "3d46d3bf5959618005709ee5a4434344a4c5419ffbfb209025a0401836ea5fd9"
+  },
+  "startedAt": "2026-12-11T23:47:34.262+00:00",
+  "dispatchSeconds": 16.037,
+  "evaluateSeconds": 4.803,
+  "evaluatedAt": "2026-12-11T23:48:30.785+00:00",
+  "supplement": {
+    "changedStarts": 0,
+    "earlyOrLateOver200": 621,
+    "firstMiddleLastMedianMs": [
+      121.0,
+      140,
+      141
+    ],
+    "driftCrossesUnit": 4,
+    "driftWords": [
+      [
+        3,
+        17
+      ],
+      [
+        4,
+        1
+      ],
+      [
+        5,
+        2
+      ]
+    ],
+    "maxRunDeltaMs": 380,
+    "driftAtQuietOnset": 9,
+    "centeredSensitivity": {
+      "offsetSubtractedMs": 140.0,
+      "runs": 0,
+      "longest": 0,
+      "words": 0,
+      "eligible": 5380,
+      "over200": 17
+    },
+    "energyMinusSubtitleMs": {
+      "n": 489,
+      "median": 130.0,
+      "p10": 81.0,
+      "p90": 171.0,
+      "over200": 19
+    },
+    "startMinusEnergyMs": {
+      "n": 489,
+      "median": -20.0,
+      "p10": -80.0,
+      "p90": 70.0,
+      "over200": 12
+    },
+    "rawStartMinusEnergyMs": {
+      "n": 489,
+      "median": -20.0,
+      "p10": -80.0,
+      "p90": 70.0,
+      "over200": 12
+    },
+    "runWordMinusEnergyMs": {
+      "n": 9,
+      "median": 90.0,
+      "p10": -10.0,
+      "p90": 146.0,
+      "over200": 0
+    },
+    "questionReference": 15,
+    "questionCandidate": 17,
+    "matchedQuestion": 14,
+    "questionAtAnyCut": 14,
+    "literalPunctuationReference": 376,
+    "literalHits": 349,
+    "literalF1": 0.924503,
+    "internalBasis": {
+      "clause_punctuation": 24,
+      "audible_pause": 2
+    }
+  },
+  "sealedAt": "2026-12-11T23:49:24.616+00:00",
+  "sealSha256": "4ac400ea54e9b24e0f1ce6a02a834ef9754a2eded8a6a5b0b7fb56a69464e253",
+  "usage": {
+    "promptTokenCount": 46526,
+    "candidatesTokenCount": 6672,
+    "totalTokenCount": 53198
+  },
+  "relativeToRealtime": 116.04,
+  "internalZeroGap": 2,
+  "unitsOverCap": []
+}
