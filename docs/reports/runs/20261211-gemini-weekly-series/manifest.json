@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-weekly-series",
+  "runs": [
+    {
+      "label": "report",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-weekly-series-20261211/report",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "report",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 198,
+      "truncated": false,
+      "sha256": "7551c7e7f3ae5924e27a108cf86e1a00b3067e5404e2a4eefc3f1ba47a7424e5",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 34274,
+      "truncated": false,
+      "sha256": "f21e17be5c78dfa67a46511e0fd993d33d060b473cbb38abc5a91b5ed885a6bd",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 243,
+      "truncated": false,
+      "sha256": "f1b99ba0c97b102745f5bff4f139bbb2b3ba0ac0647a17496c8152a1c00680f4",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}
