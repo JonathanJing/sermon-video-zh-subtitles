@@ -172,6 +172,7 @@ def test_approved_gemini_to_three_real_sfa_preflights_and_resume(driver, native,
     for name in ("sfa", "prepare_clip", "slice_sentences", "preflight", "run_paths", "assign_speakers", "runlog"):
         shutil.copyfile(weekly_auto.EXP / f"{name}.py", exp / f"{name}.py")
     (tmp_path / "tools" / "development").mkdir(parents=True)
+    (tmp_path / "tools" / "ops").symlink_to(ROOT / "tools" / "ops", target_is_directory=True)
     shutil.copyfile(ROOT / "tools" / "development" / "run_journal.py", tmp_path / "tools" / "development" / "run_journal.py")
     monkeypatch.setattr(weekly_auto, "EXP", exp)
     driver.code_root = tmp_path
@@ -297,9 +298,14 @@ def test_saturday_opt_in_stays_local_and_out_of_rehearsals(driver, dated_grant, 
     with pytest.raises(weekly_auto.StageError, match="正式生产"):
         driver.start(trigger(), production="other")
     elsewhere = weekly_auto.Driver(tmp_path / "other", config_path=driver.config_path, local=driver.local)
-    assert not weekly_auto.uses_gemini(elsewhere.start(trigger()))
+    with pytest.raises(weekly_auto.StageError, match="已部署"):
+        elsewhere.start(trigger())
     fixture = weekly_auto.Driver(tmp_path, config_path=ROOT / "config/weekly-sermon-auto.json", local=driver.local)
-    assert not weekly_auto.uses_gemini(fixture.start(trigger()))
+    with pytest.raises(weekly_auto.StageError, match="默认配置"):
+        fixture.start(trigger())
+    grant = driver.local.pop("weeklyGemini")
+    driver.start(trigger())
+    driver.local["weeklyGemini"] = grant
     assert not weekly_auto.uses_gemini(driver.start(trigger()))  # already frozen on the other route
 
 
@@ -327,4 +333,57 @@ def test_saturday_opt_in_reconciles_on_the_same_ledger(driver, native, dated_gra
     assert google._ledger(dated_grant)["entries"][0]["state"] == "charged"
     with pytest.raises(weekly_auto.StageError):
         driver.stage_l1_transcribe(record)
+    assert len(native) == 1
+
+
+def test_read_only_route_shares_the_ledger_without_starting_a_run(driver, native, dated_grant):
+    day = weekly_auto.dt.date.fromisoformat(trigger()["window"])
+    before = dated_grant.read_bytes()
+    preview = driver.route_info(day)
+    assert preview["route"] == MODEL and preview["languageCodes"] == ["en-US"]
+    assert preview["reserveMicrousd"] == google.RESERVE and preview["budgetAvailableNow"]
+    assert not preview["frozen"] and driver.store.productions() == []
+    assert driver.route_info(day + weekly_auto.dt.timedelta(days=7))["route"] == "legacy"
+    assert not native and dated_grant.read_bytes() == before
+    driver.local["weeklyGemini"]["weeklyCapUsd"] = 0.1
+    with pytest.raises(google.GeminiError, match="cap"):
+        driver.route_info(day)
+    driver.local["weeklyGemini"]["weeklyCapUsd"] = 8
+    driver.start(trigger())
+    assert driver.route_info(day)["frozen"]
+    driver.local["weeklyGemini"]["languageCodes"] = []
+    with pytest.raises(weekly_auto.StageError, match="已改变"):
+        driver.route_info(day)
+    assert not native and dated_grant.read_bytes() == before
+
+
+def test_saturday_pending_manual_and_review_apply_share_one_request(driver, native, dated_grant, tmp_path):
+    from types import SimpleNamespace
+
+    inbox = tmp_path / "triggers"
+    inbox.mkdir()
+    name = trigger()["window"].replace("-", "") + "-sermon"
+    with pytest.raises(weekly_auto.StageError, match="正式生产名"):
+        driver.start(trigger(), rehearsal=True, production=name)
+    with pytest.raises(weekly_auto.StageError, match="正式生产名"):
+        driver.start(dict(trigger(), window="2026-11-28", sunday="2026-11-29"), production=name)
+    wrong = trigger(file_id="001-image", mime="image/jpeg")
+    with pytest.raises(weekly_auto.StageError, match="不是视频"):
+        driver.start(wrong)
+    assert not driver.store.productions()
+    rehearsal = driver.start(trigger(), rehearsal=True)
+    rehearsal["state"] = "rehearsal_complete"
+    driver.save(rehearsal)
+    for n, row in enumerate([wrong, trigger(), trigger(file_id="zz-second")]):
+        (inbox / f"{n}.json").write_text(json.dumps(row))
+    args = SimpleNamespace(triggers=inbox)
+    assert weekly_auto.cmd_pending(driver, args) == 0
+    record = driver.start(trigger())
+    assert record["source"]["fileId"] == trigger()["file"]["id"]
+    assert record["stages"]["wait.review"]["state"] == "waiting"
+    with pytest.raises(weekly_auto.StageError, match="另一个来源"):
+        driver.start(trigger(file_id="zz-second"))
+    assert weekly_auto.cmd_pending(driver, args) == 0
+    assert len(native) == 1 and len(google._ledger(dated_grant)["entries"]) == 1
+    assert approve(driver, record)["state"] == "layer1_ready"
     assert len(native) == 1

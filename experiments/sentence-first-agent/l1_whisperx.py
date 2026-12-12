@@ -31,6 +31,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "production" / "src"))
+from tongxing_production.source.legacy_timeline_guard import RESUME, gemini_audio, gemini_destination  # noqa: E402
+
 TOKEN_RE = re.compile(r"[a-z0-9]+(?:['’][a-z0-9]+)?", re.I)
 TIMING_QUALITY = {"whisperx": "whisperx_wav2vec2_forced_alignment", "cohere": "cohere_transcribe2_forced_alignment"}
 REQUEST_SCHEMA = "sermon-whisperx-alignment-request-v1"
@@ -272,6 +275,9 @@ def main(argv=None) -> int:
     parser.add_argument("--context-max-gap-seconds", type=float, default=3.0)
     parser.add_argument("--seam-tolerance-seconds", type=float, default=0.12)
     args = parser.parse_args(argv)
+    if (gemini_destination(args.out.resolve().parent) or gemini_audio(args.audio)
+            or (args.words_out and gemini_destination(args.words_out.resolve().parent))):
+        raise SystemExit(RESUME)
 
     raw = json.loads(args.raw_whisper.read_text(encoding="utf-8"))
     duration = float(raw.get("duration") or 0.0)

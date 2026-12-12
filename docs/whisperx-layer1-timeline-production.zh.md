@@ -1,5 +1,7 @@
 # WhisperX Layer 1 时间轴：生产默认、批准与首次生产测试
 
+**先识别英文包。** [周更指南](weekly-auto-production.zh.md)中使用 `gemini_native_word_offsets` 的英文包直接交给逐句配音。不要对它执行本页的转写、强制对齐或时间轴回退命令。
+
 状态：`weekly_auto_deployed_20261128_test_passed_v3_pending_real_run`。生产工具、真实候选包、结构门禁、`prepare_clip` 消费验证和人工批准均已完成；逐句优先生产路线的默认时间轴已切到强制对齐的批准包，周六 Drive 自动流程也在英文表前接入（生产 worktree `d8460c90`，2026-11-27 部署）。**2026-11-28 的第一次真实周六自动运行已通过并发布**（[复盘](reports/runs/20261128-weekly-auto/RETROSPECTIVE.md)：英文表审核页开出时 WhisperX 词级时间已完成）。仍未验证：2026-12-08 起的 v3 上下文窗口与 `timeline-listening.json` 批准门、以及 `textBase=gpt-transcribe` 的 Cohere 周六默认路线都还没有真实音频运行；2026-12-07 之前生成的 v2 候选要用 v3 重新生成。
 
 **2026-12-08 起（生产者 `<aligner>-timeline-v3`，即 `cohere-timeline-v3` / `whisperx-timeline-v3`）**：对齐窗口带上下文、听审页逐句按新边界精确切片、批准只接受听审页导出的 `timeline-listening.json`；English Source Package 模式和 `--anchor-manifest` 模式、Cohere 与 WhisperX 两个对齐器都一样，见下文[对齐窗口](#对齐窗口2026-12-08-起)与[检查与听审](#2-检查与听审)。11-08 的批准包是 v1 产物，身份冻结、不重跑。2026-12-07 用 v2 生成、还没批准的候选（11-08 的 `layer1-cohere`、12-02 播客的 `layer1-cohere`）没有新听审页、也导不出听审文件，批准前要用 v3 重新生成（本地对齐，不花 API 费用；时间会因上下文窗口而变，所以本来就要重听）。

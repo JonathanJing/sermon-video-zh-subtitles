@@ -10,16 +10,11 @@
     weekly_auto.py agents print|install|uninstall|status
     weekly_auto.py url
 
-What runs by itself, from the trigger the Drive watcher writes (tools/ops/drive_upload_watch.py):
-download and hash the file, cut the audio, get the word times locally (Cohere), transcribe the
-text (paid gpt-transcribe, inside the weekly cap), force-align that text locally, cut it into
-sentences on the aligned times, and open two review steps: the kickoff decisions and the
-English table. Then it
-waits. A decision from the review page (tools/ops/review_gate_server.py) is checked against the
-files once more; only then are the kickoff record, the revised sentence table, the English
-source package and its receipt written. Translation, dubbing and publishing are not driven
-from here yet: after the English table the run continues by the runbook
-(experiments/sentence-first-agent/AGENTS.md).
+Use `route --saturday YYYY-MM-DD` to check a formal run without dispatching.
+An opted-in Saturday uses one Gemini Transcribe 1 response for text and word times.
+Other runs retain their configured text and timing backends. The kickoff and English
+table decisions still gate translation. The configured endpoint and later human
+approvals determine whether the driver continues to tracks or publication.
 
 Rules it keeps:
   - Every step is skipped when its output is already there; a stopped run resumes.
@@ -36,6 +31,7 @@ port and address) are in ~/Library/Application Support/org.sermonvideo.weekly-au
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import datetime as dt
 from dataclasses import replace
 import fcntl
@@ -215,6 +211,14 @@ def clock_text(seconds: float) -> str:
     return T(f"{int(seconds // 60)} 分 {int(seconds % 60)} 秒", f"{int(seconds // 60)} min {int(seconds % 60)} s")
 
 
+@contextmanager
+def file_lock(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 # ---------------------------------------------------------------- weekly budget ledger
 
 class Budget:
@@ -378,11 +382,11 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return self._notifier
 
     def notice(self, record: dict, event: str, *, kind: str | None = None, gate_id: str | None = None,
-               locale: str | None = None, once: str | None = None, **fields) -> None:
+               locale: str | None = None, once: str | None = None, include_url: bool = True, **fields) -> None:
         """Send one catalog notice, once per key. A notice never fails the production."""
         try:
             built = notices.build(event, production=record["production"], kind=kind, locale=locale,
-                                  url=self.page_url(record, kind, gate_id), rehearsal=bool(record.get("rehearsal")), **fields)
+                                  url=self.page_url(record, kind, gate_id) if include_url else None, rehearsal=bool(record.get("rehearsal")), **fields)
             key = once or built["key"]
             if key in record.setdefault("notices", {}):
                 return
@@ -450,22 +454,25 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 self.log(record["production"], "notice.failed", noticeEvent=item.get("event"), error=type(exc).__name__)
 
     # ---- starting
-    def transcription_settings(self, record: dict) -> dict:
-        """A one-Saturday opt-in shared by pending, review callbacks and resume.
-
-        Only the installed checkout may use this local grant. Rehearsals, custom
-        test configs and other dates keep their normal settings. Matching uses
-        the frozen production date, so an interrupted run can resume later.
-        """
-        default = self.config["transcription"]
+    def dated_grant(self, saturday: str, rehearsal: bool = False) -> dict | None:
+        """A formal production matching the installed grant must never fall back silently."""
         weekly = self.local.get("weeklyGemini")
-        if (not weekly or record.get("rehearsal") or self.config_path.resolve() != CONFIG.resolve()
-                or self.work_root != ROOT or record["saturday"] != weekly["saturday"]):
-            return default
-        saturday = dt.date.fromisoformat(weekly["saturday"])
+        if not weekly or rehearsal or saturday != weekly["saturday"]:
+            return None
         if (not weekly.get("budgetDir") or not self.local.get("workRoot")
-                or Path(self.local["workRoot"]).resolve() != self.work_root or saturday.weekday() != 5
-                or record["sunday"] != (saturday + dt.timedelta(days=1)).isoformat()
+                or Path(self.local["workRoot"]).resolve() != self.work_root
+                or self.work_root != ROOT or self.config_path.resolve() != CONFIG.resolve()
+                or dt.date.fromisoformat(saturday).weekday() != 5):
+            raise StageError("config", "本机 Gemini 授权只用于指定周六的正式生产，请使用已部署检出和默认配置")
+        return weekly
+
+    def transcription_settings(self, record: dict) -> dict:
+        """Resume against the frozen production date, even after the weekend."""
+        weekly = self.dated_grant(record["saturday"], record.get("rehearsal", False))
+        if not weekly:
+            return self.config["transcription"]
+        saturday = dt.date.fromisoformat(record["saturday"])
+        if (record["sunday"] != (saturday + dt.timedelta(days=1)).isoformat()
                 or record["production"] != f"{saturday:%Y%m%d}-sermon"
                 or record["trigger"].get("window") != record["saturday"]
                 or record["trigger"].get("sunday") != record["sunday"]
@@ -473,11 +480,55 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             raise StageError("config", "本机 Gemini 授权只用于指定周六的正式生产")
         return {"route": GEMINI_ROUTE, "gemini": weekly}
 
+    def route_info(self, saturday: dt.date) -> dict:
+        """Read the frozen choice or preview a new formal run. No triggers, uploads or reservations."""
+        if saturday.weekday() != 5:
+            raise StageError("config", "请提供洛杉矶时区的周六日期")
+        name = f"{saturday:%Y%m%d}-sermon"
+        record = read_json(self.store.production_dir(name) / "production.json")
+        result = {"production": name, "saturday": saturday.isoformat(), "frozen": record is not None}
+        if record is not None and not uses_gemini(record):
+            return dict(result, route="legacy")
+        settings = self.dated_grant(saturday.isoformat())
+        if not settings:
+            settings = self.config["transcription"]
+            if settings.get("route") != GEMINI_ROUTE:
+                if record is not None:
+                    raise StageError("config", "缺少已冻结的 Gemini 配置")
+                return dict(result, route="legacy")
+            settings = settings["gemini"]
+        from tongxing_production.source import gemini_transport as google
+
+        if record is not None:
+            self.gemini_budget(record)  # also checks the pinned digest
+        result.update(route=GEMINI_ROUTE, languageCodes=settings.get("languageCodes", ["en-US"]),
+                      timing="gemini_native_word_offsets", englishReviewRequired=True,
+                      perRequestCapUsd=settings.get("perRequestCapUsd"), weeklyCapUsd=settings.get("weeklyCapUsd"))
+        if record is not None:
+            # Never require a second reservation to recover an existing result.
+            return dict(result, state=record.get("state"))
+        if (settings.get("uploadAuthorized") is not True or settings.get("paidTranscriptionAuthorized") is not True
+                or not self.local.get("geminiEnvFile")):
+            raise StageError("config", "缺少 Google 上传、付费授权或凭据配置")
+        for field in ("projectAlias", "credentialVersion", "authorizationId"):
+            google._alias(settings.get(field))
+        google._load_key(Path(self.local["geminiEnvFile"]).expanduser())
+        root = self.project_budget(settings)
+        ledger = google._ledger(root / "google" / settings["projectAlias"] / "ledger.json")
+        week = google._week()
+        google._check_budget(settings, ledger, week)
+        spent = sum(item["costMicrousd"] for item in ledger["entries"] if item["week"] == week)
+        return dict(result, budgetWeek=week, committedMicrousd=spent, reserveMicrousd=google.RESERVE,
+                    budgetAvailableNow=True)
+
     def gemini_budget(self, record: dict) -> Path:
         """Transcribe and reconcile must share the existing project lock, ledger and cache."""
         settings = self.transcription_settings(record).get("gemini")
         if not settings or json_sha(settings) != record["geminiSettingsSha256"]:
             raise StageError("config", "本期 Gemini 设置已改变")
+        return self.project_budget(settings)
+
+    def project_budget(self, settings: dict) -> Path:
         if "budgetDir" not in settings:
             return self.store.root / "budget"
         root = Path(settings["budgetDir"])
@@ -490,11 +541,37 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         file = trigger["file"]
         saturday = dt.date.fromisoformat(trigger["window"])
         name = production or (f"rehearsal-{dt.datetime.now(TZ):%Y%m%d-%H%M}" if rehearsal else f"{saturday:%Y%m%d}-sermon")
-        folder = self.store.production_dir(name)
-        if (folder / "production.json").is_file():
-            return self.store.production(name)
+        grant = self.local.get("weeklyGemini")
+        if grant and name == grant["saturday"].replace("-", "") + "-sermon":
+            if rehearsal or saturday.isoformat() != grant["saturday"]:
+                raise StageError("config", "指定周六的正式生产名不能用于演练或其他日期")
+        with file_lock(self.store.root / "drive-production.lock"):
+            folder = self.store.production_dir(name)
+            if (folder / "production.json").is_file():
+                current = self.store.production(name)
+                if drive_trigger_file_id(current) == file["id"]:
+                    return current
+                rejected = current.get("stages", {}).get("source.accept", {})
+                if (not production and not rehearsal and rejected.get("errorClass") == "source"
+                        and rejected.get("state") == "failed" and set(current["stages"]) == {"source.accept"}):
+                    self.check_source(trigger)
+                    # Retain the rejected production and its evidence at their original paths.
+                    name += "-source-recovery"
+                    folder = self.store.production_dir(name)
+                if (folder / "production.json").is_file():
+                    current = self.store.production(name)
+                    if drive_trigger_file_id(current) == file["id"]:
+                        return current
+                    raise StageError("source_conflict", "该生产已绑定另一个来源文件",
+                                     production=name, boundFileId=drive_trigger_file_id(current))
+            return self.create_production(trigger, name, rehearsal=rehearsal, through=through,
+                                          limit_units=limit_units, quiet=quiet)
+
+    def create_production(self, trigger: dict, name: str, *, rehearsal: bool,
+                          through: str | None, limit_units: int | None, quiet: bool) -> dict:
+        file = trigger["file"]
         record = {"schemaVersion": "weekly-auto-production-v1", "production": name, "rehearsal": rehearsal,
-                  "saturday": saturday.isoformat(), "sunday": trigger["sunday"], "createdAt": review_gates.now_iso(),
+                  "saturday": trigger["window"], "sunday": trigger["sunday"], "createdAt": review_gates.now_iso(),
                   "trigger": trigger, "sourceRun": str(Path("artifacts") / "sentence-first-agent" / f"{name}-source"),
                   "episode": {"sunday": trigger["sunday"], "title": None, "speaker": None},
                   "source": {"fileId": file["id"], "name": file["name"], "sizeBytes": file.get("sizeBytes"),
@@ -506,6 +583,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 raise SystemExit("--quiet is for rehearsals only")
             record["quiet"] = True
         settings = self.transcription_settings(record)
+        if self.dated_grant(record["saturday"], rehearsal):
+            self.check_source(trigger)  # reject invalid manual triggers before claiming the week's name
         route = settings.get("route")
         if route is not None:
             if route != GEMINI_ROUTE or not isinstance(settings.get("gemini"), dict):
@@ -525,18 +604,22 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return record
 
     # ---- stages
-    def stage_source_accept(self, record: dict) -> str:
-        source, rules = record["source"], self.config["source"]
-        if record["trigger"].get("folderId") != rules["folderId"]:
+    def check_source(self, trigger: dict) -> None:
+        source, rules = trigger["file"], self.config["source"]
+        if trigger.get("folderId") != rules["folderId"]:
             raise StageError("source", "不在授权的来源文件夹里", event="source.rejected", fileName=source["name"],
                              reason="不在授权的来源文件夹里")
         if not any(str(source.get("mime") or "").startswith(prefix) for prefix in rules["acceptMimePrefixes"]):
             raise StageError("source", "不是视频文件", event="source.rejected", fileName=source["name"], reason="不是视频文件")
-        if source.get("sizeBytes") and source["sizeBytes"] < rules["minBytes"]:
+        if source.get("sizeBytes") is not None and source["sizeBytes"] < rules["minBytes"]:
             raise StageError("source", "文件太小", event="source.rejected", fileName=source["name"],
                              reason=f"只有 {source['sizeBytes'] / 1e6:.0f} MB，不像一场证道")
+
+    def stage_source_accept(self, record: dict) -> str:
+        self.check_source(record["trigger"])
+        source = record["source"]
         self.notice(record, "production.started", sunday=record["sunday"], fileName=source["name"],
-                    sizeGb=f"{(source.get('sizeBytes') or 0) / 1e9:.2f}", eta="转写完成后（通常 15–20 分钟）")
+                    sizeGb=f"{(source.get('sizeBytes') or 0) / 1e9:.2f}", eta="Gemini 转写完成后" if uses_gemini(record) else "转写完成后（通常 15–20 分钟）")
         return "done"
 
     def download(self, record: dict, target: Path) -> None:
@@ -2453,18 +2536,66 @@ def drive_trigger_file_id(record: dict) -> str | None:
     return file.get("id") if isinstance(file, dict) else None
 
 
-def cmd_pending(driver: Driver, args) -> int:
-    known = {}
+def intake_triggers(driver: Driver, trigger_dir: Path, intake: Path) -> None:
+    known = set()
     for name in driver.store.productions():
-        file_id = drive_trigger_file_id(driver.store.production(name))
+        record = driver.store.production(name)
+        grant = driver.local.get("weeklyGemini")
+        if grant and record.get("rehearsal") and record.get("saturday") == grant["saturday"]:
+            continue  # a rehearsal cannot claim the formal production's trigger
+        file_id = drive_trigger_file_id(record)
         if file_id:
-            known[file_id] = name
-    triggers = sorted(Path(args.triggers).glob("*.json")) if Path(args.triggers).is_dir() else []
-    for path in triggers:
-        trigger = json.loads(path.read_text(encoding="utf-8"))
-        if trigger.get("schemaVersion") == "sermon-drive-upload-trigger-v1" and trigger["file"]["id"] not in known:
+            known.add(file_id)
+    triggers = []
+    for path in sorted(trigger_dir.glob("*.json")):
+        try:
+            trigger = read_json(path)
+            if not isinstance(trigger, dict) or trigger.get("schemaVersion") != "sermon-drive-upload-trigger-v1":
+                continue
+            file = trigger["file"]
+            if not isinstance(file["id"], str) or not file["id"] or not isinstance(file["name"], str):
+                raise ValueError("invalid file")
+            dt.date.fromisoformat(trigger["window"])
+            dt.date.fromisoformat(trigger["sunday"])
+            size = file.get("sizeBytes")
+            if size is not None and (type(size) is not int or size < 0):
+                raise ValueError("invalid size")
+            triggers.append(trigger)
+        except (OSError, ValueError, KeyError, TypeError):
+            print(f"跳过无效的 Drive 触发器：{path.name}", file=sys.stderr)
+    for trigger in sorted(triggers, key=lambda item: (item["window"], str(item.get("firstSeenPT") or ""), item["file"]["id"])):
+        file_id = trigger["file"]["id"]
+        path = intake / f"{json_sha(file_id)}.json"
+        receipt = read_json(path)
+        if receipt is not None:
+            if receipt.get("outbox"):
+                driver.flush_outbox(receipt)
+                review_gates.write_json(path, receipt)
+            continue
+        if file_id in known:
+            continue
+        receipt = {"schemaVersion": "weekly-drive-intake-v1", "fileId": file_id, "sunday": trigger["sunday"]}
+        try:
+            driver.check_source(trigger)
             record = driver.start(trigger)
-            known[trigger["file"]["id"]] = record["production"]
+        except StageError as exc:
+            if exc.error_class == "source":
+                receipt.update(status="rejected", reason=exc.fields["reason"], production="drive-intake", notices={})
+                driver.notice(receipt, "source.rejected", include_url=False, **exc.fields)
+            elif exc.error_class == "source_conflict":
+                receipt.update(status="week_claimed", **exc.fields)
+            else:
+                raise
+        else:
+            receipt.update(status="accepted", production=record["production"])
+            known.add(file_id)
+        review_gates.write_json(path, receipt)
+
+
+def cmd_pending(driver: Driver, args) -> int:
+    intake = driver.store.root / "drive-intake"
+    with file_lock(intake / "poll.lock"):
+        intake_triggers(driver, Path(args.triggers), intake)
     for name in driver.store.productions():
         record = driver.store.production(name)
         if not drive_trigger_file_id(record):
@@ -2562,6 +2693,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--retry", action="store_true", help="retry the stage that failed, once")
     apply = commands.add_parser("apply", help="apply stored decisions, then move on (what the review service calls)")
     apply.add_argument("--production", required=True)
+    route = commands.add_parser("route", help="inspect this Saturday's formal Layer 1 route without starting a run")
+    route.add_argument("--saturday", required=True, type=dt.date.fromisoformat, metavar="YYYY-MM-DD")
     status = commands.add_parser("status")
     status.add_argument("--production")
     reconcile = commands.add_parser("reconcile", help="settle a paid request whose result was unknown")
@@ -2582,8 +2715,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    from weekly_runtime import installed_cli
+
+    forwarded = installed_cli(__file__, args.work_root, argv, support=SUPPORT)
+    if forwarded is not None:
+        return forwarded
     local = read_json(SUPPORT / "local.json", {})
     driver = Driver(args.work_root or local.get("workRoot") or ROOT, config_path=args.config, push=not args.no_push, local=local)
+    if args.command == "route":
+        from tongxing_production.source.gemini_transport import GeminiError
+
+        try:
+            print(json.dumps(driver.route_info(args.saturday), ensure_ascii=False, indent=2))
+        except (StageError, GeminiError, KeyError, TypeError, ValueError, OSError) as exc:
+            raise SystemExit(f"周更路线检查失败：{exc}") from None
+        return 0
     if args.command == "pending":
         return cmd_pending(driver, args)
     if args.command == "agents":

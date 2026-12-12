@@ -1,5 +1,7 @@
 # Layer 1 三层解耦：文本 / 断句 / 时间轴
 
+**适用范围。** [12 月 12 日 Drive 周更](weekly-auto-production.zh.md)由同一次 Gemini Transcribe 1 请求提供文本和原生词时，v6 在本地断句并核对边界。人工校正、断句和时间仍分别检查。以下独立对齐器选型、重对齐及回滚步骤适用于既有的强制对齐路线。
+
 状态：`decided_2026-12-07`；S 层代码与真实候选已落地（见“实现”）。三层各自有独立的权威来源、独立产物和独立检查；时间轴对齐器由 [Cohere Transcribe 2 实测](../experiments/cohere-transcribe2-ab/README.zh.md) 与三方定标选定。**本页只管 Layer 1 内部的职责划分与判定规则；生产门禁和批准语义仍以 [WhisperX Layer 1 时间轴生产手册](whisperx-layer1-timeline-production.zh.md) 为准。**
 
 ## 为什么要拆

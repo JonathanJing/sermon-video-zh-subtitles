@@ -259,6 +259,11 @@ def main(argv=None) -> int:
     serve.add_argument("--allow-login", action="append", default=[], help="only these identities may submit decisions")
     serve.add_argument("--no-apply", action="store_true", help="store decisions but do not start the driver")
     args = parser.parse_args(argv)
+    from weekly_runtime import installed_cli
+
+    forwarded = installed_cli(__file__, args.work_root, argv)
+    if forwarded is not None:
+        return forwarded
     if args.bind not in ("127.0.0.1", "::1", "localhost") and not args.allow_non_loopback:
         raise SystemExit("refusing to listen beyond the loopback address; put Tailscale Serve in front instead")
     hosts = set(args.allow_host)

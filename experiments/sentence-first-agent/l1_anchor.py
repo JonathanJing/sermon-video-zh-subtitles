@@ -12,8 +12,10 @@
   realign-apply  the aligner's answer -> the manifest with every unit's words re-timed, and
                  english-realign.json naming the units whose boundary moved
 
-Text base (the weekly default since 2026-12-08, DEV-L1-005): the more accurate pass is the
-text. `base` maps the gpt-transcribe tokens onto the reference recognizer's timed words only to
+Gemini productions use only `revise` here. The weekly driver preserves native word times.
+
+On the two-pass route (DEV-L1-005), the more accurate pass supplies the text.
+`base` maps the gpt-transcribe tokens onto the reference recognizer's timed words only to
 place the alignment windows; l1_whisperx.py then force-aligns that text (Cohere or WhisperX
 adapter, with context windows) and `build` cuts sentences on the aligned times. The reference
 recognizer's own text is the independent cross-check (--crosscheck-raw). `build` refuses a text
@@ -54,6 +56,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "produ
 from tongxing_production.source.english_boundaries import (  # noqa: E402,F401
     ABBREVIATIONS, BOOKS, CLOSERS, END, INITIALS, TITLE, binds_forward, closes, not_an_end,
 )
+from tongxing_production.source.legacy_timeline_guard import RESUME, gemini_destination, is_gemini  # noqa: E402
 
 NORMAL = re.compile(r"[^0-9a-z']")
 TEXT_SOURCE = ("timing-pass recognizer text (whisper-1 or Cohere segments), assigned per word inside its own pause "
@@ -481,6 +484,8 @@ def write_outputs(out: Path, manifest: dict) -> dict:
 
 
 def base(args) -> dict:
+    if gemini_destination(args.out.parent):
+        raise SystemExit(RESUME)
     reference = json.loads(args.reference.read_text(encoding="utf-8"))
     chunks = json.loads(args.text_chunks.read_text(encoding="utf-8"))
     duration = args.duration or float(reference.get("duration") or 0.0)
@@ -509,6 +514,8 @@ def aligned_text_words(raw: dict) -> list[dict]:
 
 
 def build(args) -> dict:
+    if gemini_destination(args.out):
+        raise SystemExit(RESUME)
     raw = json.loads(args.raw.read_text(encoding="utf-8"))
     if raw.get("textBase"):
         words = aligned_text_words(raw)
@@ -696,6 +703,8 @@ def revise_manifest(manifest: dict, edits: dict) -> tuple[dict, dict]:
 
 def revise(args) -> dict:
     manifest = json.loads(args.candidate.read_text(encoding="utf-8"))
+    if "gemini" not in manifest.get("input", {}) and gemini_destination(args.out):
+        raise SystemExit(RESUME)
     edits = json.loads(args.edits.read_text(encoding="utf-8"))
     try:
         revised, record = revise_manifest(manifest, edits)
@@ -728,6 +737,8 @@ def set_pauses(units: list[dict]) -> None:
 
 def realign_input(manifest: dict) -> dict:
     """The table's own text, one segment per unit, as the aligner's input (l1_whisperx.py --raw-whisper)."""
+    if is_gemini(manifest):
+        raise SystemExit(RESUME)
     segments = []
     for unit in manifest["sourceUnits"]:
         tokens = base_tokens(unit["english"])
@@ -742,6 +753,8 @@ def realign_input(manifest: dict) -> dict:
 def realign_apply(manifest: dict, aligned_raw: dict, *, threshold: float) -> tuple[dict, dict, list[dict]]:
     """Re-time every unit's words from one alignment pass over the table's text; name the units whose
     first or last word moved by more than `threshold` seconds (they go back to the reviewer)."""
+    if is_gemini(manifest):
+        raise SystemExit(RESUME)
     if (aligned_raw.get("textBase") or {}).get("anchorManifestJsonSha256") != json_sha(manifest):
         raise SystemExit("realign: the alignment was made for another sentence table")
     if not str(aligned_raw.get("timingQuality") or "").endswith("forced_alignment"):
@@ -777,6 +790,8 @@ def realign_apply(manifest: dict, aligned_raw: dict, *, threshold: float) -> tup
 
 
 def realign(args) -> dict:
+    if gemini_destination(args.out.parent if args.command == "realign-raw" else args.out):
+        raise SystemExit(RESUME)
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     if args.command == "realign-raw":
         raw = realign_input(manifest)

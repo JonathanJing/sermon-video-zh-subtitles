@@ -19,7 +19,10 @@ import json
 import math
 from pathlib import Path
 import subprocess
-time = None  # placeholder to keep imports tidy
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "production" / "src"))
+from tongxing_production.source.legacy_timeline_guard import RESUME, gemini_audio, gemini_destination  # noqa: E402
 
 SCHEMA = "sermon-cohere-timing-v1"
 ROOT = Path(__file__).resolve().parents[2]
@@ -97,6 +100,9 @@ def main(argv=None) -> int:
     parser.add_argument("--segments-seconds", type=float, default=30.0)
     parser.add_argument("--gap-seconds", type=float, default=1.2)
     args = parser.parse_args(argv)
+    if (gemini_destination(args.out.resolve().parent) or gemini_audio(args.audio)
+            or (args.words_out and gemini_destination(args.words_out.resolve().parent))):
+        raise SystemExit(RESUME)
 
     if not args.audio.is_file():
         raise SystemExit(f"audio not found: {args.audio}")
