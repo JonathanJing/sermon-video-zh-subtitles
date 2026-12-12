@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-v5-protocol",
+  "runs": [
+    {
+      "label": "report",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v5-holdouts-20261211/report",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "report",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 303,
+      "truncated": false,
+      "sha256": "c8cc18235ccbeb31d3e6fa680289c8d7753a41df56b26aa2b0d42281a555a2f8",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 7611,
+      "truncated": false,
+      "sha256": "91f6922e687e5a061366b378c0070ac02e536ef8c3a944a7325294552335bfbd",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 79,
+      "truncated": false,
+      "sha256": "9af48f31672a6552ea148e20abaac98c7661097d56f864b05b6f42823edde64b",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "status": "offline_preflight_verified",
+  "startedAt": "2026-12-11T22:41:20Z",
+  "endedAt": "2026-12-11T22:47:52.015+00:00",
+  "exitCode": 0,
+  "humanApproval": false,
+  "translationEligible": false,
+  "productionEligible": false,
+  "independentScoringComplete": false,
+  "qualityTargetMet": null
+}
