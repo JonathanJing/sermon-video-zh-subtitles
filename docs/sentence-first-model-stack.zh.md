@@ -1,10 +1,10 @@
 # 逐句优先：模型栈与开工前安装清单
 
-**12 月 12 日正式证道。** 按[周更操作指南](weekly-auto-production.zh.md)使用 Gemini Transcribe 1 v6（en-US）整段英文和原生逐词时间。单期授权独立于 OpenAI 额度，下列 L1 栈及其预检不适用于该期。后续步骤仍遵循原审核要求。
+**单讲员 Drive 周更。** 2026-12-19 起，[周更驱动](weekly-auto-production.zh.md)对指定文件夹中新接收的正式证道默认使用 Gemini Transcribe 1 v6（en-US）。每期整段转写一次，保留原生逐词时间。Google 项目授权和预算独立于 OpenAI，缺失或不足时停止派发。2026-12-12 仍按原单期授权执行。下列旧版 Layer 1 模型及其预检不用于 Gemini 任务。后续步骤沿用原审核要求。
 
 本文冻结 2026-11-15 第 10 周生产使用的转录、翻译和 TTS 身份，并列出开工前必须安装或处理的环境项。代码身份见同日锁定标签 `sfa-prod-20261115`；逐条哈希在忽略目录的 `artifacts/sentence-first-agent/20261115-rehearsal/stack-lock.json`。
 
-> **2026-12-08 起 L1 已换栈（新 run 适用，旧 run 保持下表冻结身份）**：OpenAI 已宣布 `gpt-4o-transcribe`、`gpt-4o-mini-transcribe` 和 `whisper-1` 弃用，2027-02-26 停服；新 run 的英文文本只用 `gpt-transcribe`（`response_format=json`、`languages=["en"]`，每 240 s 在最近词界切块），周六路线的词时间由本地 Cohere Transcribe 2 识别与强制对齐给出，不再付费跑 `whisper-1`。流程见[三层解耦](layer1-three-layer-decoupling.zh.md#每周自动流程以-gpt-transcribe-文本为底2026-12-08dev-l1-005006007)。下表与下面的脚本哈希、可用性核对是 2026-11-15 的冻结记录，按原样保留。
+> **2026-12-08 双遍路线记录。** 旧运行保持冻结身份。OpenAI 已宣布 `gpt-4o-transcribe`、`gpt-4o-mini-transcribe` 和 `whisper-1` 弃用，2027-02-26 停服。该路线的英文文本只用 `gpt-transcribe`（`response_format=json`、`languages=["en"]`，每 240 s 在最近词界切块），词时间由本地 Cohere Transcribe 2 识别与强制对齐给出，不再付费跑 `whisper-1`。流程见[三层解耦](layer1-three-layer-decoupling.zh.md#每周自动流程以-gpt-transcribe-文本为底2026-12-08dev-l1-005006007)。下表与下面的脚本哈希、可用性核对是 2026-11-15 的冻结记录，按原样保留。
 
 冻结的是**模型、CLI、镜像、参数和脚本**，不是某一期的标题、经文、讲员或 run 名。每周按来源更新这些内容字段，不另换模型栈；要换栈就新建一份锁定并在 `run.md` 记明。
 

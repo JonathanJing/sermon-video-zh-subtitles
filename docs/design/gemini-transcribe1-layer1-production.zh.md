@@ -1,14 +1,14 @@
 # Gemini Transcribe 1 单模型生产 Layer 1
 
-2026-12-11 · **v6 冻结并按期启用。** [周更操作指南](../weekly-auto-production.zh.md)列出 12 月 12 日自动接收、手动开工、审核、预算与恢复步骤。[部署核查 #1729](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1729)尚未覆盖真实周六生产。两期官网缓存只能核对同源字幕及冻结结果的一致性，不能证明原口径句尾达标率超过 95%。
+2026-12-11 · **v6 已冻结，作为单讲员 Drive 周更的默认路线。** [周更操作指南](../weekly-auto-production.zh.md)列出每周自动接收、手动开工、审核、预算与恢复步骤。[部署核查 #1729](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1729)尚未覆盖真实周六生产。两期官网缓存只能核对同源字幕及冻结结果的一致性，不能证明原口径句尾达标率超过 95%。
 
 **先支持单讲员英文证道，每期一次整段转写，沿用一次英文表审核。** 同一响应提供逐字文本、标点和词时间。本地只做确定性的字符映射、断句、声学测量、经文匹配和校验。Layer 1 不调用第二个 ASR、对齐模型、模型裁判或清稿模型，失败也不自动换模型。Layer 2 以后的模型与人审规则不变。
 
-7 期历史证道用于 v6 开发回测。评价仍需观察从接收音频到英文批准的总时间、漏错和切音情况，特别是连续多词漂移、零时长重复词和长句内部断句。其他周次和既有运行不因本期启用而改变。
+7 期历史证道用于 v6 开发回测。评价仍需观察从接收音频到英文批准的总时间、漏错和切音情况，特别是连续多词漂移、零时长重复词和长句内部断句。既有运行保留冻结身份。
 
 ## 当前实现与启用条件
 
-已接入 [周更驱动](../../tools/ops/weekly_auto.py) 的单讲员整段路线。[周更配置](../../config/weekly-sermon-auto.json)已为 Gemini 指定 `languageCodes=["en-US"]`。本机的日期授权仅覆盖本期正式生产，保留其他日期和旧运行的配置。下文 §1 保留旧演练基线，§2–5 记录设计及尚待验证的目标。本节说明实际行为。
+已接入 [周更驱动](../../tools/ops/weekly_auto.py) 的单讲员整段路线。[周更配置](../../config/weekly-sermon-auto.json)已为 Gemini 指定 `languageCodes=["en-US"]`。2026-12-12 沿用原单期授权。2026-12-19 起，指定 Drive 文件夹内新接收的每周单讲员正式证道使用持续上传及付费授权，直至取消。演练和其他来源不继承授权。下文 §1 保留旧演练基线，§2–5 记录设计及尚待验证的目标。本节说明实际行为。
 
 - [上传和转写](../../packages/production/src/tongxing_production/source/gemini_transport.py)一次发送来源 WAV，使用同一份响应取原稿和词时间。周更选择此路线会跳过旧文本遍、提示词、MP3、第二路识别和强制对齐，既有路线的参数仍留给旧运行。凭据只由 Google 客户端从指定文件读取。模型元数据、上传状态和项目账本均在派发之前检查。本次在隔离实验目录中授权派发了两期，每期一次。
 - [词表和边界](../../packages/production/src/tongxing_production/source/gemini_layer1.py)在每段内核对原文字符、标点和词时间。保留原偏移，在末词内找到持续静音时一般留 80 ms 余量，擦音和明确停声的例外见下文。声音跨过末词时只能向未归属间隙延长，通常最多 300 ms，距下一个有效词至少 40 ms。短于或等于 240 ms 的词若有持续声和额外 150 ms 安静区间，允许延长至多 600 ms。跨句连读和明显起音错误按下文第二版规则处理。预判延长后超过 12 秒的句子，寻找从句或停顿再切，找不到则保留并标记。大幅裁剪、延长、起音等会显示在英文审核页。没有静音检测能替代听审。
@@ -17,10 +17,10 @@
 
 ### 周更配置
 
-生产机用 `local.json` 的 `weeklyGemini` 和 `geminiEnvFile` 绑定本期与共用账本。请按[实际开工步骤](../weekly-auto-production.zh.md)使用默认配置。驱动保存设置摘要，恢复和对账使用同一项目的 `<budgetDir>/google/<projectAlias>/ledger.json`。禁止从其他检出或自定义配置为本期另建生产、账本或重复上传。
+仓库配置 v2 的 `transcription.formalDefault` 指定起始周六和模型。生产机 `local.json` 的 `weeklyGemini` 保留 12 月 12 日单期设置，`weeklyGeminiDefault` 绑定后续周次与来源文件夹，沿用同一 `geminiEnvFile` 和项目账本。单次上限 3.2768 美元，按洛杉矶当地派发周计算的项目周上限为 4.153215 美元。缺少授权、余额不足或有未决请求时停止派发。请按[实际开工步骤](../weekly-auto-production.zh.md)使用默认配置。驱动保存设置摘要，恢复和对账使用同一项目的 `<budgetDir>/google/<projectAlias>/ledger.json`。禁止从其他检出或自定义配置为本期另建生产、账本或重复上传。
 
 ```bash
-.venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-12
+.venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-19
 ```
 
 单独的测试配置只供有独立授权的隔离运行，不能拿正式凭据、来源或目录演练。无付费验证使用合成请求或已有响应。开工确认页开放即可转写，英文包批准前可从同一响应重建，批准后不得原地替换。

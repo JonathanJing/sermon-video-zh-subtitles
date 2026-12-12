@@ -1,6 +1,8 @@
 # 逐句优先、代理直做的配音
 
-**Drive 正式证道先查[周更操作指南](../../docs/weekly-auto-production.zh.md)。** 2026 年 12 月 12 日自动接收、人工接手和中断恢复均使用 `20261212-sermon`。只在生产检出执行本期初始化。下文独立转写、强制对齐和旧时间轴回滚不适用于 Gemini 原生词时。
+**Drive 正式证道先查[周更操作指南](../../docs/weekly-auto-production.zh.md)。** 2026-12-19 起，指定 Drive 文件夹内新接收的单讲员正式证道默认使用 Gemini Transcribe 1 v6（en-US）。生产机获准将每期整段原声上传到指定 Google 项目并转写一次，直至取消。其他来源、播客与演练不继承这项授权。2026-12-12 的单期设置不变，已建档任务沿用原路线。
+
+自动开工、人工接手和中断恢复共用以洛杉矶周六日期命名的 `YYYYMMDD-sermon`。只在原生产检出初始化。缺少授权、项目余额不足或请求结果未知时停止派发，按原账本核对，禁止另开任务或切换模型。
 
 > **2026-10-28：回转写（ASR）不再是本线的流程或可审条件。** `spark_queue.py` 默认只排 TTS，`spark_run.sh` 默认 `--steps tts`；`finish_run.py` 的 `asr.jsonl` 只作历史可选阅读。人工整轨听审是唯一的音频结论，`asr-triage` 不再作为「可审」的前置。下文涉及 ASR 分诊的段落保留为历史说明。
 
@@ -24,7 +26,7 @@
 
 | 脚本 | 在哪跑 | 做什么 |
 |---|---|---|
-| `l1_transcribe.py`、`l1_anchor.py`、`l1_review_rows.py`、`l1_english_source.py` | 本机 | 常规双遍证道的 Layer 1：`gpt-transcribe` 文本遍（付费，可续跑；周六路线在本地 Cohere 词界切块）、以这份文本为底强制对齐后按词时间拆句（2026-12-08 起；`l1_anchor.py base`／`build`，旧的识别文本为底路线仍可选）、标出与另一遍识别不一致的句子和边界可疑的句子、改字后重新对齐、准备英文审核页的数据、在英文表有人工结论后生成英文来源包与收据。由 `tools/ops/weekly_auto.py` 调用，也可以单独运行；2026-11-25 之前这些脚本只存在于各期的运行目录里 |
+| `l1_transcribe.py`、`l1_anchor.py`、`l1_review_rows.py`、`l1_english_source.py` | 本机 | 旧双遍证道的 Layer 1：`gpt-transcribe` 文本遍（付费，可续跑，按本地 Cohere 词界切块）、以这份文本为底强制对齐后按词时间拆句（2026-12-08 起；`l1_anchor.py base`／`build`，旧的识别文本为底路线仍可选）、标出与另一遍识别不一致的句子和边界可疑的句子、改字后重新对齐、准备英文审核页的数据、在英文表有人工结论后生成英文来源包与收据。由 `tools/ops/weekly_auto.py` 调用，也可以单独运行；2026-11-25 之前这些脚本只存在于各期的运行目录里 |
 | `opus_tasks.py`、`established-terms.json` | 本机 | Claude Code CLI（Opus）的五种有界任务：本篇用词约定、逐句翻译派发、独立审计（`--apply` 把意见写进 `review.json`）、同步改写（先口语化、再精简）、听审退回句子的改写（`repair`：照听审人写的改，或只重配）。脚本自己检查产出，不合格的重发一次。用词约定必须沿用 `established-terms.json` 里已发布页面用过的写法。2026-11-25 之前翻译和审计的派发脚本只存在于各期的运行目录里，本篇术语写死在提示词中 |
 | `prepare_clip.py` | 本机 | 从锚点清单裁音频：clip.wav、clip.json、words.json、sentences.jsonl、原声切片、run.md 表头 |
 | `split_sentences.py`、`slice_sentences.py` | 本机 | 没有锚点清单时拆句、切原声；`slice_sentences.py` 默认在内存一次切完（`--method wave`，890 句约 0.2 s），不是 PCM16 mono 时才用 `--method ffmpeg` |
@@ -39,7 +41,7 @@
 | `run_status.py` | 本机 | 观察整条 run：`register`/`mark`/`wrap`/`handoff`/`resume`/`rebuild`/`status`/`production`/`check`/`notify`；写 `status/` 与 `.status-index.json`，只读派生、不改变门禁 |
 | `audit_deepseek.py`、`coherence_check.py`、`spoken_forms.py` | 本机 | 独立审计与 issue-bound 门（`--locale` 三语）、连贯性检查、数字读法与 TTS 专用读法（`spoken_forms.py --run --locale`） |
 | `lag_loop.py` | 本机 | 同步任务用 `--check-only --require-clean` 检查 `schedule.json`。实验回环的 `--local` 沿用已有后端，按讲员核对权重，在临时目录完成重配后再合轨。`--remote/--session` 用 Spark 队列 |
-| `l1_cohere.py` | 本机 | 常规双遍路线的首轮词时间：调独立 runtime 跑 `tools/ops/cohere_asr_runtime.py`，写 `raw-cohere.json`（`text`/`words`/`segments`）和 `words.json`，供 `l1_anchor.py build` 使用；替代付费 whisper-1 timing 遍；`transcription.timelineBackend=whisperx/whisper-1` 时走旧路径 |
+| `l1_cohere.py` | 本机 | 旧双遍路线的首轮词时间：调独立 runtime 跑 `tools/ops/cohere_asr_runtime.py`，写 `raw-cohere.json`（`text`/`words`/`segments`）和 `words.json`，供 `l1_anchor.py build` 使用；替代付费 whisper-1 timing 遍；`transcription.timelineBackend=whisperx/whisper-1` 时走旧路径 |
 | `l1_scripture.py` | 本机 | 读经识别与按节对齐：`anchor-manifest.json`（+ `--passage`，可跨章、可用标题表的写法如 `启 19:11–21:8`）→ `scripture.json`（机器证据，英文与时间轴不变）；设计见 [Layer 1 经文识别与按节对齐](../../docs/design/l1-scripture-alignment.zh.md)；周六流程在 `l1.scripture` 调用它，经文段默认取标题表、开工确认页可改 |
 | `l2_scripture.py` | 本机 | 英文审核确认过的整节引用按固定版本逐字替换（zh-Hans 用 CUV；ko/es 用 `scripts/scripture_editions.py` 登记的 NKRV-1998 / RVR60-1960，2026-11-29 起按 `config/scripture-edition-use.json` 的授权启用（版本文件要在 `artifacts/scripture-downloads/`））；`--review-out` 写进 `review.json` 的修订，在 `build_speech.py` 之前跑 |
 | `build_speech.py` | 本机 | 套用复核修订和口播读法，写 speech.jsonl |
@@ -75,17 +77,17 @@
 
 ### Gemini 周更的手工接手
 
-1. 在生产机运行 `.venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-12`。若已经建档，查同一记录的状态并继续。自动驱动仍在执行时不要并发运行手工初始化。
-2. 开工与英文表均已批准后，使用原生产检出中的 `artifacts/sentence-first-agent/20261212-sermon-source/layer1/english-source.json`。沿用原开工选择、主语言、共享语言、同步和发布参数。将此包传给 `sfa.py start --english-package`。也可额外把同一文件传给 `--timeline-package`。两种方式核对相同的周更记录、收据、媒体和原生锚点。
+1. 在生产机只读核对当期路线，例如 `.venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-19`。将日期换成实际接收日。新任务应返回 `route=gemini-transcribe-1` 和 `languageCodes=["en-US"]`。若已经建档，从原记录继续。自动驱动仍在执行时不要并发运行手工初始化。
+2. 开工与英文表均已批准后，使用原生产检出中的 `artifacts/sentence-first-agent/<YYYYMMDD>-sermon-source/layer1/english-source.json`。沿用原开工选择、主语言、共享语言、同步和发布参数。将此包传给 `sfa.py start --english-package`。也可额外把同一文件传给 `--timeline-package`。两种方式核对相同的周更记录、收据、媒体和原生锚点。
 3. `setup.json` 的 `inputs.timelinePackageSha256` 必须与原生产记录的 `geminiEnglishPackageSha256` 相同。不再寻找兄弟包、重新转写、重跑强制对齐或使用 `--allow-parent-timeline`。混用包、回放包、缺失审批或旧切片与输入不符时先回到原记录处理。
 
 ### 旧手工包的 Layer 1 时间轴（WhisperX）
 
-非 Gemini 的旧手工路线默认查找已批准的 WhisperX 包。`sfa.py start` 传父 `--english-package` 时自动选同一期目录下的 `layer1-whisperx/english-source.approved.json`（也兼容 `<layer1>/layer1-whisperx/`）；没有批准包就 fail closed，不会静默用父 `whisper-1` 时间轴。`--allow-parent-timeline` 是明确的回滚/旧路径；`--timeline-package` 可显式指定批准包。周六的 Drive 自动流程也已在英文表审核前加入 `l1.whisperx`，见[周六自动开工](../../docs/weekly-auto-production.zh.md)。
+非 Gemini 的旧手工路线默认查找已批准的 WhisperX 包。`sfa.py start` 传父 `--english-package` 时自动选同一期目录下的 `layer1-whisperx/english-source.approved.json`（也兼容 `<layer1>/layer1-whisperx/`）；没有批准包就 fail closed，不会静默用父 `whisper-1` 时间轴。`--allow-parent-timeline` 是明确的回滚/旧路径；`--timeline-package` 可显式指定批准包。Gemini 周更跳过 `l1.whisperx`。
 
 2026-11-08 的候选已由用户在 **2026-11-27 21:59 PST** 批准：批准包 `artifacts/sentence-first-agent/20261108-sermon-source/layer1-whisperx/english-source.approved.json`（SHA-256 `b51086be…`），收据 `timeline-approval-receipt.json`（`c00ec9e1…`）。这期批准只覆盖这一期；其他期次必须逐期生成、听审、批准，不能复用。
 
-不换文本、只换词级时间轴时，按[WhisperX Layer 1 时间轴生产手册](../../docs/whisperx-layer1-timeline-production.zh.md)执行。**2026-12-07 起生产者的 `--aligner` 默认是 `cohere`**，复现本节这条 WhisperX 链路必须显式加 `--aligner whisperx`；新一期默认用 Cohere，见[三层解耦](../../docs/layer1-three-layer-decoupling.zh.md)与[播客规范](../../docs/podcast-dual-speaker-production.zh.md)第 7 节。
+不换文本、只换词级时间轴时，按[WhisperX Layer 1 时间轴生产手册](../../docs/whisperx-layer1-timeline-production.zh.md)执行。**2026-12-07 起生产者的 `--aligner` 默认是 `cohere`**，复现本节这条 WhisperX 链路必须显式加 `--aligner whisperx`；其他使用该对齐器的管线见[三层解耦](../../docs/layer1-three-layer-decoupling.zh.md)与[播客规范](../../docs/podcast-dual-speaker-production.zh.md)第 7 节。
 
 ```bash
 # 1. 生成候选（独立 runtime；不要装进生产 .venv）
@@ -126,7 +128,6 @@ python3 experiments/sentence-first-agent/sfa.py start --run <run> --locale zh-Ha
 - 时间轴变化就是新的 Layer 1 身份：所有 locale 的下游失效，按新 run 重做 L2/L3；旧 run、旧包不迁移，也不要用新时间改旧字幕。
 - 回滚：加 `--allow-parent-timeline`；给了父 `--english-package` 时会从父包填 anchor/media/window，继续用父 `whisper-1` 时间轴。`layer1-whisperx/` 在忽略目录，可保留或删除。
 - 运行时：独立 Python 3.11 + `whisperx==3.8.6` + torch 2.8；模型缓存约 3.3 GB。生产 `.venv` 不安装 torch。
-- 默认生产路径尚未切换；第一期真实周更完成后才讨论默认值。
 
 ## 目录
 
@@ -162,10 +163,10 @@ artifacts/sentence-first-agent/<run>/
 
 1. 确认代码与脚本齐：`git fetch origin`，`git rev-list --left-right --count origin/main...HEAD`。落后很多时（2026-10-23：落后 2759 个提交，实验目录缺 11 个脚本），在 `artifacts/worktrees/sfa-main` 建 origin/main worktree，不要改当前分支。
 2. 确认环境与导入：推荐 `tools/ops/bootstrap_sentence_first_env.sh` 建 `.venv-sfa`（uv + 锁定 `requirements-sfa.lock`，不做 editable 安装），本机脚本用 `PYTHONPATH="packages/production/src:." .venv-sfa/bin/python ...`；`--check` 会打印并校验 `tongxing_production` 的路径在 checkout 内。主 checkout 的 `.venv` 是 editable 安装（指向旧包），只作兜底；用 worktree 时务必用 `PYTHONPATH` 把当前 checkout 放最前。
-3. 确认 run 目录位置：`slices/slices.json` 存仓库相对路径（`artifacts/sentence-first-agent/<run>/slices/...`），所以 run 放在对应生产 checkout 的 `artifacts/sentence-first-agent/`，所有本机步骤从仓库根运行；不要放 worktree。
+3. 确认 run 目录位置：`slices/slices.json` 存仓库相对路径（`artifacts/sentence-first-agent/<run>/slices/...`），所以 run 放在对应生产 checkout 的 `artifacts/sentence-first-agent/`，在同一检出根目录执行命令。不要把产物移到另一个检出。
 4. 要发布时确认 Firebase 与 ADC：`XDG_CONFIG_HOME=<可写 configstore 副本> firebase login:list` 和 ADC token 各一次；沙箱下 `~/.config/configstore` 不可写会让 firebase 报 “credentials no longer valid”。
 5. 确认配音机（mbp14）运行时与 checkpoint 存在（§1）。**本机内存是硬约束**：MLX 8bit 要 free+inactive+speculative ≥ 8 GiB 才加载模型（实测峰值 6.59 GB、驻留 3.14 GB），`tts_mlx.py` 不足就带着数字退出；开工前退出 Chrome 等重活，36 GiB 机身只允许一路。Spark 回退时另按会话预算（24 GiB 保留 + 每副本 9 GiB，8 副本 96 GiB），判断预算要在 `begin` 之后做（2026-10-30 实测带 llama-server 时 `inspect` 只看到 76 GiB 可用）。
-6. 确认发布与翻译的 CLI：`firebase --version`（发布用 `firebase deploy`；没有就 `npm i -g firebase-tools@15.29.0`）并 `firebase login:list`；`claude --version` 与 `claude auth status`（翻译用 Claude Code CLI；没有就 `npm i -g @anthropic-ai/claude-code@2.1.325`，再 `claude auth login`）。OpenAI 转录用 `--environment prod` 的启动器；`--check` 只验本地配置，模型可见性另用 models 列表确认 `gpt-transcribe`（还跑 timing 遍时加 `whisper-1`）。
+6. 确认发布与翻译的 CLI：`firebase --version`（发布用 `firebase deploy`；没有就 `npm i -g firebase-tools@15.29.0`）并 `firebase login:list`；`claude --version` 与 `claude auth status`（翻译用 Claude Code CLI；没有就 `npm i -g @anthropic-ai/claude-code@2.1.325`，再 `claude auth login`）。仅对已选择 OpenAI 转录的旧运行，使用 `--environment prod` 的启动器。`--check` 只验本地配置，模型可见性另用 models 列表确认 `gpt-transcribe`（还跑 timing 遍时加 `whisper-1`）。
 7. 确认 Synology 镜像没有漏点目录：`firebase/dev/public/.well-known/apple-app-site-association` 与 `firebase/production-overlay/public/.well-known/apple-app-site-association` 必须在；缺了就从锁定 checkout 复制（Synology 不落点目录），否则 baseline 的规范 AASA 覆盖会静默缺失。
 8. **仅 Spark 回退时**：Spark 上未登记的容器或服务会挡住独占会话：`h3image` 容器与 `h3-image-studio.service` 要在 `begin` 前停；`begin`/`resume-begin` 停 `spark-api`/`llama-server` 后单元可能是 `failed`（OOM-kill），用 `systemctl --user reset-failed <unit>` → `reconcile` → `resume-begin` 继续，不要新开 session。
 9. 锚点单元 0 从 0.0 开始时，`prepare_clip.py` 默认 `--margin-before 1.0` 会报 “clip would start before the media”；显式传 `--margin-before 0 --margin-after 8`。
@@ -321,7 +322,9 @@ TTS 开始（首语）= max(讲员映射确认, 首语翻译 + 口播规格)；�
 
 默认用一条命令 `sfa.py start`：环境检查（§0.5）→ `prepare_clip.py`（裁切、拆句、切片）→ 可选 `assign_speakers.py` → 把 `clip.json` + `sentences.jsonl` + `slices/` 复制给其余语言 → `preflight.py --stage setup`；写 `setup.json`，stdout 一行 JSON。
 
-整期、同步、发布（今晚的形态）：
+Gemini 周更先按[手工接手步骤](#gemini-周更的手工接手)核对审批。传入原英文包即可取得锚点、媒体和窗口，省略下例的 `--anchor`、`--media`、`--window-start`。按原开工选择填写其他参数。
+
+整期、同步、发布的通用命令如下。
 
 ```bash
 python3 $EXP/sfa.py start --run <zh-run> --locale zh-Hans \

@@ -137,7 +137,7 @@ SHA-256：Duo `cafef64bba4ed11d59b747880d70d865cdd510e05eccdcaef2f8cdcacfb7b2d1`
 
 ### 每周预制内容
 
-1. **来源。** Drive 证道的自动开工、手动启动与恢复都按[周更操作指南](docs/weekly-auto-production.zh.md)执行。2026 年 12 月 12 日接收的 12 月 13 日单讲员证道使用 Gemini Transcribe 1（en-US）整段转写，按 v6 规则处理断句和词时间。各语言共用经过人工批准的英文包。其他来源见[本地生产手册](docs/codex-local-production-runbook.zh.md)。
+1. **来源。** 2026 年 12 月 19 日起，[周更驱动](docs/weekly-auto-production.zh.md)对指定 Drive 文件夹中新接收的单讲员正式证道默认使用 Gemini Transcribe 1（en-US）。每期一次整段转写，同时获得原文和逐词时间，再用 v6 规则在本地断句并调整时间。自动开工、手动启动与恢复共用同一记录，各语言复用人工批准的英文包。缺少授权或预算不足时停止派发。其他来源见[本地生产手册](docs/codex-local-production-runbook.zh.md)。
 2. **文字。** 逐 locale 生成候选，运行独立复核和机器质检，然后人工文字审核或记录在案的文本机器豁免。
 3. **音频。** 准备 speech job，在 Spark 上用授权讲员音色渲染，压缩静音并组装音频包，再由人工整轨 1 倍速听审（[正式 Layer 3 渲染器](docs/formal-layer3-renderer.zh.md)）。
 4. **发布。** 组装发布包，发布到 Dev 项目，核验 HTTP、哈希和浏览器 smoke，再按[每周发布合同](docs/tongxing-weekly-release.zh.md)部署到 Production。

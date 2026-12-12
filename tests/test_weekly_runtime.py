@@ -20,13 +20,14 @@ from weekly_runtime import installed_cli  # noqa: E402
     ("review_gate_server", ["serve"]),
     ("review_cloud_sync", ["--config", "cloud.json", "watch"]),
 ])
-def test_production_entry_uses_installed_python_only(name, args, tmp_path, monkeypatch):
+@pytest.mark.parametrize("grant_key", ["weeklyGemini", "weeklyGeminiDefault"])
+def test_production_entry_uses_installed_python_only(name, args, tmp_path, monkeypatch, grant_key):
     support = tmp_path / "support"
     installed = tmp_path / "installed"
     entry = installed / "tools/ops" / f"{name}.py"
     source = str(ROOT / "tools/ops" / entry.name)
     support.mkdir()
-    grant = {"workRoot": str(installed), "weeklyGemini": {"saturday": "2026-12-12"}}
+    grant = {"workRoot": str(installed), grant_key: {"enabled": True}}
     assert installed_cli(source, installed, args, support=support) is None
     (support / "local.json").write_text(json.dumps(grant))
     assert installed_cli(source, tmp_path / "other", args, support=support) is None

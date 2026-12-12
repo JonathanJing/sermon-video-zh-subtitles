@@ -47,7 +47,7 @@
 
 预制内容有两条生产路线：正式四层流水线（本节主线）与逐句优先代理直做（见本节末）；两者产出同一种 `four_layer_release` 页面。Drive 周更的自动任务、人工接手和恢复共用[周更操作入口](../weekly-auto-production.zh.md)。其他来源见[本地周末生产手册](../codex-local-production-runbook.zh.md)与[周更运行配置](../weekly-run-profile.zh.md)。中文配音 legacy adapter 见[配音操作 Runbook](../../experiments/sermon-dubbing-poc/SATURDAY_AUDIO_RUNBOOK.zh.md)，经文引用见[CUV 生产合同](../sermon-cuv-production.zh.md)，页面与资产发布见[每周发行流程](../tongxing-weekly-release.zh.md)。早期的[原讲员音色方案草案](../saturday-to-sunday-chinese-voice-plan.zh.md)只保留设计历史，不再描述当前实现状态。
 
-**2026-12-12 单期安排。** 12 月 13 日单讲员证道的整段英文和逐词时间来自同一次 Gemini Transcribe 1（en-US）请求，由 v6 在本地断句并调整时间。开工确认和英文表批准后，周更自动交接与手工逐句配音均复用同一份英文包。统一 Source v4 管道的输入契约另行校验。双人播客、双 PDF、现场字幕和演练各走原入口。
+**单讲员 Drive 周更。** 2026-12-19 起，指定文件夹内新接收的正式证道默认使用 Gemini Transcribe 1（en-US）。每期一次请求取得整段英文和逐词时间，v6 在本地断句并调整时间。授权或预算不足时停止派发，不自动换模型。开工和英文表经人工批准后，周更驱动与手工逐句配音复用同一份英文包。2026-12-12 沿用原单期授权，已建档任务保留原路线。统一 Source v4、播客、双 PDF、现场字幕和演练各按原入口执行，不继承周更授权。
 
 2026-09-20 的 legacy 中文链已连接以下阶段；下列模型与算力说明按当前策略校准，不改写该次运行身份：
 
