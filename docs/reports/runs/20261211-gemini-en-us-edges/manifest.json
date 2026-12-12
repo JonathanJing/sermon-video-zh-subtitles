@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-en-us-edges",
+  "runs": [
+    {
+      "label": "report",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-l1-timing-20261211/report",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "report",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 336,
+      "truncated": false,
+      "sha256": "753e447e41506ec26d0dbf3a6651252dd0b67c72333fac32195b461f855e7584",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 8500,
+      "truncated": false,
+      "sha256": "8963bd4609d073c688e461f48f13b736bce5132410abb69af3bc72b64656eafd",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 159,
+      "truncated": false,
+      "sha256": "6deb20c1af1ff318f70aa10f9c50eaa0373c89eb564d52e1f1f6609b30ce6d9e",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}
