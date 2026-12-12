@@ -574,7 +574,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         saturday = dt.date.fromisoformat(record["saturday"])
         if (record["saturday"] != saturday.isoformat()
                 or record["sunday"] != (saturday + dt.timedelta(days=1)).isoformat()
-                or record["production"] != f"{saturday:%Y%m%d}-sermon"
+                or record["production"] not in (f"{saturday:%Y%m%d}-sermon", f"{saturday:%Y%m%d}-sermon-source-recovery")
                 or record["trigger"].get("window") != record["saturday"]
                 or record["trigger"].get("sunday") != record["sunday"]
                 or ("folderId" in weekly and record["trigger"].get("folderId") != weekly["folderId"])
@@ -618,11 +618,19 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         google._load_key(Path(self.local["geminiEnvFile"]).expanduser())
         root = self.project_budget(settings)
         ledger = google._ledger(root / "google" / settings["projectAlias"] / "ledger.json")
-        week = google._week()
-        google._check_budget(settings, ledger, week)
+        # The request is paid in the Saturday's own ISO week, so that week's ledger is the one to read.
+        # A shortfall is reported, not raised: the operator can still see the route the week would take.
+        week = saturday.strftime("%G-W%V")
+        try:
+            google._check_budget(settings, ledger, week)
+            available, reason = True, None
+        except google.GeminiError as exc:
+            if exc.kind != "budget":
+                raise
+            available, reason = False, str(exc)
         spent = sum(item["costMicrousd"] for item in ledger["entries"] if item["week"] == week)
         return dict(result, budgetWeek=week, committedMicrousd=spent, reserveMicrousd=google.RESERVE,
-                    budgetAvailableNow=True)
+                    budgetAvailableNow=available, **({"budgetReason": reason} if reason else {}))
 
     def gemini_budget(self, record: dict) -> Path:
         """Transcribe and reconcile must share the existing project lock, ledger and cache."""
@@ -644,7 +652,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         file = trigger["file"]
         saturday = dt.date.fromisoformat(trigger["window"])
         name = production or (f"rehearsal-{dt.datetime.now(TZ):%Y%m%d-%H%M}" if rehearsal else f"{saturday:%Y%m%d}-sermon")
-        if re.fullmatch(r"[0-9]{8}-sermon", name):
+        if re.fullmatch(r"[0-9]{8}-sermon(-source-recovery)?", name):
             named_day = f"{name[:4]}-{name[4:6]}-{name[6:8]}"
             if self.grant_kind(named_day) and (rehearsal or saturday.isoformat() != named_day):
                 raise StageError("config", "指定周六的正式生产名不能用于演练或其他日期")
@@ -685,9 +693,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             if not rehearsal:
                 raise SystemExit("--quiet is for rehearsals only")
             record["quiet"] = True
-        settings = self.transcription_settings(record)
         if not rehearsal and self.grant_kind(record["saturday"]):
             self.check_source(trigger)  # reject invalid manual triggers before claiming the week's name
+        settings = self.transcription_settings(record)
         route = settings.get("route")
         if route is not None:
             if route != GEMINI_ROUTE or not isinstance(settings.get("gemini"), dict):

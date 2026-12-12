@@ -8,7 +8,7 @@
 .venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-19
 ```
 
-新任务应显示 `route=gemini-transcribe-1` 和 `languageCodes=["en-US"]`。`productionWeek` 对应所查的周六，`budgetWeek` 对应检查当天。跨周预查时，`budgetAvailableNow=true` 只表示检查当周的项目余额足够，实际派发前仍会复查。缺少授权、路线不符、预算不足或有未决费用时先停止并核对原项目，禁止换模型或另开账本。
+新任务应显示 `route=gemini-transcribe-1` 和 `languageCodes=["en-US"]`。`productionWeek` 和 `budgetWeek` 都对应所查的周六所在周。跨周预查时，`budgetAvailableNow` 按那一周账本的现状判断，不足时在 `budgetReason` 说明而不中断；实际派发前仍会复查。缺少授权、路线不符、预算不足或有未决费用时先停止并核对原项目，禁止换模型或另开账本。
 
 已有任务按冻结记录续跑，复用来源、账本和缓存。整段英文和词时间来自同一次请求，v6 在本地处理断句和时间轴。开工确认与英文表批准后，各语言共用已审英文包。不要另开统一 Source、双 PDF 或独立 ASR 任务重建同一份英文。
 
