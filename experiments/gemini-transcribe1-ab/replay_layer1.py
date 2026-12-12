@@ -60,6 +60,12 @@ def replay(result: Path, audio: Path, out: Path, reference: Path) -> dict:
                             "requestSha256": l1.json_hash(request), "responseSha256": l1.file_hash(raw),
                             "audioSha256": record["audio"]["sha256"], "referenceSha256": l1.file_hash(reference)})
     report = l1.build_candidate(wav=audio, raw=raw, receipt=receipt, out=out, source_url=url)
+    write_review(out, audio, source, receipt, raw, result)
+    return report
+
+
+def write_review(out, audio, source, receipt, raw, result):
+    """Emit the same ineligible review materials for A/B and weekly recordings."""
     anchor = out / "anchor-manifest.json"
     manifest = json.loads(anchor.read_bytes())
     l1_review_rows.main(["--manifest", str(anchor), "--audio", str(audio), "--out", str(out),
@@ -79,7 +85,6 @@ def replay(result: Path, audio: Path, out: Path, reference: Path) -> dict:
                     "sourceUnitCount": len(units)}, "transcript": manifest["input"]["gemini"],
         "evidence": [{"path": str(p.resolve().relative_to(ROOT)), "sha256": l1.file_hash(p)}
                      for p in (receipt, raw, result, audio, out / "rows.json", out / "english-boundaries.json")]})
-    return report
 
 
 if __name__ == "__main__":

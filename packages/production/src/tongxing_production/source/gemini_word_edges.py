@@ -6,6 +6,7 @@ A changed effective end, or a moved onset, must carry a reason for listening.
 from __future__ import annotations
 
 import operator
+import re
 import struct
 import wave
 
@@ -56,6 +57,136 @@ def _air_break(clip, low, diff, quiet, local, gate, effective):
     return None
 
 
+def _pause_before_pickup(clip, following, quiet, local, audio, offset):
+    """A final noisy pickup can mask a real pause just inside the word."""
+    # A short consonant closure alone is insufficient. Require at least 200 ms
+    # of quiet, followed by low-level noise or a brief pickup at the next onset.
+    size = len(clip)
+    continues = sum(v >= quiet for v in following) >= 3
+    for j in range(size - 1, max(24, size - 20), -1):
+        if clip[j] < quiet or max(clip[j-20:j]) >= quiet:
+            continue
+        cut = next((k + 1 for k in range(j-21, -1, -1) if clip[k] >= quiet), 0)
+        if cut < 8 or max(clip[:cut]) < max(2 * quiet, local * .35):
+            continue
+        if (continues and size - j <= 8
+                and all(max(clip[k:k+4]) >= quiet for k in range(j, size - 3))):
+            return cut + 8, "quiet_decay"
+        # Preserve isolated releases, unless the pickup is demonstrably
+        # low-level broadband noise after a long pause.
+        if (size-j >= 4 and j-cut >= 25 and max(clip[j:]) <= local * .45
+                and sum(v >= quiet for v in clip[j:]) >= 4):
+            low, diff = _bands(audio, offset+j, offset+size)
+            power = sum(v*v for v in clip[j:])
+            if sum(low) < .5**2 * power and .78**2 * power < sum(diff) < 1.32**2 * power:
+                return cut + 8, "unvoiced_gap"
+    return None, "quiet_decay"
+
+
+def _breath_after_voice(clip, low, diff, local, effective):
+    """Detect a soft unvoiced interval after a sharp drop in voiced energy."""
+    # Ignore only the last 60 ms for pickup. A vowel within the proposed
+    # breath, or a high-frequency sibilant, vetoes the cut.
+    for j in range(12, min(effective - 12, len(clip) - 18) + 1):
+        peak = max(clip[max(0, j-25):j])
+        if (peak < local * .6 or max(clip[j:j+3]) > peak * (.35 if len(clip) - j >= 60 else .28)
+                or max(low[max(0, j-15):j]) < (.38 * peak)**2):
+            continue
+        tail = clip[j:-6]
+        power = sum(v*v for v in tail)
+        if (not (.08 * local)**2 * len(tail) < power < (.65 * peak)**2 * len(tail)
+                or max(tail) > min(peak, local * (1.4 if len(tail) >= 100 else 1.1))
+                or sum(low[j:-6]) > .55**2 * power
+                or not .78**2 * power < sum(diff[j:-6]) < 1.32**2 * power):
+            continue
+        if any(sum(low[k:k+6]) > (.56**2 * sum(v*v for v in clip[k:k+6]))
+               and min(clip[k:k+6]) > .2 * local for k in range(j, len(clip)-11)):
+            continue
+        # A word can end in a hiss after a weaker syllable. The average
+        # spectrum can look like breath even when the last phoneme is clear.
+        if any(min(clip[k:k+4]) > .1 * local
+               and sum(diff[k:k+4]) > 1.4**2 * sum(v*v for v in clip[k:k+4])
+               for k in range(j+6, len(clip)-5)):
+            continue
+        return j + 8
+    return None
+
+
+def _soft_decay(clip, local, following):
+    """Recover a weak final syllable before a sustained low noise floor."""
+    if len(clip) < 50:
+        return None
+    # Allow a pickup that continues into the next word, or isolated noise.
+    stop = len(clip)
+    if sum(v > .1 * local for v in following[:6]) >= 3:
+        # Trace the pickup back from the boundary. An isolated consonant
+        # before a new attack belongs to this word, even near the boundary.
+        joined = clip[-15:] + following[:2]
+        for i in range(14, -1, -1):
+            if max(joined[i:i+3]) < local * .08:
+                break
+            stop -= 1
+    peak = max(clip[:min(25, stop)])
+    threshold = max(9., min(local * .16, peak * .4))
+    if peak < 2 * threshold:
+        return None
+    end = next((i + 1 for i in range(stop - 1, 0, -1)
+                if min(clip[i-1:i+1]) >= threshold), None)
+    if (end is not None and stop - end >= 30 and sum(v >= threshold for v in clip[end:stop]) <= 2
+            and max(clip[end:stop]) < 2.5 * threshold):
+        return max(12, end + 8)
+    return None
+
+
+def limit_background(word, next_start, levels, local, audio):
+    """A continuous background can saturate the normal extension cap."""
+    if round((word["end"] - word["rawEnd"]) * 1000) != NORMAL_LIMIT_MS:
+        return
+    b = round(word["rawEnd"] * 100)
+    a = max(b-40, round(word["start"] * 100))
+    stop = min(len(levels), round(next_start * 100), b + 125)
+    if stop - b < 60 or next_start - word["rawEnd"] > 3:
+        return
+    low, diff = _bands(audio, a, stop)
+    cut = _breath_after_voice(levels[a:stop], low, diff, local, round(word["end"] * 100) - a)
+    if cut and (a + cut) / 100 > word["rawEnd"]:
+        word.update(end=(a + cut) / 100, tailHint="gemini_breath")
+
+
+def refine_release(word, levels, local, audio):
+    """Shorten padding only after a measured hiss or clean stop before a new onset."""
+    a, b = (round(word[k] * 100) for k in ("start", "end"))
+    if b - a < 12 or b > len(levels) or word.get("tailCorrection") in ("shared_pause", "unvoiced_gap"):
+        return
+    start = max(a, b - 25)
+    clip = levels[start:b]
+    peak = max(clip)
+    if peak < max(25., local * .08):
+        return
+    threshold = max(8., min(local * .15, peak * .3))
+    cut = next((i+1 for i in range(len(clip)-1, 0, -1) if clip[i] >= threshold), 0)
+    if cut < 6 or not 2 <= len(clip)-cut <= 12:
+        return
+    _, diff = _bands(audio, start+cut-6, start+cut)
+    tail = clip[cut-6:cut]
+    hiss = (re.search(r"(?:[szxf]|[csz]e|sh|ch|th)\W*$", word["text"], re.I)
+            and sum(diff) >= 1.38**2 * sum(x*x for x in tail) and min(tail) >= .5 * threshold)
+    # For a complete stop before a strong new onset keep 40 ms. Otherwise
+    # only shorten after a confirmed hiss, keeping one frame of low energy.
+    stopped = (b == round(word["rawEnd"] * 100) and len(clip)-cut >= 9
+               and max(tail) > 3 * threshold and max(clip[cut:]) < threshold
+               and sum(v > 2 * threshold for v in levels[b:b+6]) >= 3)
+    if not (hiss or stopped):
+        return
+    margin = 1 if hiss else 4
+    proposed = (start + cut + margin) / 100
+    if (word["end"] > word["rawEnd"] and proposed <= word["rawEnd"]) or proposed <= word["start"] + .08:
+        return
+    word.update(end=proposed, releaseMarginMs=margin * 10)
+    if proposed < word["rawEnd"]:
+        word["tailCorrection"] = "quiet_decay"
+
+
 def refine_end(word, levels, local, gate, audio):
     """Recover quiet final words missed by a global gate, then check for breath."""
     a, b = (round(word[k] * 100) for k in ("start", "rawEnd"))
@@ -85,26 +216,53 @@ def refine_end(word, levels, local, gate, audio):
                 continue
         word.update(end=(cut + 8) / 100, tailCorrection="quiet_decay")
         return
-    # No full quiet interval. Use spectral evidence only on the final 900 ms.
+    cut, reason = _pause_before_pickup(levels[a:b], levels[b:b+6], quiet, local, audio, a)
+    if cut is None and end == b:
+        cut = _soft_decay(levels[a:b], local, levels[b:b+10])
+    if cut is not None and a + cut < end:
+        word.update(end=(a + cut) / 100, tailCorrection=reason)
+        return
+    # Preserve the short-window detector. For a long pause, look for
+    # continuous unvoiced energy all the way to the next pickup.
     first = max(a, b - 90)
-    if end - first < 20:
+    if end - first < 20 or local <= 0:
         return
     low, diff = _bands(audio, first, b)
     proposed = _air_break(levels[first:b], low, diff, quiet, local, gate, end-first)
+    # Do not recut a short remnant (e.g. a stop consonant after a vowel).
+    if (end == b or end-a >= 60) and (proposed is None or 180 < b-a <= 400):
+        start = max(a, b-400)
+        if start != first:
+            low, diff = _bands(audio, start, b)
+        breath = _breath_after_voice(levels[start:b], low, diff, local, end-start)
+        if breath is not None:
+            first, proposed = start, breath
     if proposed is not None:
         word.update(end=(first + proposed) / 100, tailCorrection="unvoiced_gap")
 
 
 def short_release(word, next_start, levels, threshold):
-    """Bridge one brief closure in a short word only if sound also ends in the gap."""
+    """Bridge a brief closure only if the release also ends in the gap."""
     raw = word["rawEnd"]
     b, c = round(raw * 100), round(next_start * 100)
     added = round((word["end"] - raw) * 1000)
-    if (round((raw - word["rawStart"]) * 1000) > 240 or added not in (0, NORMAL_LIMIT_MS)
-            or c-b < 20 or b < 1 or max(levels[max(0, b-8):b]) < threshold * 2):
+    if added not in (0, NORMAL_LIMIT_MS) or c-b < 20 or b < 2 or max(levels[max(0, b-8):b]) < threshold * 2:
+        return
+    if round((raw - word["rawStart"]) * 1000) > 240:
+        # A brief closure before a final release can straddle the raw offset.
+        # Require a strong, isolated burst and a sustained return to silence.
+        if (added or b < 5 or c-b < 50 or max(levels[b-5:b]) > threshold
+                or min(levels[b+1:b+9]) <= threshold * 1.5):
+            return
+        stop = next((i for i in range(10, 27) if max(levels[b+i:b+i+20]) < threshold), None)
+        if stop:
+            end = min((b+stop+4)/100, round(raw + NORMAL_LIMIT_MS/1000, 3))
+            word.update(end=end, extendedTail=True)
         return
     gap = levels[b:min(c, b+75)]
     resume = next((j for j in range(11) if min(gap[j:j+6]) > threshold), None)
+    if resume is None and min(gap[:3]) > .75 * threshold and min(levels[b-2:b]) > threshold:
+        resume = 0
     if resume is None or max(gap[resume:resume+12]) < threshold * 1.5:
         return
     stop = next((j for j in range(resume+6, min(len(gap)-3, 57)) if max(gap[j:j+4]) < threshold), None)
@@ -112,13 +270,13 @@ def short_release(word, next_start, levels, threshold):
         return
     # Beyond the normal cap require sustained energy, then 150 ms of
     # quiet with at most two low-level spikes. Avoid a mid-syllable cut.
-    if stop + 4 > NORMAL_LIMIT_MS // 10:
+    if stop > NORMAL_LIMIT_MS // 10:
         landing = gap[stop:stop+15]
         if (len(landing) < 15 or sum(v >= threshold for v in landing) > 2
                 or max(landing) > 1.5 * threshold or min(gap[max(10, resume):stop-3]) < threshold * .75):
             return
     end_ms = min(round(next_start * 1000) - GUARD_MS, (b + stop + 4) * 10,
-                 round(raw * 1000) + SHORT_WORD_LIMIT_MS)
+                 round(raw * 1000) + (SHORT_WORD_LIMIT_MS if stop > NORMAL_LIMIT_MS // 10 else NORMAL_LIMIT_MS))
     if end_ms > round(word["end"] * 1000):
         word.update(end=end_ms/1000, extendedTail=True, tailCorrection="short_release")
 

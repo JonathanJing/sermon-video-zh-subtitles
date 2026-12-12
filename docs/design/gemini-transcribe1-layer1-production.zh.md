@@ -1,6 +1,6 @@
 # Gemini Transcribe 1 单模型生产 Layer 1
 
-2026-12-11 · **周更可选路线已实现，待独立实录与人工听审**。基于 [PR #1715](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1715) 的[完整报告](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/INDEX.md)和[摘要](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/summary.json)，对照 `dev@591703f11` 的[周更驱动](../../tools/ops/weekly_auto.py)。
+2026-12-11 · **周更可选路线已实现，两期实录已测，待新样本验证与人工听审**。基于 [PR #1715](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1715) 的[完整报告](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/INDEX.md)和[摘要](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/summary.json)，对照 `dev@591703f11` 的[周更驱动](../../tools/ops/weekly_auto.py)。
 
 **先支持单讲员英文证道，每期一次整段转写，沿用一次英文表审核。** 同一响应提供逐字文本、标点和词时间。本地只做确定性的字符映射、断句、声学测量、经文匹配和校验。Layer 1 不调用第二个 ASR、对齐模型、模型裁判或清稿模型，失败也不自动换模型。Layer 2 以后的模型与人审规则不变。
 
@@ -10,8 +10,8 @@
 
 已接入 [周更驱动](../../tools/ops/weekly_auto.py) 的单讲员整段路线。[周更配置](../../config/weekly-sermon-auto.json)已为 Gemini 指定 `languageCodes=["en-US"]`。既有默认路线、已冻结运行和生产机部署未改。下文 §1 保留旧演练基线，§2–5 记录设计及尚待验证的目标。本节说明实际行为。
 
-- [上传和转写](../../packages/production/src/tongxing_production/source/gemini_transport.py)一次发送来源 WAV，使用同一份响应取原稿和词时间。周更选择此路线会跳过旧文本遍、提示词、MP3、第二路识别和强制对齐，既有路线的参数仍留给旧运行。凭据只由 Google 客户端从指定文件读取。模型元数据、上传状态和项目账本均在派发之前检查。没有执行新的付费请求。
-- [词表和边界](../../packages/production/src/tongxing_production/source/gemini_layer1.py)在每段内核对原文字符、标点和词时间。保留原偏移，在末词内找到持续静音时留 80 ms 余量。声音跨过末词时只能向未归属间隙延长，通常最多 300 ms，距下一个有效词至少 40 ms。短于或等于 240 ms 的词若有持续声和额外 150 ms 安静区间，允许延长至多 600 ms。跨句连读和明显起音错误按下文第二版规则处理。预判延长后超过 12 秒的句子，寻找从句或停顿再切，找不到则保留并标记。大幅裁剪、延长、起音等会显示在英文审核页。没有静音检测能替代听审。
+- [上传和转写](../../packages/production/src/tongxing_production/source/gemini_transport.py)一次发送来源 WAV，使用同一份响应取原稿和词时间。周更选择此路线会跳过旧文本遍、提示词、MP3、第二路识别和强制对齐，既有路线的参数仍留给旧运行。凭据只由 Google 客户端从指定文件读取。模型元数据、上传状态和项目账本均在派发之前检查。本次在隔离实验目录中授权派发了两期，每期一次。
+- [词表和边界](../../packages/production/src/tongxing_production/source/gemini_layer1.py)在每段内核对原文字符、标点和词时间。保留原偏移，在末词内找到持续静音时一般留 80 ms 余量，擦音和明确停声的例外见下文。声音跨过末词时只能向未归属间隙延长，通常最多 300 ms，距下一个有效词至少 40 ms。短于或等于 240 ms 的词若有持续声和额外 150 ms 安静区间，允许延长至多 600 ms。跨句连读和明显起音错误按下文第二版规则处理。预判延长后超过 12 秒的句子，寻找从句或停顿再切，找不到则保留并标记。大幅裁剪、延长、起音等会显示在英文审核页。没有静音检测能替代听审。
 - 人审支持可唯一映射的一对一订正、整行排除和在词界重分组。改变分组、句末状态或边界提示会触发复审。插词、词内拆分、需要猜时间的订正不能批准，人工时间编辑器尚未实现。审核回放文件不能替代周更收据。只有真实的开工和英文批准都生效、媒体及证据仍匹配，才可用批准包初始化三语运行。
 - 已用模拟 Google 响应、合成音频和测试决定跑通真实 SFA 三语初始化与预检。英文对照读取端核验原生词表以及请求、响应哈希，拒绝回放包。正式四层通用 schema 的迁移、真实计费、线上发布与设备听审均未验证。
 
@@ -41,7 +41,55 @@
 3. 新运行冻结路线和设置哈希。新周更的 Gemini 配置采用 `en-US` 和空词表。旧自动语言实验保留供对照。未完成录音核对前不要更改默认值。旧运行不切路线。仅在批准前可用 `rebuild-english` 从已有响应重建，已核准的来源包不原地替换。
 4. 出现通信超时或费用未知时，先查同一工作根的 `artifacts/weekly-auto/budget/google/<projectAlias>/ledger.json`及该期 `layer1/gemini.request.json`。有已落盘响应时优先恢复。否则确认实际扣费后再用驱动的 `reconcile --production <本期> --entry-id <requestSha256> --outcome charged` 或 `not_charged`。已扣费且响应遗失不会自动重买。清理为 `expiry_pending` 时另行核实文件到期。
 
-### 复现本次离线检查
+### 两期整篇实测和第四版规则
+
+[测试报告 PR #1719](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1719) · [脱敏摘要](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/cf3d05b57904e0d020fe1424f10e9ab678444615/docs/reports/runs/20261211-gemini-weekly-series/report/summary.json)
+
+每期仅用一次 `gemini-transcribe-1` 的完整 en-US 响应生成候选。先用 11 月 29 日校准并冻结 v3，再测 12 月 6 日。后者的首次独立验证仍为 87.20%，一处改善，一处退化。随后只读两份缓存迭代出 v4。**两期现在都是开发样本，v4 尚未在第三期新录音上盲测。** 默认生产路线保持不变。
+
+| 指标 | 11 月 29 日 | 12 月 6 日 |
+|---|---:|---:|
+| 原生句尾在 ±200 ms 内 | 79/170 | 148/289 |
+| 第二版固定句尾 | 151/170（88.82%） | 252/289（87.20%） |
+| 冻结第三版 | 162/170 | 252/289 |
+| 第四版固定句尾 | **162/170（95.29%）** | **275/289（95.16%）** |
+| 第四版句尾绝对偏差 P95 | 166.75 ms | 199.20 ms |
+| 第四版固定句首 | 165/171 | 275/286 |
+| 同一录音仅末词通过筛选的补充组 | 53/59 | 30/33 |
+| 去掉分块边缘保护的可比句尾 | 273/293（93.17%） | 344/369（93.22%） |
+| 断句命中 / 已审句尾，命中 / 候选句尾 | 301/340，301/386 | 373/413，373/484 |
+| 生产归一化 WER | 2.20% | 1.67% |
+| 词数，最长句 | 5,164，11.80 秒 | 5,828，11.84 秒 |
+
+参照为同一录音的已审英文和既有 WhisperX 词时间。人审包括默认接受及编辑，模型时间只用于离线评估。时间主组沿用两端可映射且均通过 750 ms 分块保护的口径，要求同一完整末词也是句尾。冻结 v2 的词 ID，丢失算失败，新断句不能抵扣。v4 的主组、补充组均未丢失或新增超差。将历史对齐后改名的首尾词全部排除，12 月 6 日为 274/287，原分母仍单列。断句比较使用批准英文，未映射也计入分母。11 月 8 日另用 MFA 回归，最初 193 个仍有 187 个达标，补充组 85/87。
+
+[第四版边界规则](../../packages/production/src/tongxing_production/source/gemini_word_edges.py)保留原始词、标点和偏移。超过 12 秒且普通标点和停顿均不足时，才尝试被下一起音遮蔽的至少 400 ms 停顿。弱尾和孤立音要检查持续静音、跨界连续性及频谱。强擦音需要词尾拼写和高频证据同时支持，才把衰减后余量缩至 10 ms。完全停声后紧接强起音的情况留 40 ms。两类都带复听提示。延长遇到持续非语音背景时复核局部频谱，不跨过下一词。
+
+固定主组仍有 8、14 个超差。两期各有 1、3 处至少 2 秒的有声空档，可能涉及时间挤压、现场声或缺词。不要用长延音填满。审核页先看长有声空档，再听超差及短余量的擦音。11 月 29 日中间版达到过 164/170，合成信号发现孤立尾音可能被切掉，保留保护后采用 162/170。新候选未经人工批准。下一期应先记录冻结 v4 的结果，再在原缓存上调整。
+
+#### 逐期离线回放
+
+[回放工具](../../experiments/gemini-transcribe1-ab/audit_weekly.py)依赖本地周更的已审来源包、原片、WAV、历史对齐和已授权请求的三份 `gemini.*.json` 收据及响应。使用下方同一虚拟环境和 rapidfuzz 依赖。输入和新的输出目录均位于本机 `artifacts/`。以下示例使用本次留存的 v2、v3 清单。新一期把 `--before` 换成修改前在同一响应上建立的清单，可省略 `--first-pass`。脚本不联网。
+
+```sh
+exp=experiments/gemini-transcribe1-ab
+sources=artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent
+trial=artifacts/gemini-weekly-series-20261211
+replay_sermon() {
+  run="$trial/$1"
+  .venv/bin/python "$exp/audit_weekly.py" \
+    --source-run "$sources/$2-sermon-source" --capture "$run/capture" \
+    --before "$run/before/anchor-manifest.json" \
+    --first-pass "$run/v3/anchor-manifest.json" --out "$run/recheck"
+}
+replay_sermon 2026-11-29 20261128
+# 核对本期 summary.json、candidate/试听.html 和规则哈希后再测下一期。
+replay_sermon 2026-12-06 20261205
+```
+
+录音日期使用周日，来源文件夹使用前一天的开工日期。新输出只供复核。历史生产目录保持只读，正式周更仍按原有批准和恢复流程执行。
+
+### 复现 11 月 8 日离线检查
 
 依赖仓库虚拟环境、[实验的 rapidfuzz](../../experiments/gemini-transcribe1-ab/README.zh.md)、同一录音、旧演练、人工批准表及既有 MFA 参照。选择新的输出目录。在仓库根目录运行以下命令。去掉 `-pinned` 可测自动语言，须同时更换输出目录。
 
@@ -141,7 +189,7 @@ out=artifacts/gemini-layer1-check-en-US
 | 双人 12-02 | 自动 | **7.621%** | 453 / 590 | 453 / 582 | 7 |
 | 双人 12-02 | en-US | 8.135% | 449 / 605 | 449 / 582 | 14 |
 
-建议已知美式英语单讲员先用 `en-US`。只有一期单口支持这个选择。双人播客另行验证，不能套用。人工稿经过编辑且来自既有转写，WER 同时包含口语取舍和识别差异，评审时需分开记专名、否定、经文数字、漏句和口头语。
+建议已知美式英语单讲员先用 `en-US`。语言自动识别和固定 en-US 的同源对照只有一期单口。双人播客另行验证，不能套用。人工稿经过编辑且来自既有转写，WER 同时包含口语取舍和识别差异，评审时需分开记专名、否定、经文数字、漏句和口头语。
 
 **费用要按实际音频分钟和用量算。** 12 月 5 日的[历史报告](../reports/runs/20261205-sermon/RETROSPECTIVE.md)和 PR 引用了 $1.96。原用量中两遍各覆盖 1,951.061 秒，9 次文本调用是分块。按当时每遍 $0.006/分钟推算，合计约 **$0.3902**，与当周本机账本估算一致。按[当前配置](../../config/weekly-sermon-auto.json)单次文本遍 $0.0045/分钟，同一条 2,147.051 秒音频约 **$0.1610**，Gemini 自动语言按用量约 **$0.1256**，差约 **$0.035/期**。这些是估算，未核对发票，未计本地算力。PR 的 396 秒包含外推，不能把 23.6 倍当成两条生产路线的实测加速比。
 
