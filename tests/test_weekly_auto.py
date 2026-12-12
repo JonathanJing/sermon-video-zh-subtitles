@@ -546,12 +546,48 @@ def test_one_reminder_after_the_waiting_time(driver, monkeypatch):
     gate = driver.store.gate(name, "l1.english-review")
     opened = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=45)
     driver.store.set_state(name, "l1.english-review", "open", openedAt=opened.isoformat(timespec="seconds"))
-    monkeypatch.setattr(weekly_auto.notices, "reminder_due", lambda kind, at, now, sent: kind == "english" and sent == 0)
+    monkeypatch.setattr(weekly_auto.notices, "reminder_due", lambda kind, at, now, sent, **_: kind == "english" and sent == 0)
     driver.advance(name)
     driver.advance(name)
     reminders = [m for m in driver.notifier().messages if m.title == "[同行] 还在等你 · 英文表"]
     assert len(reminders) == 1 and "45 分钟" in reminders[0].body and reminders[0].url.endswith("gate=l1.english-review")
     assert gate["revision"] == 1
+
+
+def test_a_night_of_quiet_hours_is_followed_by_one_reminder_not_a_burst(driver, monkeypatch):
+    """The English table opened at 20:05 and waited all night: at 07:30 one reminder goes out, and the
+    next one half an hour after it, not one per five-minute driver pass until the count catches up."""
+    start(driver)
+    name = "20261121-sermon"
+    now = dt.datetime.now(dt.timezone.utc)
+    opened = now - dt.timedelta(hours=11, minutes=20)
+    driver.store.set_state(name, "l1.english-review", "open", openedAt=opened.isoformat(timespec="seconds"))
+    monkeypatch.setattr(weekly_auto.notices, "QUIET_START", dt.time(23, 59, 59))   # no quiet hours during the test
+    monkeypatch.setattr(weekly_auto.notices, "QUIET_END", dt.time(0, 0))
+    record = driver.store.production(name)
+    record["reminders"] = {"l1.english-review": {"count": 4, "lastAt": (now - dt.timedelta(hours=9)).isoformat(timespec="seconds")}}
+    driver.store.write_production(record)
+    for _ in range(4):                                       # four driver passes, five minutes apart in production
+        driver.advance(name)
+    reminders = [m for m in driver.notifier().messages if m.title == "[同行] 还在等你 · 英文表"]
+    assert len(reminders) == 1 and "11 小时" in reminders[0].body
+    entry = driver.store.production(name)["reminders"]["l1.english-review"]
+    assert entry["count"] == 5 and dt.datetime.fromisoformat(entry["lastAt"]) >= now.replace(microsecond=0)
+
+
+def test_an_older_reminder_count_still_waits_half_an_hour(driver, monkeypatch):
+    start(driver)
+    name = "20261121-sermon"
+    now = dt.datetime.now(dt.timezone.utc)
+    driver.store.set_state(name, "l1.english-review", "open",
+                           openedAt=(now - dt.timedelta(minutes=50)).isoformat(timespec="seconds"))
+    monkeypatch.setattr(weekly_auto.notices, "QUIET_START", dt.time(23, 59, 59))
+    monkeypatch.setattr(weekly_auto.notices, "QUIET_END", dt.time(0, 0))
+    record = driver.store.production(name)
+    record["reminders"] = {"l1.english-review": 1}             # a record written before the sent time was kept
+    driver.store.write_production(record)
+    driver.advance(name)
+    assert not [m for m in driver.notifier().messages if m.title == "[同行] 还在等你 · 英文表"], "due at 60 minutes, not at 50"
 
 
 def test_every_email_of_a_production_is_one_thread(driver):
@@ -581,7 +617,7 @@ def test_a_half_hour_reminder_is_another_reply_in_the_thread(driver, monkeypatch
     opened = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=75)
     driver.store.set_state(name, "l1.english-review", "open", openedAt=opened.isoformat(timespec="seconds"))
     monkeypatch.setattr(weekly_auto.notices, "reminder_due",
-                        lambda kind, at, now, sent: kind == "english" and sent < 2)
+                        lambda kind, at, now, sent, **_: kind == "english" and sent < 2)
     driver.advance(name)
     driver.advance(name)
     reminders = [message for message in driver.notifier().messages if message.title == "[同行] 还在等你 · 英文表"]

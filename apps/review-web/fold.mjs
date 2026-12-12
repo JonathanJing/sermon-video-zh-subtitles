@@ -90,6 +90,8 @@ export function fold(table, records, policyInput) {
 
   const textDirect = new Map(), textInherited = new Map(), cutDirect = new Map(), answers = new Map(), resolves = new Map(), proposals = new Map();
   const push = (map, key, value) => { if (!map.has(key)) map.set(key, []); map.get(key).push(value); };
+  const worded = new Map();                          // every wording ever proposed for a key, taken back or not
+  for (const r of counted) if (r.event.subject.type === "text" && r.event.act === "propose") push(worded, r.event.subject.key, [r, resultOf(r)]);
   for (const r of live) {
     const { subject: { type, key }, act } = r.event;
     if (type === "text" && TEXT_ACTS.includes(act)) {
@@ -119,8 +121,13 @@ export function fold(table, records, policyInput) {
     const text = status(stances, settled, untouched);
     if (text.result === null && ["untouched", "derived", "machine_changed"].includes(text.status)) text.result = key;
     const candidates = [{ result: key, text: row.text, base: true, proposalIds: [], by: unique(stances.filter(s => s.result === key).map(s => s.actor)) }];
+    // The wordings on offer: every proposal that stands, and a withdrawn one that someone still agrees
+    // with or that a ruling chose (an agreement or a ruling is a position for that wording, and the
+    // wording is known), so a decided row always has its text.
+    const standingFor = new Set([...stances.map(s => s.result), ...settled.map(s => s.result)]);
     const grouped = new Map();
     for (const [r, result] of proposals.get(key) || []) if (result !== key) push(grouped, result, r);
+    for (const [r, result] of worded.get(key) || []) if (result !== key && standingFor.has(result) && !grouped.has(result)) push(grouped, result, r);
     for (const result of sorted(grouped.keys())) {
       const ids = sorted(grouped.get(result).map(r => r.event.eventId));
       candidates.push({ result, text: byId.get(ids[0]).event.text, base: false, proposalIds: ids,

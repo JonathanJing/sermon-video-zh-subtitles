@@ -33,6 +33,7 @@ from dataclasses import dataclass
 import datetime as dt
 from email.message import EmailMessage
 import fcntl
+import http.client
 import json
 import os
 from pathlib import Path
@@ -320,12 +321,17 @@ def send_email(message: Message, *, credentials: Optional[tuple] = None,
     body = f"{message.body}\n\n{message.url}" if message.url else message.body
     mail.set_content(f"{body}\n\nbark-level={message.level}")
     factory = smtp_factory or smtplib.SMTP_SSL
+    accepted = False
     try:
         with factory(SMTP_HOST, SMTP_PORT, timeout=15) as client:
             client.login(sender, password)
             client.send_message(mail)
+            accepted = True                             # Gmail has the message from here on
         return True
     except (OSError, smtplib.SMTPException, ValueError) as exc:
+        if accepted:                                    # only the QUIT failed: not a reason to send it again
+            log(f"email accepted, closing failed: {type(exc).__name__}")
+            return True
         log(f"email push failed: {type(exc).__name__}")  # class name only: no address, no password
         return False
 
@@ -367,7 +373,7 @@ class Notifier:
                 if reply.get("code") == 200:
                     return True
                 reason = f"code {reply.get('code')}: {reply.get('message')}"
-            except (urllib.error.URLError, OSError, ValueError) as exc:
+            except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
                 reason = str(exc)
             log(f"Bark push to {account} failed (attempt {attempt}/{self.attempts}): {reason}")
             if attempt < self.attempts:
@@ -384,7 +390,9 @@ class Notifier:
 
 
 def delivered(results: dict) -> bool:
-    return any(results.values())
+    """Reached a person away from the Mac: a push or an email. The Mac's own banner is a fallback
+    nobody sees unless they sit at it, so a notice that only got that far is tried again."""
+    return any(bool(value) for key, value in results.items() if key not in ("printed", "local"))
 
 
 # ---------------------------------------------------------------- watcher

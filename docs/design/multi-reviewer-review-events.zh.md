@@ -459,6 +459,8 @@ GET  api/events?production=…&gate=…&after=<cursor>
 | 4 | 完成（开工确认、发布后确认、发布授权的迟到意见）；海报未改 | 第三种表「几项回答」：状态函数 `fold_fields` / `foldFields`；键和每版索引 `review_events.fields_table`、`kickoff_offers`；决定按项比对 `fields_view`、`_fields_differences`；驱动 `weekly_auto.py` 的 `stage_gate_decisions`、`fields_review`，`weekly_auto_publish.py` 的 `upstream_late_opinions`、`publish_gate_bindings`、`apply_publish`、`stage_gate_confirm`、`apply_confirm`；页面 `decisions.mjs`、`confirm.mjs`、`publish.mjs` |
 | 5 | 完成 | 策略是步骤记录里的数据（`config/weekly-sermon-auto.json` 的 `review.events.policy`），可以改；三种通知在 `weekly_auto.py` 的 `review_step_notices`、`hold_reopened`、`late_review_events`，判断在 `review_events.disagreements`、`unlisted`，文案在 `production_notices.py`（`review.disagreement`、`review.unlisted_reviewer`）；合并的间隔是 `review.events.noticeGapMinutes` |
 
+2026-12-12 代码审查后的修正（都有测试）：页面对一句话的「现有立场」改由状态函数给出，所以改字生效后作者再改同一句或撤回继承下来的认可，新事件会替换掉落在旧键上的那条提议，不再出现自己和自己冲突；被撤回的提议若仍有人认可或负责人裁决选了它，它仍是候选措辞，决定里不会出现空的替换文本（生产机另拒绝空替换）；改回原文发的是撤回而不是「认可原文」，比较方式与生产机的 `canonical_text` 一致；撤回一条立场也撤回「审完」；批准对话框打开后共享状态又变了的，点发送不再发出对话框没列出的内容，而是关掉对话框提示重看；迟到意见的通知计数按版本记。
+
 验证过的（都在仓库的测试里，可重复）：
 
 - 状态函数：95 个样例（英文表 44 个，整轨 30 个，几项回答 21 个），Python 与 JavaScript 两份实现逐个比对；事件乱序、重复得到相同状态；表级检查与 `l1_anchor.py revise` 的退出条件逐条对照。

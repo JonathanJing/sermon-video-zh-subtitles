@@ -30,6 +30,7 @@ Store keys once (prompts, does not echo):
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import secrets
@@ -111,12 +112,17 @@ def email_credentials(*, service: str = SERVICE, run: Callable = subprocess.run)
     ``recipients`` is the raw ``gmail-to`` text: one address or several separated by commas or
     semicolons (``send_email`` splits it). The Gmail accounts are looked up under `service` first
     and then under the Drive watcher's service: it is the same mailbox, and the app password is
-    already stored there on a Mac that runs the watcher. Bark device keys are not shared this way."""
+    already stored there on a Mac that runs the watcher. The recipients of `service` still win when
+    only its ``gmail-to`` is set, so the list the runbook tells the operator to edit is the one
+    used. Bark device keys are not shared this way."""
+    recipients = None
     for name in dict.fromkeys((service, EMAIL_FALLBACK_SERVICE)):
         stored = keychain_keys(EMAIL_ACCOUNTS, service=name, run=run)
+        if recipients is None:
+            recipients = stored.get("gmail-to")
         sender, password = stored.get("gmail-user"), stored.get("gmail-app")
         if sender and password:
-            return sender, password, stored.get("gmail-to", sender)
+            return sender, password, recipients or stored.get("gmail-to") or sender
     return None
 
 
@@ -169,12 +175,17 @@ def send_email(message: Message, *, credentials: tuple[str, str, str] | None = N
         body = f"{body}\n\n{message.url}" if message.url else body
         mail.set_content(body)
     factory = smtp_factory or smtplib.SMTP_SSL
+    accepted = False
     try:
         with factory(SMTP_HOST, SMTP_PORT, timeout=15) as client:
             client.login(sender, password)
             client.send_message(mail)
+            accepted = True                             # Gmail has the message from here on
         return True
     except (OSError, smtplib.SMTPException, ValueError) as exc:
+        if accepted:                                    # only the QUIT failed: not a reason to send it again
+            log(f"email accepted, closing failed: {type(exc).__name__}")
+            return True
         log(f"email failed: {type(exc).__name__}")  # class name only: no address, no password
         return False
 
@@ -246,7 +257,7 @@ class Notifier:
                 if reply.get("code") == 200:
                     return True
                 reason = f"code {reply.get('code')}: {reply.get('message')}"
-            except (urllib.error.URLError, OSError, ValueError) as exc:
+            except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
                 reason = str(exc)
             log(f"Bark push to {account} failed (attempt {attempt}/{self.attempts}): {reason}")
             if attempt < self.attempts:
@@ -255,7 +266,9 @@ class Notifier:
 
 
 def delivered(results: dict) -> bool:
-    return any(bool(value) for key, value in results.items() if key != "printed")
+    """Reached a person away from the Mac: a push or an email. The Mac's own banner is a fallback
+    nobody sees unless they sit at it, and printing is not delivery."""
+    return any(bool(value) for key, value in results.items() if key not in ("printed", "local"))
 
 
 def _parser() -> argparse.ArgumentParser:

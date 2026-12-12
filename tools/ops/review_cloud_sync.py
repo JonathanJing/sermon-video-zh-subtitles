@@ -553,7 +553,8 @@ def other_reviewer_notifier(config: dict, owners: list[str]):
             if not credentials:
                 return False
             sender, password, _ = credentials
-            return all(notify.send_email(message, credentials=(sender, password, owner)) for owner in owners)
+            # One message to every owner: a failure to one address is not a reason to skip the others.
+            return notify.send_email(message, credentials=(sender, password, ", ".join(owners)))
 
         return notify.Notifier(notify.keychain_keys(), mail=mail).send(message)
     return send

@@ -165,7 +165,8 @@ def test_opinions_after_an_approval_within_minutes_are_one_notice_and_the_rest_f
     ben.choose("sync", "tail_gap"), ben.choose("form", "single_dub")
     driver.advance(NAME), driver.advance(NAME)
     assert len(sent(driver, LATE)) == 1, "more within minutes of the notice waits"
-    assert driver.store.production(NAME)["lateOpinionsShown"][KICKOFF] == 3, "what a later step lists does not wait"
+    shown = driver.store.production(NAME)["lateOpinionsShown"]
+    assert shown[f"{KICKOFF}#r{driver.store.gate(NAME, KICKOFF)['revision']}"] == 3, "what a later step lists does not wait; counted for this version"
     minutes_pass(driver)
     driver.advance(NAME)
     told = sent(driver, LATE)

@@ -9668,6 +9668,273 @@
      "reviewers": 1
     }
    }
+  },
+  {
+   "name": "3.5-15 a ruling for a proposal that was taken back settles nothing",
+   "note": "the owner ruled for A's wording and A then withdrew it: the ruling is the owner's position and the wording is known, so it stands and its text is applied (never an empty text)",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "policy": null,
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000031",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-12T05:31:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-12T05:31:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000032",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "accept",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-12T05:32:00Z"
+      },
+      "target": "base"
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-12T05:32:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000033",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "resolve",
+      "replaces": [],
+      "client": {
+       "device": "d-o",
+       "at": "2026-12-12T05:33:00Z"
+      },
+      "dimension": "text",
+      "result": {
+       "target": "ev-0000000000000031"
+      },
+      "covers": [
+       "ev-0000000000000032"
+      ]
+     },
+     "actor": "o",
+     "actorName": "O",
+     "roles": [
+      "review",
+      "approve",
+      "resolve"
+     ],
+     "receivedAt": "2026-12-12T05:33:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000034",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "retract",
+      "replaces": [
+       "ev-0000000000000031"
+      ],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-12T05:34:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-12T05:34:01Z"
+    }
+   ],
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "resolved",
+      "textResult": "text:The city had 12 gates.",
+      "endorsers": []
+     }
+    },
+    "edits": {
+     "replace": {
+      "u0001": "The city had 12 gates."
+     },
+     "mergeWithPrevious": [],
+     "drop": []
+    },
+    "approvable": true
+   }
+  },
+  {
+   "name": "3.5-16 agreeing with a proposal that was then taken back is still a position for that wording",
+   "note": "B agreed with A's wording and A withdrew it: B's agreement stands for the wording, which is known, so the row is agreed on it with its text",
+   "table": {
+    "kind": "english",
+    "rows": [
+     {
+      "id": "u0001",
+      "key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "text": "The city had twelve gates.",
+      "wordCount": 5,
+      "lineage": null
+     }
+    ],
+    "spans": []
+   },
+   "policy": null,
+   "records": [
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000041",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "propose",
+      "replaces": [],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-12T05:41:00Z"
+      },
+      "text": "The city had 12 gates."
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-12T05:41:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000042",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "accept",
+      "replaces": [],
+      "client": {
+       "device": "d-b",
+       "at": "2026-12-12T05:42:00Z"
+      },
+      "target": "ev-0000000000000041"
+     },
+     "actor": "b",
+     "actorName": "B",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-12T05:42:01Z"
+    },
+    {
+     "event": {
+      "schemaVersion": "sermon-review-event-v1",
+      "eventId": "ev-0000000000000043",
+      "production": "demo-sample",
+      "gateId": "l1.english-review",
+      "subject": {
+       "type": "text",
+       "key": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "act": "retract",
+      "replaces": [
+       "ev-0000000000000041"
+      ],
+      "client": {
+       "device": "d-a",
+       "at": "2026-12-12T05:43:00Z"
+      }
+     },
+     "actor": "a",
+     "actorName": "A",
+     "roles": [
+      "review",
+      "approve"
+     ],
+     "receivedAt": "2026-12-12T05:43:01Z"
+    }
+   ],
+   "expect": {
+    "rows": {
+     "u0001": {
+      "text": "agreed",
+      "textResult": "text:The city had 12 gates.",
+      "endorsers": [
+       "b"
+      ]
+     }
+    },
+    "edits": {
+     "replace": {
+      "u0001": "The city had 12 gates."
+     },
+     "mergeWithPrevious": [],
+     "drop": []
+    },
+    "approvable": true
+   }
   }
  ]
 }

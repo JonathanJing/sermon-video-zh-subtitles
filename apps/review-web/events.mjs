@@ -9,7 +9,7 @@
 //   live   the step saves events (gate.events.enabled): they are posted to api/events and read back.
 //   local  a demo, or a step that still takes one decision: the events stay on this device and only
 //          shape the decision this page sends.
-import { FOLD_VERSION, canon, fold } from "./fold.mjs";
+import { FOLD_VERSION, fold } from "./fold.mjs";
 
 const TEXT = ["accept", "propose", "flag"], CUT = ["remove", "join", "keep"];
 const BATCH = 50;
@@ -53,6 +53,12 @@ export function tableOf(gate, localFields = []) {
       kind: span.kind, required: span.status === "pending", recutNeeded: Boolean(span.recutNeeded), recutUnitIds: span.recutUnitIds || [],
       recutMergeUnitIds: span.recutMergeUnitIds || [], unitIds: span.sourceUnitIds || [] })),
   };
+}
+
+// The Mac's canonical_text (review_events.py): NFC, no space before punctuation, single spaces.
+export function sameText(a, b) {
+  const tidy = text => String(text ?? "").normalize("NFC").replace(/\s+([,.;:!?])/g, "$1").replace(/\s+/g, " ").trim();
+  return tidy(a) === tidy(b);
 }
 
 function randomId() {
@@ -107,12 +113,28 @@ export function createReview(gate, options = {}) {
   const state = (extra = []) => fold(table, extra.length ? [...records(), ...extra] : records(), settings ? settings.policy : null);
 
   // My events on one subject that still stand, by slot: what a new event of that slot replaces.
+  // A position on a sentence follows its result onto the new sentence once an edit is applied (fold.mjs),
+  // so for the text slot the fold says which of my events stand on this row: one of them may have been
+  // made on the sentence this one replaced, and a new wording or a retraction has to take its place too.
   function standing(key, slot) {
     if (!me) return [];
     const all = records().filter(record => record.actor === me.actor);
     const replaced = new Set(all.flatMap(record => record.event.replaces || []));
-    return all.filter(record => record.event.subject.key === key && slotOf(record.event) === slot && !replaced.has(record.event.eventId))
-      .map(record => record.event.eventId);
+    const live = all.filter(record => !replaced.has(record.event.eventId));
+    if (slot === "text") {
+      const row = (state().rows || []).find(row => row.key === key);
+      if (row && row.text && row.text.stances) {
+        const ids = new Set(row.text.stances.filter(stance => stance.actor === me.actor).map(stance => stance.eventId));
+        return live.filter(record => ids.has(record.event.eventId)).map(record => record.event.eventId);
+      }
+    }
+    return live.filter(record => record.event.subject.key === key && slotOf(record.event) === slot).map(record => record.event.eventId);
+  }
+
+  // Taking a position back also takes back "I am done": the review is open again for this person.
+  function undeclareDone() {
+    const done = standing("gate", "declare");
+    if (done.length) push("gate", "gate", "retract", {}, done);
   }
 
   function push(type, key, act, fields = {}, replaces = []) {
@@ -128,10 +150,7 @@ export function createReview(gate, options = {}) {
   // "I am done" is taken back first, because acting again means not done.
   function act(type, key, name, fields = {}) {
     const slot = slotOf({ act: name, dimension: fields.dimension, declare: fields.declare });
-    if (name !== "listen" && name !== "declare") {
-      const done = standing("gate", "declare");
-      if (done.length) push("gate", "gate", "retract", {}, done);
-    }
+    if (name !== "listen" && name !== "declare") undeclareDone();
     const id = push(type, key, name, fields, name === "listen" ? [] : standing(key, slot));
     writeOutbox();
     onChange();
@@ -142,6 +161,7 @@ export function createReview(gate, options = {}) {
   function retract(type, key, slot) {
     const ids = standing(key, slot);
     if (!ids.length) return null;
+    if (!slot.startsWith("declare")) undeclareDone();
     const id = push(type, key, "retract", {}, ids);
     writeOutbox();
     onChange();
@@ -149,9 +169,10 @@ export function createReview(gate, options = {}) {
     return id;
   }
 
-  // A proposal that says what the sentence already says is an agreement with it, not a new wording.
+  // Typing the sentence back as it stands takes the proposal back (design 3.2): it is neither a new
+  // wording nor an endorsement of the original. Compared the way the Mac compares text.
   function propose(row, text) {
-    if (canon(text) === canon(row.text)) return act("text", row.key, "accept", { target: "base", seen: { rowId: row.id } });
+    if (sameText(text, row.text)) return retract("text", row.key, "text");
     return act("text", row.key, "propose", { text, seen: { rowId: row.id } });
   }
 
