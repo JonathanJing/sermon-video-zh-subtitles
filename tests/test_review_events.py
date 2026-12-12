@@ -417,6 +417,20 @@ def test_the_service_compares_a_decision_with_the_state_it_computes_and_names_wh
     assert saved["gate"]["state"] == "applied" and called == [PRODUCTION, PRODUCTION], "an opinion after the approval wakes the driver"
 
 
+def test_an_empty_or_missing_replacement_is_never_the_same_as_the_mac_state():
+    """A replacement is a sentence. A page (or a broken state) that offers null or blank text for a
+    sentence must be refused, never applied as the word "None"."""
+    for value in (None, "", "   "):
+        differences = []
+        review_events._english_differences({"edits": {"replace": {"u0002": value}, "mergeWithPrevious": [], "drop": []}},
+                                           {"edits": {"replace": {"u0002": value}}}, differences)
+        assert differences == [{"kind": "text", "id": "u0002", "expected": value, "got": value}], value
+    differences = []
+    review_events._english_differences({"edits": {"replace": {"u0002": "The city had 12 gates."}, "mergeWithPrevious": [], "drop": []}},
+                                       {"edits": {"replace": {"u0002": "The city had 12 gates."}}}, differences)
+    assert differences == []
+
+
 def test_events_from_another_site_or_for_an_unknown_step_are_refused(service):
     request, _ = service
     assert request("POST", "/api/events", {"production": PRODUCTION, "gate": "l9.nothing", "events": [event(1)]}, who=ANN)[0] == 404

@@ -118,6 +118,10 @@ def fold(table: dict, records: list[dict], policy: dict | None = None) -> dict:
         return None
 
     text_direct, text_inherited, cut_direct, answers, resolves, proposals = {}, {}, {}, {}, {}, {}
+    worded: dict[str, list] = {}                       # every wording ever proposed for a key, taken back or not
+    for r in counted:
+        if r["event"]["subject"]["type"] == "text" and r["event"]["act"] == "propose":
+            worded.setdefault(r["event"]["subject"]["key"], []).append((r, result_of(r)))
     for r in live:
         event = r["event"]
         kind, key, act = event["subject"]["type"], event["subject"]["key"], event["act"]
@@ -155,9 +159,16 @@ def fold(table: dict, records: list[dict], policy: dict | None = None) -> dict:
             text["result"] = key
         candidates = [{"result": key, "text": row["text"], "base": True, "proposalIds": [],
                        "by": sorted({s["actor"] for s in stances if s["result"] == key})}]
+        # The wordings on offer: every proposal that stands, and a withdrawn one that someone still agrees
+        # with or that a ruling chose (an agreement or a ruling is a position for that wording, and the
+        # wording is known), so a decided row always has its text.
+        standing_for = {s["result"] for s in stances} | {s["result"] for s in settled}
         grouped: dict[str, list] = {}
         for r, result in proposals.get(key, []):
             if result != key:
+                grouped.setdefault(result, []).append(r)
+        for r, result in worded.get(key, []):
+            if result != key and result in standing_for and result not in grouped:
                 grouped.setdefault(result, []).append(r)
         for result in sorted(grouped):
             ids = sorted(r["event"]["eventId"] for r in grouped[result])

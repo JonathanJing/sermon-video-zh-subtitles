@@ -259,6 +259,20 @@ def test_a_failed_other_notice_is_logged_and_not_retried(setup, tmp_path, monkey
     assert len(calls) == 1
 
 
+def test_the_owner_notice_is_one_email_to_every_owner(monkeypatch):
+    sent = []
+    monkeypatch.setattr(sync_module.notify, "email_credentials", lambda: ("sender@example.com", "pw", "ignored@example.com"))
+    monkeypatch.setattr(sync_module.notify, "keychain_keys", lambda *args, **kwargs: {})
+    monkeypatch.setattr(sync_module.notify, "send_email", lambda message, *, credentials: sent.append(credentials) or True)
+    monkeypatch.setattr(sync_module.notify, "local_notify", lambda message, **kwargs: False)
+    announce = sync_module.other_reviewer_notifier({"origin": "https://r.example.com"}, ["a@example.com", "b@example.com"])
+    results = announce({"production": PRODUCTION, "gateId": GATE, "kind": "english", "verdict": "approved", "rehearsal": False,
+                        "reviewer": {"login": "other@example.com", "name": "Other"}, "receivedAt": "2026-12-12T10:00:00Z",
+                        "decisionId": "d-1"})
+    assert results["email"] is True
+    assert sent == [("sender@example.com", "pw", "a@example.com, b@example.com")], "one message, every owner on it"
+
+
 def test_owner_addresses_come_from_the_config():
     assert sync_module.configured_owners({"ownerEmails": ["Me@Example.com", " me@example.com ", "bad"]}) == ["Me@Example.com"]
     assert sync_module.configured_owners({"ownerEmail": "owner@example.com"}) == ["owner@example.com"]

@@ -961,9 +961,15 @@ def _track_differences(state: dict, payload: dict, differences: list, recheck: b
 
 def _english_differences(state: dict, payload: dict, differences: list) -> None:
     edits = payload.get("edits") or {}
-    mine, theirs = state["edits"], {"replace": {key: canonical_text(str(value)) for key, value in (edits.get("replace") or {}).items()},
+    replace = edits.get("replace") or {}
+    # A replacement is a sentence: anything else (an empty string, a null) is never applied.
+    blank = sorted(unit for unit, value in replace.items() if not isinstance(value, str) or not value.strip())
+    for unit in blank:
+        differences.append({"kind": "text", "id": unit, "expected": state["edits"]["replace"].get(unit), "got": replace[unit]})
+    replace = {unit: value for unit, value in replace.items() if unit not in blank}
+    mine, theirs = state["edits"], {"replace": {key: canonical_text(value) for key, value in replace.items()},
                                     "mergeWithPrevious": list(edits.get("mergeWithPrevious") or []), "drop": list(edits.get("drop") or [])}
-    expected = {key: canonical_text(value) for key, value in mine["replace"].items()}
+    expected = {key: canonical_text(value) for key, value in mine["replace"].items() if key not in blank}
     for unit in sorted(set(expected) | set(theirs["replace"])):
         if expected.get(unit) != theirs["replace"].get(unit):
             differences.append({"kind": "text", "id": unit, "expected": mine["replace"].get(unit), "got": (edits.get("replace") or {}).get(unit)})

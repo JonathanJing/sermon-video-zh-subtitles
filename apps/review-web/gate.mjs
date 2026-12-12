@@ -246,6 +246,16 @@ export function renderResult(gate, last, submitted) {
   box.replaceChildren(...children);
 }
 
+// The same decision, apart from the acknowledgement given in the dialog and the moment it was built.
+function sameDecision(a, b) {
+  const strip = text => {
+    const decision = JSON.parse(text);
+    if (decision.payload && decision.payload.approval) delete decision.payload.approval.approvedWithUnfinished;
+    return JSON.stringify({ verdict: decision.verdict, checks: decision.checks, payload: decision.payload, note: decision.note });
+  };
+  return strip(a) === strip(b);
+}
+
 function freezeDecision(gate, body) {
   return JSON.stringify({
     schemaVersion: "sermon-review-decision-v1",
@@ -404,11 +414,22 @@ export function setupDecision(gate, { collect, draft, onChange, onRefused, onSub
     if (busy || (!attempt && (!proposal || invalid || gate.state !== "open"))) return;
     if (!attempt) {
       // The acknowledgement is given in the dialog, after the body was frozen: the decision is built again
-      // with the answer, so what is sent says whether this person confirmed it.
+      // with the answer, so what is sent says whether this person confirmed it. Anything else that changed
+      // since the dialog opened (another reviewer's edit) was not shown in it and is not sent: the dialog
+      // closes and the page shows the change.
       const answer = collect(proposal.verdict, { acknowledged });
-      proposal = { verdict: proposal.verdict, revision: proposal.revision, body: freezeDecision(gate, {
+      const body = freezeDecision(gate, {
         verdict: proposal.verdict, checks: answer.checks || checks(proposal.verdict), payload: answer.payload, note: note.value.trim(), client: answer.client,
-      }) };
+      });
+      if (!sameDecision(body, proposal.body)) {
+        proposal = null;
+        dialog.close();
+        hint.dataset.blocked = "true";
+        hint.textContent = REFUSALS.state_changed();
+        refresh(false);
+        return;
+      }
+      proposal = { verdict: proposal.verdict, revision: proposal.revision, body };
     }
     const sending = attempt || proposal;
     if (demo) {
