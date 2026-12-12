@@ -62,7 +62,7 @@ def build(candidate, audit, audio=AUDIO):
         raise ValueError("Keep private review material inside artifacts/")
     report = read(audit / "summary.json")
     detail = read(audit / "diagnostics.private.json")
-    if (not report["structurePassed"] or report["sha256"]["audio"] != sha(audio)
+    if (report["sha256"]["audio"] != sha(audio)
             or report["sha256"]["candidate"] != sha(candidate / "anchor-manifest.json")
             or report["sha256"]["package"] != sha(candidate / "english-source.json")):
         raise ValueError("Expected a matching audited replay")
@@ -75,6 +75,20 @@ def build(candidate, audit, audio=AUDIO):
             if abs(edge["effective"]) > 200:
                 edges[edge["id"]][side] = edge["effective"]
     units = read(candidate / "anchor-manifest.json")["sourceUnits"]
+    quarantine = any(w.get("zeroDurationRepeat") for u in units for w in u["words"])
+    warning = ""
+    if quarantine:
+        from tongxing_production.source.gemini_layer1 import validate_response_binding
+        from audit_layer1 import check_review
+        raw = candidate / "gemini.raw.json"
+        validate_response_binding(read(candidate / "anchor-manifest.json"), raw, require_timed_words=False)
+        checks, _ = check_review(candidate, units, read(raw), audio)
+        if (report["structurePassed"] or report.get("diagnosticOnly") is not True
+                or {k: n for k, n in checks["errors"].items() if n} != {"wordBounds": 1}):
+            raise ValueError("Expected an isolated untimed repeat in a diagnostic replay")
+        warning = "<p><strong>仅供诊断。重复词缺有效时长，未解决前不能批准或交接。</strong></p>"
+    elif not report["structurePassed"]:
+        raise ValueError("Expected a matching audited replay")
     drift = drift_spans(units)
     rows = read(candidate / "rows.json")["rows"]
     context = candidate / "context"
@@ -99,11 +113,13 @@ def build(candidate, audit, audio=AUDIO):
                 if uid == leader:
                     excerpt_with_context(original, candidate / "drift" / (uid + ".wav"), lo, hi)
                 gap_button = f'<button data-dir="drift" data-source="{leader}">听整段及后续空档</button>'
-            if any(w.get("tailHint") in ("gemini_uncertain_release", "gemini_consonant", "gemini_background")
+            if any(w.get("tailHint") in ("gemini_uncertain_release", "gemini_consonant", "gemini_background",
+                                         "gemini_recovered_tail")
                    or w.get("tailCorrection") == "background" for w in unit["words"]):
                 tags.append("release")
             if pause >= 2 and (unit["words"][-1].get("gapHint")
-                               or unit["words"][-1].get("tailCorrection") == "background"):
+                               or unit["words"][-1].get("tailCorrection") == "background"
+                               or unit["words"][-1].get("tailHint") == "gemini_background"):
                 tags.append("gap")
                 notes.append(f"句后有声空档 {pause:.2f} 秒，核对是否漏词或时间错位")
                 excerpt_with_context(original, gaps / (uid + ".wav"), end, end+pause)
@@ -133,8 +149,8 @@ def build(candidate, audit, audio=AUDIO):
     stats = report["timing"]["end"]["effective"]
     rate_text = f'{stats["within200ms"]:.2%}' if stats["count"] else "无可比数据"
     heading = f'''<header>{escape(report["episode"])}　 /　GEMINI TRANSCRIBE 1　 /　{escape(report["arm"])}
-<h1>英文逐句复听</h1>{len(cards)} 句 · 机器候选 · 未经人工批准
-<p>句尾 ±200 ms 达标率为 {rate_text}（可比 {stats["count"]} 个）。
+<h1>英文逐句复听</h1>{len(cards)} 句 · 机器候选 · 未经人工批准{warning}
+<p>本次分组中可比句尾 ±200 ms 达标率为 {rate_text}（可比 {stats["count"]} 个）。
 {escape(reference)} 是旧对齐参照。已审稿含人工编辑，∅ 表示该侧没有对应词。请以原声为准。</p></header>'''
     page = candidate / "试听.html"
     with page.open("x", encoding="utf-8") as stream:

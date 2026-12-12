@@ -935,7 +935,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             raise ValueError(str(exc)) from exc
         return 1
 
-    def check_gemini(self, record: dict, manifest: dict) -> None:
+    def check_gemini(self, record: dict, manifest: dict, *, review_only: bool = False) -> None:
         """Refuse experiment imports, changed source bytes and stale transcription evidence."""
         from tongxing_production.source.gemini_layer1 import validate_response_binding
 
@@ -943,7 +943,12 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         layer1 = run / "layer1"
         url, source = gemini_source(record)
         try:
-            text = validate_response_binding(manifest, layer1 / "gemini.raw.json")
+            if not review_only and manifest["input"]["gemini"].get("zeroDurationRepeatWordId"):
+                raise StageError("stale", T(
+                    "重复词缺少有效时长。请先人工核对原声并定位，未解决前不能批准。",
+                    "An untimed repeat needs manual audio review and timing before approval."))
+            text = validate_response_binding(manifest, layer1 / "gemini.raw.json",
+                                             require_timed_words=not review_only)
             meta = manifest["input"]["gemini"]
             receipt = layer1 / "gemini.receipt.json"
             proof = read_json(receipt)
@@ -1118,7 +1123,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             self.build_candidate(record)
         if uses_gemini(record):
             record["geminiTextSha256"] = sha256_file(run / "layer1" / "raw-gemini.txt")
-            self.check_gemini(record, read_json(run / "layer1" / "candidate" / "anchor-manifest.json"))
+            self.check_gemini(record, read_json(run / "layer1" / "candidate" / "anchor-manifest.json"),
+                              review_only=True)
         # the table's words are the timeline from here on (aligned text, or the timing pass)
         self.sync_words(run / "layer1" / "candidate" / "anchor-manifest.json", run / "layer1" / "words.json")
         return "done"
@@ -1178,7 +1184,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         manifest = read_json(candidate / "anchor-manifest.json")
         if uses_gemini(record):
             from tongxing_production.source.gemini_layer1 import boundary_hints
-            self.check_gemini(record, manifest)
+            self.check_gemini(record, manifest, review_only=True)
             if read_json(candidate / "english-boundaries.json") != boundary_hints(manifest):
                 raise StageError("identity", "句界提示与 Gemini 句表不符")
         notes = self.timeline_notes(run / "layer1", manifest)
@@ -3311,7 +3317,8 @@ def main(argv=None) -> int:
         if uses_gemini(record):
             if args.fixes or record.get("geminiEnglishPackageSha256"):
                 raise SystemExit("Gemini 仅支持在英文包批准前通过审核页修改")
-            driver.check_gemini(record, read_json(layer1 / "candidate" / "anchor-manifest.json"))
+            driver.check_gemini(record, read_json(layer1 / "candidate" / "anchor-manifest.json"),
+                                review_only=True)
         if args.fixes:
             shutil.copyfile(args.fixes, layer1 / "english-fixes.json")
         shutil.rmtree(layer1 / "candidate", ignore_errors=True)

@@ -48,6 +48,55 @@ def fixed_pairs(reference, before, after, kept):
     return groups
 
 
+def segmentation(reference, candidate):
+    """Match approved text at exact final tokens. Score boundary kinds separately.
+
+    Older reviewed anchors include splitEvidence. Weekly tables only record
+    clauseComplete, which is a proxy and must be reported as such.
+    """
+    explicit = all("splitEvidence" in u["boundary"] for u in reference)
+    if not explicit and not all(type(u["boundary"].get("clauseComplete")) is bool for u in reference):
+        raise ValueError("missing or mixed reference boundary labels")
+
+    def boundaries(units, approved):
+        ends, tokens, n = {}, [], 0
+        for unit in units:
+            b = unit["boundary"]
+            if approved:
+                complete = (b["splitEvidence"]["kind"] == "source_sentence_end"
+                            if explicit else b["clauseComplete"])
+                words = [{"text": unit["english"]}]
+            else:
+                complete = b["basis"] in ("punctuation", "end_of_audio")
+                words = unit["words"]
+            size = len(audit.offsets(words))
+            if not size:
+                raise ValueError("empty boundary token")
+            n += size
+            ends[n-1] = "sentence" if complete else "clause"
+            tokens.extend(words)
+        return ends, tokens
+
+    left, original = boundaries(reference, True)
+    right, hypothesis = boundaries(candidate, False)
+    _, alignment = audit.map_words(original, hypothesis)
+    matches = [(kind, right[alignment[i]]) for i, kind in left.items() if alignment.get(i) in right]
+
+    def counts(kind=None):
+        approved = sum(kind is None or k == kind for k in left.values())
+        given = sum(kind is None or k == kind for k in right.values())
+        hits = sum(kind is None or x == y == kind for x, y in matches)
+        return {"hits": hits, "approved": approved, "candidate": given,
+                "precision": audit.ratio(hits, given), "recall": audit.ratio(hits, approved),
+                "f1": audit.ratio(2*hits, approved+given)}
+
+    return {"labels": "splitEvidence" if explicit else "clauseCompleteProxy",
+            "all": counts(), "sentence": counts("sentence"), "clause": counts("clause"),
+            "crossType": sum(x != y for x, y in matches),
+            "unmappedApproved": len(left.keys() - alignment.keys()),
+            "unmappedCandidate": len(right.keys() - set(alignment.values()))}
+
+
 def score(rows):
     old = [r["beforeMs"] for r in rows]
     new = [r["afterMs"] for r in rows if r["afterMs"] is not None]

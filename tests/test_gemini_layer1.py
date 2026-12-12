@@ -248,18 +248,35 @@ def test_new_onset_requires_a_quiet_lead_and_does_not_move_the_previous_word():
     assert following["onsetCorrection"] == "quiet_lead"
 
 
-def test_audible_clause_restart_needs_both_syntax_and_quiet():
+def test_short_coordinated_thought_is_preserved_but_long_restart_can_split():
     text = "We stayed here, and we waited together."
     _, words = layer.parse_response(response(part(text, *text.split())), 32000)
     for i,w in enumerate(words):
         w.update(start=i*.7, end=i*.7+.4, rawEnd=i*.7+.4)
-    assert layer._cuts(words, [0.]*500, 60.)[0] == (3, "clause_restart")
-    assert len(layer._cuts(words, [200.]*500, 60.)) == 1
+    assert len(layer._cuts(words, [0.]*500, 60.)) == 1
+    words[3]["text"] = "we"
+    assert len(layer._cuts(words, [0.]*500, 60.)) == 1
+    for word in words[3:]:
+        for key in ("start", "end", "rawEnd"):
+            word[key] += 1
+    assert layer._cuts(words, [0.]*600, 60.)[0] == (3, "clause_restart")
+    assert len(layer._cuts(words, [200.]*600, 60.)) == 1
     words[2]["text"] = "16,"
-    assert len(layer._cuts(words, [0.]*500, 60.)) == 1
-    words[2]["text"] = "here,"
-    words[4]["text"] = "then"
-    assert len(layer._cuts(words, [0.]*500, 60.)) == 1
+    assert len(layer._cuts(words, [0.]*600, 60.)) == 1
+
+
+def test_near_limit_requires_clause_evidence_and_keeps_the_object():
+    words = [dict(start=i, end=i+1, rawEnd=i+1, before=" ", text="word") for i in range(11)]
+    words[6]["text"], words[7]["text"] = "finished,", "because"
+    assert layer._cuts(words, [200.]*1200, 60.)[0] == (7, "clause_punctuation")
+    words[6]["text"] = "from,"
+    assert len(layer._cuts(words, [200.]*1200, 60.)) == 1
+    words[6]["text"], words[7]["text"] = "finished,", "then"
+    assert len(layer._cuts(words, [200.]*1200, 60.)) == 1
+    words[6]["rawEnd"] = 6.6
+    assert layer._cuts(words, [0.]*1200, 60.)[0] == (7, "clause_punctuation")
+    words[6]["zeroDurationRepeat"] = True
+    assert len(layer._cuts(words, [0.]*1200, 60.)) == 1
 
 
 def test_shifted_start_cannot_bypass_response_binding(inputs):
@@ -464,3 +481,69 @@ def test_background_requires_v5_and_a_bound_multi_second_word(inputs):
     m["policy"]["unitPolicy"] = "gemini-verbatim-clauses-v4"
     with pytest.raises(ValueError, match="background"):
         layer.validate_manifest(m)
+
+
+def test_v6_landing_ignores_a_click_but_preserves_returning_voice_and_hiss(monkeypatch):
+    def check(again, hiss=False):
+        levels = [400.]*22 + [2.]*200
+        levels[165] = 58.
+        levels[45:45+again] = [300.]*again
+        low = [(.8*v)**2 for v in levels]
+        diff = [v*v for v in levels]
+        if hiss:
+            levels[24:50] = [70.]*26
+            diff[24:50] = [(70*1.75)**2]*26
+        monkeypatch.setattr(layer.edges, "_bands", lambda _, a, b: (low[a:b], diff[a:b]))
+        word = dict(start=0., rawStart=0., rawEnd=2.2, end=2.2, text="words." if hiss else "word.")
+        layer.edges.settle_tail(word, 2.2, levels, 450., None)
+        assert word["rawEnd"] == 2.2
+        return word["end"]
+    assert .22 <= check(0) <= .31
+    assert check(20) >= .65
+    assert check(0, True) >= .50
+
+
+def test_room_transition_requires_a_voice_and_checks_the_entire_background():
+    levels = [200.]*15 + [100.]*250
+    low = [(.8*v if i < 15 else .25*v)**2 for i, v in enumerate(levels)]
+    diff = [v*v for v in levels]
+    assert layer.edges._room_transition(levels, low, diff) == 23
+    assert layer.edges._room_transition(levels, [0.]*265, diff) is None
+    low[180:200] = [90.**2]*20
+    assert layer.edges._room_transition(levels, low, diff) is None
+
+
+def test_weak_landing_preserves_a_fricative_and_a_new_vowel():
+    rms = [100.]*20 + [12.]*60
+    low = [80.**2]*20 + [3.**2]*60
+    diff = [v*v for v in rms]
+    fn = layer.edges._weak_word_pause
+    assert fn(rms, low, diff, 200., 10) == 26
+    diff[35:50] = [(12*1.6)**2]*15
+    assert fn(rms, low, diff, 200., 10) is None
+    low[30:50] = [10.**2]*20
+    assert fn(rms, low, [v*v for v in rms], 200., 10) is None
+
+
+def test_v6_recovery_needs_a_landing_before_the_next_word(monkeypatch):
+    for landing in (False, True):
+        levels = [220.]*50 + [0. if landing else 220.]*35
+        low = [(.8*v)**2 for v in levels]
+        monkeypatch.setattr(layer.edges, "_bands", lambda _, a, b: (low[a:b], [0.]*(b-a)))
+        w = dict(start=0., rawStart=0., end=.30, rawEnd=.30, text="away.")
+        layer.edges.settle_tail(w, .85, levels, 300., None)
+        assert w["end"] == (.54 if landing else .30)
+        assert w["rawEnd"] == .30
+
+
+@pytest.mark.parametrize("quiet, expected", [(14, .10), (15, .54)])
+def test_v6_long_extension_needs_full_quiet_landing(monkeypatch, quiet, expected):
+    levels = [230.]*50 + [0.]*(4+quiet)
+    low = [(.8*v)**2 for v in levels]
+    monkeypatch.setattr(layer.edges, "_bands", lambda _, a, b: (low[a:b], [0.]*(b-a)))
+    word = dict(start=0., rawStart=0., end=.10, rawEnd=.10, text="away.")
+    layer.edges.settle_tail(word, len(levels)/100, levels, 300., None)
+    assert word["end"] == expected
+    if expected > .10:
+        assert word["tailCorrection"] == "short_release"
+        assert word["tailHint"] == "gemini_recovered_tail"

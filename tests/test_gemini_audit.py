@@ -138,3 +138,18 @@ def test_weekly_replay_never_writes_outside_artifacts(tmp_path):
     with pytest.raises(ValueError, match="private"):
         weekly.evaluate(tmp_path, tmp_path, tmp_path / "candidate", tmp_path)
     assert not (tmp_path / "candidate").exists()
+
+
+def test_boundary_kinds_must_agree_and_unmapped_ends_remain_in_denominators():
+    ref, candidate = units(["A now.", "Here,", "go."]), units(["A now.", "Here,", "gone."])
+    for row, label in zip(ref, ("source_sentence_end", "punctuation", "source_sentence_end")):
+        row["boundary"]["splitEvidence"] = {"kind": label}
+    for row in candidate:
+        row["boundary"]["basis"] = "punctuation"
+    result = compare.segmentation(ref, candidate)
+    assert result["all"]["hits"] == 2 and result["all"]["f1"] == .666667
+    assert result["clause"]["hits"] == 0 and result["sentence"]["hits"] == 1
+    assert result["crossType"] == result["unmappedApproved"] == result["unmappedCandidate"] == 1
+    for row in ref:
+        row["boundary"] = {"clauseComplete": True}
+    assert compare.segmentation(ref, candidate)["labels"] == "clauseCompleteProxy"
