@@ -62,6 +62,14 @@
 
 `agents install` 会读出本机的 tailnet 名称并写进 `local.json` 和审核服务的启动参数；`agents uninstall` 卸载两个 LaunchAgent，不动产物。更新代码：在部署 worktree 里 `git fetch origin dev && git checkout --detach origin/dev`，把 Cohere runtime 的绝对路径写进 `local.json` 的 `coherePython`（默认后端），再运行一次 `agents install`（它会重启驱动；正在做的阶段从已有产物续跑，已配好的句子不会重配）。回退到 WhisperX 时把 `transcription.timelineBackend` 改成 `whisperx` 并写 `whisperxPython`。
 
+## 指定周六使用 Gemini Transcribe 1
+
+只有正式证道已取得 Google 上传和付费授权时，才在生产机的 `local.json` 设置 `geminiEnvFile` 和 `weeklyGemini`。前者指向存有 Google 凭据的本机文件。后者包含该期的 `saturday`（洛杉矶日期）、`projectAlias`、`credentialVersion`、`authorizationId`、`uploadAuthorized`、`paidTranscriptionAuthorized`、`perRequestCapUsd`、`weeklyCapUsd`、`languageCodes`（仅 `en-US`）、`customVocabulary`（空列表）及现有项目账本根目录的绝对路径 `budgetDir`。单次上限和周上限都要能容纳本次最坏费用，周上限还要计入本周已有用量。不得另建目录绕过项目账本。
+
+仅默认配置、指定 `workRoot`、日期相符的 `YYYYMMDD-sermon` 正式生产启用本机授权。其他日期、演练及已建档的生产沿用原路线。保持驱动、审核服务和云端同步的审核回调使用同一部署检出。开工页开放后，整段原声可开始转写，使用一次请求的原生逐词时间与本地 v6 断句，不再运行第二个转写或对齐模型。开工选择和英文表仍须人工确认，英文包按审核后的窗口冻结。进入三语生产前须核对该包的摘要。
+
+启动时保存本期设置的摘要。恢复或对账要保留原有授权、凭据版本、账本和缓存，即使跨周也不能把它改成下一期授权。找不到账本、来源变化或费用结果未知时先排查，禁止直接重发。若尚未开始本期生产，可恢复部署前的检出、本机设置和云端同步启动项。已开始的生产须保留其运行版本和输入，按原记录恢复。
+
 ## L3 在渲染机上跑（默认 mbp14）
 
 同一份 413 句输入，mbp14（M5 Max）的 MLX 逐句流式是 mbp16 的 3.0×，三语渲染 76.5 → 25.4 分钟（[20261208-mlx-sermon-ab](reports/runs/20261208-mlx-sermon-ab/RETROSPECTIVE.md)）。周更默认把 Layer 3 放到渲染机，生产记录、审核页和发布仍留在生产机。

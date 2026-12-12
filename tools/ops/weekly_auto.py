@@ -57,6 +57,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "development"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "production" / "src"))
 import notify  # noqa: E402
 import run_journal  # noqa: E402
 import production_notices as notices  # noqa: E402
@@ -66,6 +67,7 @@ from review_gate_server import tailnet_name  # noqa: E402
 import weekly_auto_publish  # noqa: E402
 sys.path.append(str(Path(__file__).resolve().parents[2] / "experiments" / "sentence-first-agent"))
 import l1_scripture  # noqa: E402
+import l1_review_rows  # noqa: E402
 import l2_scripture  # noqa: E402
 import tts_identity  # noqa: E402
 import tts_remote  # noqa: E402
@@ -79,6 +81,7 @@ LABEL_REVIEW = "org.sermonvideo.weekly-auto.review"
 LABEL_DRIVER = "org.sermonvideo.weekly-auto.driver"
 AGENT_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 TZ = notices.TZ
+GEMINI_ROUTE = "gemini-transcribe-1"
 # The text pass (experiments/sentence-first-agent/l1_transcribe.py) and what it writes.
 TEXT_PASS = ("gpt-transcribe-chunks.json", "raw-gpt-transcribe.txt")
 # A run started before 2026-12-08 has its text pass under the earlier model's file names. They are
@@ -129,6 +132,25 @@ def sha256_file(path: Path) -> str:
 
 def json_sha(value) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def gemini_source(record: dict) -> tuple[str, dict]:
+    """The whole-file weekly window, bound to a specific Drive file, never just its folder."""
+    source = record["source"]
+    url = source.get("url") or f"https://drive.google.com/file/d/{source['fileId']}/view"
+    return url, {"sourceId": source["fileId"], "sourceUrlHash": hashlib.sha256(url.encode()).hexdigest(),
+                 "mediaSha256": source["sha256"], "date": record["sunday"],
+                 "windowStart": 0.0, "windowEnd": source["durationSeconds"]}
+
+
+def uses_gemini(record: dict) -> bool:
+    """A configuration change cannot enroll an existing production in the Google route."""
+    route = record.get("transcriptionRoute")
+    if route is None and "geminiSettingsSha256" not in record:
+        return False
+    if route != GEMINI_ROUTE or not record.get("geminiSettingsSha256"):
+        raise StageError("config", "本期冻结的转写路线不完整")
+    return True
 
 
 def voice_profile(entry: dict, backend: str) -> dict:
@@ -428,6 +450,41 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 self.log(record["production"], "notice.failed", noticeEvent=item.get("event"), error=type(exc).__name__)
 
     # ---- starting
+    def transcription_settings(self, record: dict) -> dict:
+        """A one-Saturday opt-in shared by pending, review callbacks and resume.
+
+        Only the installed checkout may use this local grant. Rehearsals, custom
+        test configs and other dates keep their normal settings. Matching uses
+        the frozen production date, so an interrupted run can resume later.
+        """
+        default = self.config["transcription"]
+        weekly = self.local.get("weeklyGemini")
+        if (not weekly or record.get("rehearsal") or self.config_path.resolve() != CONFIG.resolve()
+                or self.work_root != ROOT or record["saturday"] != weekly["saturday"]):
+            return default
+        saturday = dt.date.fromisoformat(weekly["saturday"])
+        if (not weekly.get("budgetDir") or not self.local.get("workRoot")
+                or Path(self.local["workRoot"]).resolve() != self.work_root or saturday.weekday() != 5
+                or record["sunday"] != (saturday + dt.timedelta(days=1)).isoformat()
+                or record["production"] != f"{saturday:%Y%m%d}-sermon"
+                or record["trigger"].get("window") != record["saturday"]
+                or record["trigger"].get("sunday") != record["sunday"]
+                or record["source"]["fileId"] != record["trigger"]["file"]["id"]):
+            raise StageError("config", "本机 Gemini 授权只用于指定周六的正式生产")
+        return {"route": GEMINI_ROUTE, "gemini": weekly}
+
+    def gemini_budget(self, record: dict) -> Path:
+        """Transcribe and reconcile must share the existing project lock, ledger and cache."""
+        settings = self.transcription_settings(record).get("gemini")
+        if not settings or json_sha(settings) != record["geminiSettingsSha256"]:
+            raise StageError("config", "本期 Gemini 设置已改变")
+        if "budgetDir" not in settings:
+            return self.store.root / "budget"
+        root = Path(settings["budgetDir"])
+        if not root.is_absolute() or not (root / "google" / settings["projectAlias"] / "ledger.json").is_file():
+            raise StageError("config", "找不到本期 Gemini 共用的项目账本")
+        return root
+
     def start(self, trigger: dict, *, rehearsal: bool = False, production: str | None = None,
               through: str | None = None, limit_units: int | None = None, quiet: bool = False) -> dict:
         file = trigger["file"]
@@ -448,6 +505,15 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             if not rehearsal:
                 raise SystemExit("--quiet is for rehearsals only")
             record["quiet"] = True
+        settings = self.transcription_settings(record)
+        route = settings.get("route")
+        if route is not None:
+            if route != GEMINI_ROUTE or not isinstance(settings.get("gemini"), dict):
+                raise StageError("config", "未知的转写路线或缺少 transcription.gemini 设置")
+            # Pin non-secret configuration by digest. Never copy credentials into production.json.
+            record.update(transcriptionRoute=route, geminiSettingsSha256=json_sha(settings["gemini"]))
+            if rehearsal:
+                through = "layer1"
         if through:
             record["through"] = through
         if limit_units:
@@ -529,18 +595,26 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 "sizeBytes": media.stat().st_size, "sha256": sha256_file(media), "durationSeconds": float(probe.strip()),
                 "attribution": self.config["source"]["attribution"], "downloadedAt": review_gates.now_iso(),
                 "authorization": self.config["authorizations"]["sourceAutoStart"]})
-        record["source"].update({k: v for k, v in read_json(identity).items() if k in ("sha256", "durationSeconds", "sizeBytes")})
+        saved = read_json(identity)
+        if uses_gemini(record) and (saved.get("fileId") != record["source"]["fileId"]
+                                    or saved.get("url") != record["source"].get("url")
+                                    or not media.is_file() or saved["sizeBytes"] != media.stat().st_size):
+            raise StageError("identity", "已保存的媒体与本期 Drive 文件不一致")
+        record["source"].update({k: v for k, v in saved.items() if k in ("sha256", "durationSeconds", "sizeBytes")})
         return "done"
 
     def stage_source_derive(self, record: dict) -> str:
         folder = self.source_run(record) / "source"
         media, wav, mp3 = folder / "episode.mp4", folder / "source.wav", folder / "sermon-upload.mp3"
-        if not wav.is_file():
+        native = uses_gemini(record)
+        if not wav.is_file() or (native and not record.get("geminiWavSha256")):
             self.worker(record, T("切音频", "Extracting the audio"), T("16 kHz 单声道", "16 kHz mono"))
             self.step(record, "ffmpeg wav", ["ffmpeg", "-v", "error", "-y", "-i", str(media), "-vn", "-ac", "1", "-ar", "16000",
                                              "-c:a", "pcm_s16le", str(wav) + ".tmp.wav"])
             os.replace(str(wav) + ".tmp.wav", wav)
-        if not mp3.is_file():
+            if native:
+                record["geminiWavSha256"] = sha256_file(wav)
+        if not native and not mp3.is_file():
             limits = self.config["transcription"]
             duration = record["source"]["durationSeconds"]
             rate = next((k for k in limits["uploadBitratesKbps"] if k * 125 * duration <= limits["uploadMaxBytes"]), None)
@@ -669,6 +743,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def stage_l1_prompt(self, record: dict) -> str:
         layer1 = self.source_run(record) / "layer1"
         layer1.mkdir(parents=True, exist_ok=True)
+        if uses_gemini(record):
+            return "done"     # pure audio request; vocabulary is part of the frozen settings
         row = self.title_row(record["sunday"])
         prompt = self.config["transcription"]["basePrompt"]
         if row:
@@ -695,6 +771,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def stage_l1_transcribe(self, record: dict) -> str:
         layer1 = self.source_run(record) / "layer1"
+        if uses_gemini(record):
+            return self.transcribe_gemini(record)
         backend = self.timeline_backend()
         files = self.text_pass(layer1)
         # Cohere replaces the paid whisper-1 timing pass: its local words are made first (free), so the
@@ -737,6 +815,83 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if not all(path.is_file() for path in [layer1 / name for name in TEXT_PASS] + outputs[2:]):
             raise StageError("process", "转写结束了但缺少输出文件", stageName="英文转写")
         return "done"
+
+    def transcribe_gemini(self, record: dict) -> str:
+        from tongxing_production.source import gemini_transport
+
+        settings = self.transcription_settings(record).get("gemini")
+        env = self.local.get("geminiEnvFile")
+        if not env or json_sha(settings) != record["geminiSettingsSha256"]:
+            raise StageError("config", "缺少 local.json 的 geminiEnvFile 或本期 Gemini 设置已改变")
+        run = self.source_run(record)
+        _, source = gemini_source(record)
+        if (not (run / "source" / "episode.mp4").is_file() or not (run / "source" / "source.wav").is_file()
+                or sha256_file(run / "source" / "episode.mp4") != source["mediaSha256"]
+                or sha256_file(run / "source" / "source.wav") != record.get("geminiWavSha256")):
+            raise StageError("identity", "来源文件在转写前已改变")
+        self.worker(record, T("Gemini 英文转写", "Gemini transcription"),
+                    T("一次请求获取逐字稿及词时间", "One request for the transcript and word times"))
+        try:
+            gemini_transport.transcribe(
+                wav=run / "source" / "source.wav", out=run / "layer1", source=source, settings=settings,
+                env_file=Path(env).expanduser(), budget_dir=self.gemini_budget(record))
+        except gemini_transport.GeminiError as exc:
+            event = "paid.unknown_outcome" if exc.kind == "unknown_outcome" else "stage.failed"
+            raise StageError(exc.kind, str(exc), event=event, stageName="Gemini 英文转写") from exc
+        receipt = run / "layer1" / "gemini.receipt.json"
+        if not receipt.is_file():
+            raise StageError("identity", "Gemini 没有留下可核实的转写收据")
+        record["geminiReceiptSha256"] = sha256_file(receipt)
+        return "done"
+
+    def reconcile_gemini(self, record: dict, *, charged: bool, entry_id: str | None = None) -> int:
+        from tongxing_production.source import gemini_transport
+
+        intent = read_json(self.source_run(record) / "layer1" / "gemini.request.json", {})
+        digest = intent.pop("requestSha256", None)
+        if (digest != json_sha(intent) or intent.get("source") != gemini_source(record)[1]
+                or intent.get("audioSha256") != record.get("geminiWavSha256")
+                or not intent.get("projectAlias") or (entry_id is not None and entry_id != digest)):
+            raise ValueError("无法核实这一期的 Gemini 请求身份，未对账")
+        try:
+            gemini_transport.reconcile(budget_dir=self.gemini_budget(record), project_alias=intent["projectAlias"],
+                                       request_sha256=digest, charged=charged)
+        except gemini_transport.GeminiError as exc:
+            raise ValueError(str(exc)) from exc
+        return 1
+
+    def check_gemini(self, record: dict, manifest: dict, *, review_only: bool = False) -> None:
+        """Refuse experiment imports, changed source bytes and stale transcription evidence."""
+        from tongxing_production.source.gemini_layer1 import validate_response_binding
+
+        run = self.source_run(record)
+        layer1 = run / "layer1"
+        url, source = gemini_source(record)
+        try:
+            if not review_only and manifest["input"]["gemini"].get("zeroDurationRepeatWordId"):
+                raise StageError("stale", T(
+                    "重复词缺少有效时长。请先人工核对原声并定位，未解决前不能批准。",
+                    "An untimed repeat needs manual audio review and timing before approval."))
+            text = validate_response_binding(manifest, layer1 / "gemini.raw.json",
+                                             require_timed_words=not review_only)
+            meta = manifest["input"]["gemini"]
+            receipt = layer1 / "gemini.receipt.json"
+            proof = read_json(receipt)
+            if (proof["schemaVersion"] != "gemini-transcribe-receipt-v1" or meta.get("replay") is not False
+                    or proof["source"] != source or manifest["input"]["sourceUrl"] != url
+                    or any(source[k] != manifest["input"][k] for k in ("sourceId", "date", "mediaSha256"))
+                    or any(source[k] != meta[k] for k in ("windowStart", "windowEnd"))
+                    or manifest["input"]["mediaDurationSeconds"] != source["windowEnd"]
+                    or meta["receiptSha256"] != record["geminiReceiptSha256"]
+                    or meta["receiptSha256"] != sha256_file(receipt)
+                    or any(meta[k] != proof[k] for k in ("model", "modelVersion", "requestSha256", "responseSha256", "audioSha256"))
+                    or meta["audioSha256"] != record["geminiWavSha256"]
+                    or meta["audioSha256"] != sha256_file(run / "source" / "source.wav")
+                    or (layer1 / "raw-gemini.txt").read_bytes() != (text + "\n").encode()
+                    or sha256_file(layer1 / "raw-gemini.txt") != record["geminiTextSha256"]):
+                raise ValueError("identity mismatch")
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            raise StageError("identity", "Gemini 句表、来源或转写证据与本期不符") from exc
 
     def timeline_backend(self) -> str:
         backend = str(self.config["transcription"].get("timelineBackend") or "cohere")
@@ -804,6 +959,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         whisperx: with the gpt-transcribe base the text is aligned when the table is built, so this stage
         has nothing to do; with the timing-pass base it aligns the whisper-1 timing segments (older path).
         """
+        if uses_gemini(record):
+            return "done"
         backend = self.timeline_backend()
         if backend not in ("cohere", "whisperx"):
             return "done"
@@ -832,6 +989,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def crosscheck_args(self, layer1: Path, manifest: dict | None = None) -> list[str]:
         """What a table's per-unit cross-check reads: the recognizer for a text base, the text pass otherwise."""
+        if "gemini" in (manifest or {}).get("input", {}):
+            return []
         text_based = bool((manifest or {}).get("input", {}).get("textBase")) if manifest is not None else self.text_base() == "gpt-transcribe"
         if text_based:
             return ["--crosscheck-raw", str(self.reference_raw(layer1))]
@@ -840,6 +999,15 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def build_candidate(self, record: dict) -> dict:
         run, source = self.source_run(record), record["source"]
         layer1, candidate = run / "layer1", run / "layer1" / "candidate"
+        if uses_gemini(record):
+            from tongxing_production.source.gemini_layer1 import build_candidate
+
+            url, _ = gemini_source(record)
+            try:
+                return build_candidate(wav=run / "source" / "source.wav", raw=layer1 / "gemini.raw.json",
+                                       receipt=layer1 / "gemini.receipt.json", out=candidate, source_url=url)
+            except (OSError, KeyError, ValueError, TypeError) as exc:
+                raise StageError("process", f"Gemini 句表构建失败：{exc}", stageName="拆句") from exc
         backend = self.timeline_backend()
         command = [self.python, str(EXP / "l1_anchor.py"), "build",
                    "--media-sha256", source["sha256"], "--media-duration", repr(source["durationSeconds"]), "--out", str(candidate),
@@ -874,15 +1042,22 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def stage_l1_anchor(self, record: dict) -> str:
         run = self.source_run(record)
-        if not (run / "layer1" / "candidate" / "anchor-manifest.json").is_file():
+        # Rebuild from the immutable response after interruption, even if some derived files exist.
+        if uses_gemini(record) or not (run / "layer1" / "candidate" / "anchor-manifest.json").is_file():
             self.worker(record, T("拆句", "Splitting into sentences"), T("按词时间切成句子", "cutting sentences at the word timings"))
             self.build_candidate(record)
+        if uses_gemini(record):
+            record["geminiTextSha256"] = sha256_file(run / "layer1" / "raw-gemini.txt")
+            self.check_gemini(record, read_json(run / "layer1" / "candidate" / "anchor-manifest.json"),
+                              review_only=True)
         # the table's words are the timeline from here on (aligned text, or the timing pass)
         self.sync_words(run / "layer1" / "candidate" / "anchor-manifest.json", run / "layer1" / "words.json")
         return "done"
 
     def timeline_notes(self, layer1: Path, manifest: dict) -> dict:
         """How the words and the text of this table were made, for the review page and the package (zh, en)."""
+        if "gemini" in manifest["input"]:
+            return l1_review_rows.GEMINI_NOTES
         backend, model = self.timeline_backend(), self.text_pass(layer1)["model"]
         timing = RECOGNIZERS[backend]
         if (manifest.get("input") or {}).get("textBase"):
@@ -920,6 +1095,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
     def english_bindings(self, record: dict, manifest: dict) -> dict:
         """What an English decision is bound to: the table, the media and, when marked, the scripture spans."""
         bindings = {"anchorManifestJsonSha256": json_sha(manifest), "sourceMediaSha256": record["source"]["sha256"]}
+        if uses_gemini(record):
+            bindings["reviewRowsSha256"] = sha256_file(self.source_run(record) / "review" / "english" / "rows.json")
         scripture = read_json(self.source_run(record) / "layer1" / "candidate" / "scripture.json")
         if scripture is not None:
             bindings["scriptureJsonSha256"] = json_sha(scripture)
@@ -929,12 +1106,20 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         run = self.source_run(record)
         candidate, out = run / "layer1" / "candidate", run / "review" / "english"
         self.worker(record, T("准备英文审核页", "Preparing the English review page"), T("切每句的原声", "cutting the original audio for each sentence"))
-        notes = self.timeline_notes(run / "layer1", read_json(candidate / "anchor-manifest.json"))
+        manifest = read_json(candidate / "anchor-manifest.json")
+        if uses_gemini(record):
+            from tongxing_production.source.gemini_layer1 import boundary_hints
+            self.check_gemini(record, manifest, review_only=True)
+            if read_json(candidate / "english-boundaries.json") != boundary_hints(manifest):
+                raise StageError("identity", "句界提示与 Gemini 句表不符")
+        notes = self.timeline_notes(run / "layer1", manifest)
         command = [self.python, str(EXP / "l1_review_rows.py"), "--manifest", str(candidate / "anchor-manifest.json"),
                    "--audio", str(run / "source" / "source.wav"), "--out", str(out), "--file-name", record["source"]["name"],
-                   "--crosscheck", str(candidate / "english-crosscheck.json"), "--fixes-applied", str(candidate / "english-fixes-applied.json"),
                    "--reviewer-edits", str(candidate / "english-edits-applied.json"),
                    "--transcription", notes["zh"], "--transcription-en", notes["en"]]
+        if not uses_gemini(record):
+            command += ["--crosscheck", str(candidate / "english-crosscheck.json"),
+                        "--fixes-applied", str(candidate / "english-fixes-applied.json")]
         for name, flag in (("english-boundaries.json", "--boundaries"), ("english-realign.json", "--realign")):
             if (candidate / name).is_file():
                 command += [flag, str(candidate / name)]
@@ -943,11 +1128,16 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             if (run / "layer1" / "scripture-carry.json").is_file():
                 command += ["--scripture-carry", str(run / "layer1" / "scripture-carry.json")]
         self.step(record, "英文审核数据", command)
+        if uses_gemini(record):
+            record["geminiRows"] = {"anchor": json_sha(manifest), "rows": sha256_file(out / "rows.json")}
         return "done"
 
     def stage_gate_english(self, record: dict) -> str:
         run = self.source_run(record)
         manifest = read_json(run / "layer1" / "candidate" / "anchor-manifest.json")
+        if uses_gemini(record) and record.get("geminiRows") != {
+                "anchor": json_sha(manifest), "rows": sha256_file(run / "review" / "english" / "rows.json")}:
+            raise StageError("identity", "当前 Gemini 句表与英文审核页内容不符")
         data = read_json(run / "review" / "english" / "rows.json")
         data["video"] = "source/episode.mp4" if (run / "source" / "episode.mp4").is_file() else None
         flagged = sum(1 for row in data["rows"] if row["flags"])
@@ -988,12 +1178,38 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                     state=T("等待", "Waiting"))
         return "waiting"
 
+    def check_gemini_handoff(self, record: dict, package: dict, kickoff: dict) -> None:
+        """Verify both applied review decisions and every approved input before reusing a setup."""
+        run, name = self.source_run(record), record["production"]
+        layer1 = run / "layer1"
+        try:
+            if (record.get("rehearsal") or not package or not kickoff
+                    or sha256_file(layer1 / "english-source.json") != record.get("geminiEnglishPackageSha256")
+                    or package["status"] != "ready_for_translation" or package["translationEligible"] is not True
+                    or package["review"]["humanApproval"] is not True or kickoff["humanApproval"] is not True
+                    or kickoff["sourceMediaSha256"] != record["source"]["sha256"]):
+                raise StageError("identity", "Gemini 人工批准缺失或英文包已改变，不能进入翻译")
+            for gate_id, decision_id, path in (
+                    ("l0.decisions", kickoff["decisionId"], self.store.production_dir(name) / "kickoff.json"),
+                    ("l1.english-review", package["review"]["decision"]["decisionId"], layer1 / "english-approval-receipt.json")):
+                outcome = self.store.outcome(name, gate_id, decision_id) or {}
+                if outcome.get("outcome") != "applied" or outcome.get("receiptSha256") != sha256_file(path):
+                    raise StageError("identity", "Gemini 所需的两项审核尚未生效或批准收据已改变")
+            self.check_gemini(record, read_json(layer1 / "anchor-manifest.json"))
+            if sha256_file(run / "source" / "episode.mp4") != record["source"]["sha256"] or any(
+                    sha256_file(self.work_root / ref["path"]) != ref["sha256"] for ref in package["evidence"]):
+                raise StageError("identity", "Gemini 英文包证据已改变")
+        except (KeyError, OSError, ValueError, TypeError) as exc:
+            raise StageError("identity", "Gemini 英文包证据缺失") from exc
+
     def stage_handoff(self, record: dict) -> str:
         run = self.source_run(record)
         package = read_json(run / "layer1" / "english-source.json")
         kickoff = read_json(self.store.production_dir(record["production"]) / "kickoff.json")
         if not package or not kickoff:
             raise StageError("process", "审核已通过但缺少开工记录或英文包", stageName="交接")
+        if uses_gemini(record) and not record.get("rehearsal"):
+            self.check_gemini_handoff(record, package, kickoff)
         locales = kickoff["decisions"]["locales"]
         review_gates.write_json(self.store.production_dir(record["production"]) / "next-step.json", {
             "schemaVersion": "weekly-auto-next-step-v1", "rehearsal": bool(record.get("rehearsal")),
@@ -1050,6 +1266,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def stage_list(self, record: dict) -> list[str]:
         stages = list(STAGES[:-1])
+        if uses_gemini(record):
+            stages.remove("l1.prompt")
+            stages.remove("l1.whisperx")
         if self.to_tracks(record) and self.kickoff(record):
             stages += ["l2.start", "l2.brief", "l2.translate", "l2.audit", "l2.scripture", "l2.speech"]
             for locale in self.kickoff(record)["decisions"]["locales"]:
@@ -1063,6 +1282,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         return stages + ["handoff"]
 
     def run_stage(self, record: dict, stage: str) -> str:
+        if stage in ("l2.brief", "l2.translate") and uses_gemini(record):
+            self.stage_l2_start(record, verify_only=True)
         for prefix in LOCALE_STAGES:
             if stage.startswith(prefix):
                 return getattr(self, "stage_" + prefix.rstrip(".").replace(".", "_"))(record, stage[len(prefix):])
@@ -1141,36 +1362,94 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             stop.set()
             thread.join(timeout=5)
 
-    def stage_l2_start(self, record: dict) -> str:
+    def l2_setup_complete(self, record: dict, locales: list[str], inputs: dict) -> bool:
+        primary = self.locale_run(record, locales[0])
+        try:
+            receipt = read_json(primary / "setup.json") or {}
+            gates = (receipt.get("gates") or {}).get("preflight") or {}
+            if (receipt.get("schemaVersion") != "sentence-first-setup-v1" or receipt.get("ok") is not True
+                    or receipt.get("locales") != locales or receipt.get("primaryLocale") != locales[0]
+                    or self.work_root / receipt.get("run", "") != primary
+                    or any((receipt.get("inputs") or {}).get(key) != value for key, value in inputs.items())):
+                return False
+            for locale in locales:
+                target = self.locale_run(record, locale)
+                decisions = read_json(target / "decisions.json") or {}
+                if (gates.get(locale, {}).get("status") != "pass" or decisions.get("locales") != locales
+                        or decisions.get("primaryLocale") != locales[0] or decisions.get("units") != inputs["units"]
+                        or self.work_root / decisions.get("run", "") != target
+                        or not all((target / name).is_file() for name in ("clip.json", "sentences.jsonl", "slices/slices.json"))):
+                    return False
+                if "timelinePackageSha256" in inputs:
+                    clip = read_json(target / "clip.json")
+                    units = read_json(Path(inputs["anchor"]))["sourceUnits"]
+                    rows = [json.loads(line) for line in (target / "sentences.jsonl").read_text(encoding="utf-8").splitlines()]
+                    delta = clip["mediaStart"] - inputs["windowStart"]
+                    if (clip["media"] != inputs["media"] or clip["anchor"] != inputs["anchor"]
+                            or clip["windowStart"] != inputs["windowStart"] or len(rows) != len(units)
+                            or any(row["sourceUnitId"] != unit["sourceUnitId"] or row["english"] != unit["english"]
+                                   or abs(row["start"] + delta - unit["start"]) > .001
+                                   or abs(row["end"] + delta - unit["end"]) > .001
+                                   for row, unit in zip(rows, units))):
+                        return False
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            return False
+        return True
+
+    def stage_l2_start(self, record: dict, *, verify_only: bool = False) -> str:
         if self.work_root != self.code_root:
             raise StageError("layout", "翻译和配音的脚本按代码所在的检出找运行目录：代码和产物必须在同一个检出里", stageName="建运行目录")
         kickoff, run = self.kickoff(record), self.source_run(record)
+        native = uses_gemini(record)
         locales = kickoff["decisions"]["locales"]
         primary = self.locale_run(record, locales[0])
-        if (primary / "setup.json").is_file():
+        if not native and (primary / "setup.json").is_file():
             return "done"
-        package = read_json(run / "layer1" / "english-source.json")
+        package_path = run / "layer1" / "english-source.json"
+        package = read_json(package_path)
+        if native:
+            self.check_gemini_handoff(record, package, kickoff)
         units = package["units"]
         count = min(len(units), int(record.get("limitUnits") or len(units)))
+        rehearsal = bool(record.get("rehearsal"))
+        anchor, media = run / "layer1" / "anchor-manifest.json", run / "source" / "episode.mp4"
+        inputs = {"anchor": str(anchor), "media": str(media), "windowStart": 0.0, "units": f"0:{count - 1}",
+                  "englishPackage": None if rehearsal else str(package_path)}
+        if native:
+            inputs.update(timelinePackage=str(package_path), timelinePackageSha256=record["geminiEnglishPackageSha256"],
+                          timelineSource="explicit", windowStart=package["source"]["approvedWindow"]["start"])
+            existing = read_json(primary / "setup.json") or {}
+            prior_sha = (existing.get("inputs") or {}).get("timelinePackageSha256")
+            if prior_sha != inputs["timelinePackageSha256"] and (existing or any(
+                    (self.locale_run(record, locale) / artifact).exists()
+                    for locale in locales for artifact in ("clip.json", "clip.wav", "sentences.jsonl"))):
+                raise StageError("identity", "此目录已有不同时间轴，请保留原运行并为当前英文包建立新运行")
+            if self.l2_setup_complete(record, locales, inputs):
+                return "done"
+            if verify_only or existing.get("ok") is True:
+                raise StageError("identity", "三语运行与已批准的 Gemini 英文包不一致")
         title = kickoff["title"]["titles"].get(locales[0]) or kickoff["title"].get("english") or record["production"]
         command = ["start", "--run", primary.name, "--locale", locales[0]]
         for locale in locales[1:]:
             command += ["--share-to", f"{locale}={self.locale_run(record, locale).name}"]
-        command += ["--anchor", run / "layer1" / "anchor-manifest.json", "--media", run / "source" / "episode.mp4",
-                    "--window-start", "0", "--units", f"0:{count - 1}", "--title", title, "--form", "full",
+        command += ["--anchor", anchor, "--media", media,
+                    "--window-start", str(inputs["windowStart"]) if native else "0", "--units", inputs["units"], "--title", title, "--form", "full",
                     "--margin-before", f"{min(1.0, float(units[0]['start'])):.2f}",
                     "--sync" if self.synced(record) else "--no-sync"]
-        rehearsal = bool(record.get("rehearsal"))
         command.append("--publish" if kickoff["decisions"]["publish"] == "production_page" and not rehearsal else "--no-publish")
         package_model = (package.get("transcript") or {}).get("model")
-        if not rehearsal:                                   # a rehearsal package is not approved and would be refused, as it should be
-            command += ["--english-package", run / "layer1" / "english-source.json"]
+        if native:
+            command += ["--timeline-package", package_path, "--pad", "0.25"]
+        elif not rehearsal:                                # a rehearsal package is not approved and would be refused, as it should be
+            command += ["--english-package", package_path]
             if package_model != "whisperx":
                 command += ["--allow-parent-timeline"]
         else:
             command += ["--allow-parent-timeline"]
         self.worker(record, T("建运行目录", "Setting up the run"), T(f"{count} 句 · {len(locales)} 种语言", f"{count} sentences · {len(locales)} languages"))
         self.script(record, "建运行目录", "sfa.py", *command)
+        if native and not self.l2_setup_complete(record, locales, inputs):
+            raise StageError("process", "建目录没有留下与本期输入相符的全语种预检通过收据", stageName="建运行目录")
         return "done"
 
     def stage_l2_brief(self, record: dict) -> str:
@@ -1706,6 +1985,11 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             try:
                 if kind not in ("decisions", "english", "track", "publish", "confirm", "poster"):
                     raise StageError("unsupported", T("这一步还没有接到自动流程", "This step is not handled by the automatic flow yet"))
+                if kind == "english" and uses_gemini(record) and self.gemini_edit_round(record, item):
+                    done("applied", next_stage=T("英文分组或提示已改变，请核对新版", "Check the revised English grouping or flags"))
+                    self.notice(record, "decision.changes_requested", kind=kind, gate_id=gate_id, locale=None,
+                                once=f"regroup:{item['decisionId']}", count=1)
+                    continue
                 if decision["verdict"] == "changes_requested":
                     edits = (decision["payload"].get("edits") or {}) if kind == "english" else {}
                     count = sum(len(edits.get(name) or []) for name in ("replace", "splitBefore", "mergeWithPrevious", "drop"))
@@ -1766,6 +2050,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         alignment pass over the edited text, and units whose edge moved more than the threshold are named."""
         layer1 = self.source_run(record) / "layer1"
         manifest = read_json(candidate_path)
+        if uses_gemini(record):
+            self.check_gemini(record, manifest)
         boundaries = candidate_path.parent / "english-boundaries.json"
         (out / "english-realign.json").unlink(missing_ok=True)
         command = [self.python, str(EXP / "l1_anchor.py"), "revise", "--candidate", str(candidate_path), "--edits", str(edits_path),
@@ -1774,7 +2060,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             command += ["--boundaries", str(boundaries)]
         self.step(record, "应用修改", command)
         applied = read_json(out / "english-edits-applied.json")
-        if not applied["replaced"] or not self.realigns(manifest):
+        if uses_gemini(record) or not applied["replaced"] or not self.realigns(manifest):
             return None
         self.worker(record, T("改字后重新对齐", "Aligning the edited text again"),
                     T(f"{len(applied['replaced'])} 句改了字，整篇重新对齐", f"{len(applied['replaced'])} sentence(s) edited; the whole table is aligned again"))
@@ -1822,6 +2108,36 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         for stage in ("l1.scripture", "l1.rows", "gate.english", "wait.review", "handoff"):
             record["stages"].pop(stage, None)
 
+    def gemini_edit_round(self, record: dict, item: dict) -> bool:
+        """Reject unmappable edits. A new grouping or changed warnings need the revised page first."""
+        from l1_anchor import revise_manifest
+        from tongxing_production.source.gemini_layer1 import boundary_hints
+
+        decision = item["decision"]
+        edits = decision["payload"].get("edits") or {}
+        if not any(edits.values()):
+            return False
+        table = read_json(self.source_run(record) / "layer1" / "candidate" / "anchor-manifest.json")
+        if decision["bindings"] != self.english_bindings(record, table):
+            raise StageError("stale", T("句表在提交后变了", "The transcript changed after the decision was submitted"))
+        self.check_gemini(record, table)
+        try:
+            revised, changes = revise_manifest(table, edits)
+        except (ValueError, SystemExit) as exc:
+            raise StageError("stale", T(
+                "修改不能逐词对应原声，请只做一对一订正。增删词或不明确的修改需要人工定位。",
+                "The edit cannot be mapped to the original words. Use one-for-one corrections. "
+                "Insertions, deletions and ambiguous edits require manual timing.")) from exc
+        if decision["verdict"] != "approved":
+            return False
+        if (changes["splits"] or changes["merges"]
+                or boundary_hints(revised)["units"] != boundary_hints(table)["units"]
+                or any(before["boundary"]["clauseComplete"] != after["boundary"]["clauseComplete"]
+                       for before, after in zip(table["sourceUnits"], revised["sourceUnits"]))):
+            self.rebuild_english(record, item)
+            return True
+        return False
+
     def realign_check_dir(self, record: dict, item: dict) -> Path:
         return self.source_run(record) / "layer1" / "realign-check" / item["decisionId"]
 
@@ -1835,7 +2151,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         candidate = run / "layer1" / "candidate"
         manifest = read_json(candidate / "anchor-manifest.json")
         edits = decision["payload"].get("edits") or {}
-        if not edits.get("replace") or not self.realigns(manifest):
+        if uses_gemini(record) or not edits.get("replace") or not self.realigns(manifest):
             return False
         if decision["bindings"] != self.english_bindings(record, manifest):
             raise StageError("stale", T("句表在提交后变了", "The transcript changed after the decision was submitted"))
@@ -1986,7 +2302,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         record_path = folder / "decisions" / f"{item['decisionId']}.json"
         prepared = self.realign_check_dir(record, item)
         try:
-            if (prepared / "english-realign.json").is_file():          # realign_round aligned these edits already
+            native = uses_gemini(record)
+            if not native and (prepared / "english-realign.json").is_file():  # realign_round aligned these edits already
                 for name in CANDIDATE_FILES:
                     (layer1 / name).unlink(missing_ok=True)
                     if (prepared / name).is_file():
@@ -1994,18 +2311,26 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             else:
                 self.revise_english(record, candidate / "anchor-manifest.json", edits_path, layer1)
             self.sync_words(layer1 / "anchor-manifest.json", layer1 / "words.json")
-            timing_model = {"whisperx": "whisperx", "cohere": "cohere"}.get(
-                self.timeline_backend(), self.config["transcription"]["timingModel"])
-            text = self.text_pass(layer1)
+            if native:
+                self.check_gemini(record, read_json(layer1 / "anchor-manifest.json"))
+                timing_model = GEMINI_ROUTE
+                text = {"text": layer1 / "raw-gemini.txt", "model": GEMINI_ROUTE}
+            else:
+                timing_model = {"whisperx": "whisperx", "cohere": "cohere"}.get(
+                    self.timeline_backend(), self.config["transcription"]["timingModel"])
+                text = self.text_pass(layer1)
+            upload = run / "source" / ("source.wav" if native else "sermon-upload.mp3")
             command = [self.python, str(EXP / "l1_english_source.py"), "--anchor", str(layer1 / "anchor-manifest.json"),
                        "--words", str(layer1 / "words.json"), "--raw-text", str(text["text"]),
-                       "--upload", str(run / "source" / "sermon-upload.mp3"), "--media", str(run / "source" / "episode.mp4"),
+                       "--upload", str(upload), "--media", str(run / "source" / "episode.mp4"),
                        "--review-csv", str(layer1 / "english-review.csv"), "--decision", str(record_path),
                        "--authority", "config/weekly-sermon-auto.json#authorizations.pageDecisions",
                        "--root", str(self.work_root), "--out", str(layer1 / "english-source.json"),
                        "--timing-model", timing_model, "--timing-note", self.timeline_notes(layer1, manifest)["zh"],
                        "--text-model", text["model"]]
             summary = json.loads(self.step(record, "英文来源包", command + (["--rehearsal"] if record.get("rehearsal") else [])).strip().splitlines()[-1])
+            if native:
+                record["geminiEnglishPackageSha256"] = sha256_file(layer1 / "english-source.json")
         except StageError as exc:
             raise StageError("process", exc.message) from exc
         if self.to_tracks(record):
@@ -2241,6 +2566,7 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("--production")
     reconcile = commands.add_parser("reconcile", help="settle a paid request whose result was unknown")
     reconcile.add_argument("--production", required=True)
+    reconcile.add_argument("--entry-id", help="Gemini request SHA-256 to reconcile")
     reconcile.add_argument("--outcome", choices=("charged", "not_charged"), required=True)
     rebuild = commands.add_parser("rebuild-english", help="rebuild the sentence table (with machine fixes) and reopen its review")
     rebuild.add_argument("--production", required=True)
@@ -2281,14 +2607,22 @@ def main(argv=None) -> int:
         record = driver.advance(args.production, retry=getattr(args, "retry", False))
     elif args.command == "reconcile":
         record = driver.store.production(args.production)
-        budget = driver.budget(record)
-        for entry in budget.unknown():
-            if entry["production"] == args.production:
-                budget.close(entry["id"], "settled" if args.outcome == "charged" else "released",
-                             entry["reservedUsd"] if args.outcome == "charged" else None)
-        driver.log(args.production, "budget.reconciled", outcome=args.outcome)
+        if uses_gemini(record):
+            driver.reconcile_gemini(record, charged=args.outcome == "charged", entry_id=args.entry_id)
+            driver.log(args.production, "budget.reconciled", outcome=args.outcome, entryId=args.entry_id)
+        else:
+            if args.entry_id:
+                raise SystemExit("--entry-id 只用于 Gemini 对账")
+            budget = driver.budget(record)
+            for entry in budget.unknown():
+                if entry["production"] == args.production:
+                    budget.close(entry["id"], "settled" if args.outcome == "charged" else "released",
+                                 entry["reservedUsd"] if args.outcome == "charged" else None)
+            driver.log(args.production, "budget.reconciled", outcome=args.outcome)
     elif args.from_last_request:
         record = driver.store.production(args.production)
+        if uses_gemini(record) and record.get("geminiEnglishPackageSha256"):
+            raise SystemExit("已有批准的 Gemini 英文包，需建立新运行")
         folder = driver.store.gate_dir(args.production, "l1.english-review") / "decisions"
         requests = [read_json(path) for path in sorted(folder.glob("*.json"))]
         requests = [item for item in requests if item["decision"]["verdict"] == "changes_requested"]
@@ -2300,10 +2634,15 @@ def main(argv=None) -> int:
     else:  # rebuild-english
         record = driver.store.production(args.production)
         layer1 = driver.source_run(record) / "layer1"
+        if uses_gemini(record):
+            if args.fixes or record.get("geminiEnglishPackageSha256"):
+                raise SystemExit("Gemini 仅支持在英文包批准前通过审核页修改")
+            driver.check_gemini(record, read_json(layer1 / "candidate" / "anchor-manifest.json"),
+                                review_only=True)
         if args.fixes:
             shutil.copyfile(args.fixes, layer1 / "english-fixes.json")
         shutil.rmtree(layer1 / "candidate", ignore_errors=True)
-        for stage in ("l1.anchor", "l1.rows", "gate.english", "wait.review", "handoff"):
+        for stage in ("l1.anchor", "l1.scripture", "l1.rows", "gate.english", "wait.review", "handoff"):
             record["stages"].pop(stage, None)
         driver.save(record)
         record = driver.advance(args.production)

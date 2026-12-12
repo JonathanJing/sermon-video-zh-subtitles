@@ -36,8 +36,8 @@ SCRIPTURE = re.compile(r"\b(?:chapter|verse|chapters|verses)\s+\w+", re.I)
 
 def slice_wav(source: wave.Wave_read, start: float, end: float, target: Path) -> None:
     rate = source.getframerate()
-    first = max(0, int(start * rate))
-    last = min(source.getnframes(), int(end * rate))
+    first = max(0, round(start * rate))
+    last = min(source.getnframes(), round(end * rate))
     source.setpos(first)
     data = source.readframes(max(0, last - first))
     with wave.open(str(target), "wb") as out:
@@ -60,6 +60,33 @@ TRANSCRIPTION_EN = ("gpt-transcribe gives the text, local Cohere forced alignmen
 BOUNDARY = {"seam": "两段对齐的交界", "low_edge_score": "首尾词对齐分数低", "no_pause": "边界处没有停顿"}
 BOUNDARY_EN = {"seam": "where two alignment passes meet", "low_edge_score": "first or last word aligned with a low score",
                "no_pause": "no pause at the boundary"}
+GEMINI_NOTES = {
+    "zh": "Gemini Transcribe 1 逐字稿和原生词时间，已在本地检查句界。没有第二路识别核对，请留意标记句和前后文。",
+    "en": "Gemini Transcribe 1 provided the verbatim text and word times. Boundaries were checked locally. "
+          "There was no second transcription. Check the flagged sentences in context.",
+}
+GEMINI_HINTS = {
+    "gemini_large_trim": ("句尾缩短超过 300 毫秒，请听原声", "End trimmed by over 300 ms. Check the recording."),
+    "gemini_consonant": ("已补入疑似尾辅音，核对下一词起音", "Possible final consonant restored. Check the next onset."),
+    "gemini_recovered_tail": ("已补入疑似尾音或音节，请核对发音是否完整", "Possible final sound or syllable restored. Check the full word."),
+    "gemini_uncertain_release": ("句尾后另有擦音，请核对归属", "Check the hiss after the cut against the final word."),
+    "gemini_background": ("句尾有持续背景声，请复听完整停顿", "Steady background sound. Listen through the pause."),
+    "gemini_timing_drift": ("有声空档前词时间疑似压缩，请整段复听", "Possibly compressed word times before an audio gap. Listen to the full passage."),
+    "gemini_zero_duration_repeat": ("重复词缺少有效时长，仅供复听，须人工定位后再批准", "Repeated word with no duration. Review only. Manual timing required before approval."),
+    "gemini_weak_tail": ("尾音位置不明确", "Uncertain ending"),
+    "gemini_extended_tail": ("尾音延长，请听原声", "Continued speech after the last word. Check the recording."),
+    "gemini_breath": ("句尾疑似换气，请复听尾辅音", "Possible breath after speech. Check the final consonant."),
+    "gemini_shifted_onset": ("首词起点已移至停顿后，请复听", "Onset moved past a pause. Check the first word."),
+    "gemini_leading": ("检查首词起音", "Check the first word's onset"),
+    "gemini_audio_gap": ("有声片段没有对应的词时间", "Audio without timed words"),
+    "gemini_long": ("长句缺少可靠切点", "No reliable break in a long sentence"),
+    "gemini_fast": ("语速异常", "Unusual speech rate"),
+    "gemini_repetition": ("重复片段", "Repeated passage"),
+    "gemini_negation": ("请核对重复出现的否定词", "Check repeated negation"),
+    "gemini_name": ("核对专名", "Check a proper name"),
+}
+BOUNDARY.update({key: pair[0] for key, pair in GEMINI_HINTS.items()})
+BOUNDARY_EN.update({key: pair[1] for key, pair in GEMINI_HINTS.items()})
 
 
 def scripture_view(scripture: dict, manifest_sha: str, carried: dict | None = None) -> dict:
@@ -161,6 +188,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    if "gemini" in manifest.get("input", {}):
+        args.transcription, args.transcription_en = GEMINI_NOTES["zh"], GEMINI_NOTES["en"]
     load = lambda path: json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else None
     scripture = load(args.scripture)
     view = None

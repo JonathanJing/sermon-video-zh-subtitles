@@ -46,29 +46,22 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
+# Keep this script usable as a standalone command in the deployment worktree.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "production" / "src"))
+from tongxing_production.source.english_boundaries import (  # noqa: E402,F401
+    ABBREVIATIONS, BOOKS, CLOSERS, END, INITIALS, TITLE, binds_forward, closes, not_an_end,
+)
+
 NORMAL = re.compile(r"[^0-9a-z']")
-CLOSERS = "\"'”’)]}"
-END = (".", "?", "!")
 TEXT_SOURCE = ("timing-pass recognizer text (whisper-1 or Cohere segments), assigned per word inside its own pause "
                "segment; gpt-transcribe is the independent text cross-check and only feeds correction rules")
 # The aligners' token rule (tools/ops/cohere_align_runtime.py, whisperx_align_runtime.py): a text
 # word must hold at least one such token, or the aligner has nothing to time.
 TOKEN = re.compile(r"[a-z0-9]+(?:['’][a-z0-9]+)?", re.I)
 ALNUM = re.compile(r"[0-9A-Za-z]")
-# A period inside these is not a sentence end: the multi-dot list of source/mfa_alignment.py.
-ABBREVIATIONS = frozenset((
-    "a.d.", "b.c.", "b.c.e.", "c.e.", "u.s.", "u.k.", "u.n.", "e.g.", "i.e.", "vs.", "etc.", "a.m.", "p.m.",
-    "ph.d.", "jr.", "sr.", "dr.", "mr.", "mrs.", "ms.", "st.", "rev.", "prof.", "cf.",
-))
-TITLE = re.compile(r"(?:Dr|Mr|Mrs|Ms|St|Rev|Prof|Jr|Sr|Gen|Sen|Gov|Lt|Col|Capt|Sgt|Fr|Pr)\.", re.I)
-INITIALS = re.compile(r"\.?(?:[A-Z]\.)+")
-# Book abbreviations, only before a number ("Rom. 8", "Matt. 5:3").
-BOOKS = frozenset(("gen", "ex", "exod", "lev", "num", "deut", "josh", "judg", "sam", "kgs", "chr", "neh", "esth",
-                   "ps", "psa", "prov", "eccl", "isa", "jer", "lam", "ezek", "dan", "hos", "mic", "hab", "zech",
-                   "mal", "matt", "mk", "lk", "jn", "rom", "cor", "gal", "eph", "phil", "col", "thess", "tim",
-                   "tit", "philem", "heb", "jas", "pet", "jud", "rev"))
 CONJUNCTIONS = frozenset(("and", "but", "so", "because", "or", "then", "which", "that", "when", "if", "who",
                           "where", "while", "though", "although", "until", "unless", "since"))
 MIN_CUT_WORDS = 2
@@ -123,23 +116,6 @@ def word_texts(words: list[dict], segments: list[dict]) -> list[str]:
                 texts[idx[i1 + k]] = tokens[j1 + k]
             previous_end = j1 + n
     return [t if t else w["text"] for t, w in zip(texts, words)]
-
-
-def binds_forward(token: str) -> bool:
-    """A title or an initial belongs with the word after it ("Dr. Smith", "C. S. Lewis", "the U.S. church")."""
-    bare = token.rstrip(CLOSERS)
-    return bool(TITLE.fullmatch(bare) or (INITIALS.fullmatch(bare) and bare != "I."))
-
-
-def not_an_end(token: str, following: str | None = None) -> bool:
-    bare = token.rstrip(CLOSERS)
-    if binds_forward(bare) or bare.lower() in ABBREVIATIONS:
-        return True
-    return bool(following and following[:1].isdigit() and bare.lower().rstrip(".") in BOOKS)
-
-
-def closes(text: str, following: str | None = None) -> bool:
-    return text.rstrip(CLOSERS).endswith(END) and not not_an_end(text, following)
 
 
 def cut_score(words: list[dict], i: int) -> float:
@@ -604,7 +580,7 @@ def build(args) -> dict:
     return summary
 
 
-def split_units(units: list[dict], splits: list[dict]) -> list[dict]:
+def split_units(units: list[dict], splits: list[dict], *, native_words: bool = False) -> list[dict]:
     """Cut units before the named word, in place: the first piece keeps the id, the next ones are `<id>.2`, `<id>.3`.
 
     Used to give each scripture verse its own unit (docs/design/l1-scripture-alignment.zh.md). The
@@ -626,13 +602,18 @@ def split_units(units: list[dict], splits: list[dict]) -> list[dict]:
         unit = units[position]
         tokens, words = unit["english"].split(), unit["words"]
         cuts = sorted(set(wanted[unit_id]))
-        if len(tokens) != len(words):
+        if not native_words and len(tokens) != len(words):
             raise SystemExit(f"edits: {unit_id} text does not have one token per word; cannot split it")
         if cuts[0] < 1 or cuts[-1] > len(words) - 1:
             raise SystemExit(f"edits: split of {unit_id} must leave words on both sides")
         pieces = []
         for number, (lo, hi) in enumerate(zip([0, *cuts], [*cuts, len(words)]), start=1):
-            text = " ".join(tokens[lo:hi])
+            if native_words:
+                # A single whitespace token can span several Gemini words.
+                from tongxing_production.source.gemini_layer1 import join_words
+                text = join_words(words[lo:hi])
+            else:
+                text = " ".join(tokens[lo:hi])
             pieces.append({**json.loads(json.dumps(unit)), "sourceUnitId": unit_id if number == 1 else f"{unit_id}.{number}",
                            "english": text, "words": words[lo:hi], "start": words[lo]["start"], "end": words[hi - 1]["end"],
                            "boundary": {"pauseAfterSeconds": 0.0, "clauseComplete": text.rstrip(CLOSERS).endswith(END)}})
@@ -644,20 +625,38 @@ def split_units(units: list[dict], splits: list[dict]) -> list[dict]:
 
 def revise_manifest(manifest: dict, edits: dict) -> tuple[dict, dict]:
     """Apply the reviewer's edits to the candidate they reviewed. Returns (revised manifest, record)."""
+    native = "gemini" in manifest.get("input", {})
+    if native:
+        from tongxing_production.source.gemini_layer1 import join_words, revise_words, validate_manifest
+        validate_manifest(manifest)
     units = json.loads(json.dumps(manifest["sourceUnits"]))
     index = {unit["sourceUnitId"]: unit for unit in units}
     order = [unit["sourceUnitId"] for unit in units]
     replaced = []
     for unit_id, text in (edits.get("replace") or {}).items():
         unit = index.get(unit_id)
-        text = tidy(str(text))
+        text = str(text).strip() if native else tidy(str(text))
         if unit is None or not text:
             raise SystemExit(f"edits: bad replacement for {unit_id}")
         if text != unit["english"]:
             replaced.append({"sourceUnitId": unit_id, "before": unit["english"], "after": text})
-            unit["english"] = text
+            if native:
+                revise_words(unit, text)
+            else:
+                unit["english"] = text
             unit["boundary"]["clauseComplete"] = text.rstrip(CLOSERS).endswith(END)
-    split = split_units(units, edits.get("splitBefore") or [])
+    cuts = list(edits.get("splitBefore") or [])
+    if native and replaced and not any(edits.get(k) for k in ("mergeWithPrevious", "splitBefore", "drop")):
+        # Adding a sentence end inside a row can split it only at an existing word edge.
+        for before, after in zip(manifest["sourceUnits"], units):
+            for i, (old, new) in enumerate(zip(before["words"], after["words"])):
+                if old["text"] == new["text"] or i + 1 == len(after["words"]):
+                    continue
+                following = after["words"][i + 1]
+                if (following["before"] and closes(new["text"], following["text"])
+                        and not closes(old["text"], following["text"])):
+                    cuts.append({"sourceUnitId": after["sourceUnitId"], "word": i + 1})
+    split = split_units(units, cuts, native_words=native)
     index = {unit["sourceUnitId"]: unit for unit in units}
     order = [unit["sourceUnitId"] for unit in units]
     dropped = set(edits.get("drop") or [])
@@ -674,6 +673,21 @@ def revise_manifest(manifest: dict, edits: dict) -> tuple[dict, dict]:
             groups.append([previous, unit_id])
     units, merged = merge_groups(units, groups, dropped)
     revised = {**manifest, "counts": {**manifest["counts"], "sourceUnits": len(units)}, "sourceUnits": units}
+    if native:
+        evidence = dict(manifest["input"]["gemini"])
+        if dropped:
+            evidence["droppedWordIds"] = [*evidence.get("droppedWordIds", []),
+                                          *(word["wordId"] for uid in order if uid in dropped for word in index[uid]["words"])]
+        revised["input"] = {**manifest["input"], "gemini": evidence}
+        for unit in units:
+            unit["english"] = join_words(unit["words"])
+            unit["sourceWordIds"] = [w["wordId"] for w in unit["words"]]
+            unit["boundary"].setdefault("basis", "review_regrouped")
+            unit["boundary"]["clauseComplete"] = unit["english"].rstrip(CLOSERS).endswith(END)
+            if "durationSeconds" in unit:
+                unit["durationSeconds"] = round(unit["end"] - unit["start"], 3)
+        revised["counts"]["sourceWords"] = sum(len(unit["words"]) for unit in units)
+        validate_manifest(revised)
     record = {"candidateAnchorManifestJsonSha256": json_sha(manifest),
               "revisedAnchorManifestJsonSha256": json_sha(revised),
               "replaced": replaced, "splits": split, "merges": merged, "dropped": sorted(dropped)}
@@ -683,7 +697,10 @@ def revise_manifest(manifest: dict, edits: dict) -> tuple[dict, dict]:
 def revise(args) -> dict:
     manifest = json.loads(args.candidate.read_text(encoding="utf-8"))
     edits = json.loads(args.edits.read_text(encoding="utf-8"))
-    revised, record = revise_manifest(manifest, edits)
+    try:
+        revised, record = revise_manifest(manifest, edits)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     summary = write_outputs(args.out, revised)
     (args.out / "english-edits-applied.json").write_text(
         json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -691,7 +708,11 @@ def revise(args) -> dict:
     source = crosscheck_chunks(args)
     if source:
         write_crosscheck(args.out, revised["sourceUnits"], summary["anchorManifestJsonSha256"], source)
-    if args.boundaries and args.boundaries.exists():         # the time-based hints follow the words into the new units
+    if "gemini" in revised.get("input", {}):
+        from tongxing_production.source.gemini_layer1 import boundary_hints
+        (args.out / "english-boundaries.json").write_text(
+            json.dumps(boundary_hints(revised), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    elif args.boundaries and args.boundaries.exists():         # the time-based hints follow the words into the new units
         hints = json.loads(args.boundaries.read_text(encoding="utf-8"))
         summary["boundaryHints"] = write_boundaries(args.out, revised, {key: hints.get(key, []) for key in ("seams", "lowScoreWords")},
                                                     hints.get("source", args.boundaries.name))
