@@ -1,0 +1,5 @@
+stage	status	elapsedSeconds
+google_transcription	pass	15.413
+baseline	pass	1.601
+candidate	pass	2.242
+offline_qa	pass	1.807

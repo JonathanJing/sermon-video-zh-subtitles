@@ -1,0 +1,9 @@
+{
+  "startedAt": "2026-12-11T22:59:49.251+00:00",
+  "endedAt": "2026-12-11T23:00:10.634+00:00",
+  "status": "candidate_verified_below_target",
+  "exitCode": 0,
+  "qualityTargetMet": false,
+  "humanApproval": false,
+  "productionEligible": false
+}
