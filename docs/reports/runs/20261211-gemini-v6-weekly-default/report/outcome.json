@@ -1,0 +1,12 @@
+{
+  "status": "weekly_default_active_with_known_legacy_failure",
+  "deliveryType": "test",
+  "exitCode": 1,
+  "startedAt": "2026-12-12T02:25:56Z",
+  "endedAt": "2026-12-12T02:36:28+00:00",
+  "productionRunStarted": false,
+  "humanApproval": false,
+  "failedStages": {
+    "legacyOpenAiReconcile": "Pre-existing cross-week fixture failure on pinned runtime"
+  }
+}
