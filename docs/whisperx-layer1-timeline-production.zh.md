@@ -1,8 +1,8 @@
-# WhisperX Layer 1 时间轴：生产默认、批准与首次生产测试
+# WhisperX Layer 1 时间轴的批准与生产测试
 
-**先识别英文包。** [周更指南](weekly-auto-production.zh.md)中使用 `gemini_native_word_offsets` 的英文包直接交给逐句配音。不要对它执行本页的转写、强制对齐或时间轴回退命令。
+**先识别英文包。** 2026-12-19 起，[周更驱动](weekly-auto-production.zh.md)对指定 Drive 文件夹中新接收的单讲员正式证道默认使用 Gemini Transcribe 1 v6（en-US）。凡标记为 `gemini_native_word_offsets` 的已审英文包，直接交给逐句配音。以下转写、强制对齐及回退命令仅适用于原先采用独立对齐的运行和其他管线。
 
-状态：`weekly_auto_deployed_20261128_test_passed_v3_pending_real_run`。生产工具、真实候选包、结构门禁、`prepare_clip` 消费验证和人工批准均已完成；逐句优先生产路线的默认时间轴已切到强制对齐的批准包，周六 Drive 自动流程也在英文表前接入（生产 worktree `d8460c90`，2026-11-27 部署）。**2026-11-28 的第一次真实周六自动运行已通过并发布**（[复盘](reports/runs/20261128-weekly-auto/RETROSPECTIVE.md)：英文表审核页开出时 WhisperX 词级时间已完成）。仍未验证：2026-12-08 起的 v3 上下文窗口与 `timeline-listening.json` 批准门、以及 `textBase=gpt-transcribe` 的 Cohere 周六默认路线都还没有真实音频运行；2026-12-07 之前生成的 v2 候选要用 v3 重新生成。
+历史状态（2026-12-08）：`weekly_auto_deployed_20261128_test_passed_v3_pending_real_run`。生产工具、真实候选包、结构门禁、`prepare_clip` 消费验证和人工批准均已完成；逐句优先生产路线的默认时间轴已切到强制对齐的批准包，周六 Drive 自动流程也在英文表前接入（生产 worktree `d8460c90`，2026-11-27 部署）。**2026-11-28 的第一次真实周六自动运行已通过并发布**（[复盘](reports/runs/20261128-weekly-auto/RETROSPECTIVE.md)：英文表审核页开出时 WhisperX 词级时间已完成）。仍未验证：2026-12-08 起的 v3 上下文窗口与 `timeline-listening.json` 批准门、以及 `textBase=gpt-transcribe` 的 Cohere 周六默认路线都还没有真实音频运行；2026-12-07 之前生成的 v2 候选要用 v3 重新生成。
 
 **2026-12-08 起（生产者 `<aligner>-timeline-v3`，即 `cohere-timeline-v3` / `whisperx-timeline-v3`）**：对齐窗口带上下文、听审页逐句按新边界精确切片、批准只接受听审页导出的 `timeline-listening.json`；English Source Package 模式和 `--anchor-manifest` 模式、Cohere 与 WhisperX 两个对齐器都一样，见下文[对齐窗口](#对齐窗口2026-12-08-起)与[检查与听审](#2-检查与听审)。11-08 的批准包是 v1 产物，身份冻结、不重跑。2026-12-07 用 v2 生成、还没批准的候选（11-08 的 `layer1-cohere`、12-02 播客的 `layer1-cohere`）没有新听审页、也导不出听审文件，批准前要用 v3 重新生成（本地对齐，不花 API 费用；时间会因上下文窗口而变，所以本来就要重听）。
 
@@ -12,7 +12,7 @@
 
 ## 自动生产（weekly-auto）
 
-周六 18:00 的 Drive 自动流程默认用本地 Cohere，2026-12-08 起英文文本以 `gpt-transcribe` 为底（DEV-L1-005）：`l1.transcribe` 先用 `experiments/sentence-first-agent/l1_cohere.py` 对 `source.wav` 做本地转写，写 `raw-cohere.json` 与 `words.json`，再跑付费的 `gpt-transcribe` 文本遍（`--reference-raw raw-cohere.json`，每块在 Cohere 词界切开）；`l1.anchor` 先用 `l1_anchor.py base` 把文本铺到 Cohere 的词时间上（`raw-text-base.json`），再用同一个对齐器带上下文窗口把这份文本强制对齐（`raw-aligned.json`），最后在对齐后的时间上拆句（DEV-L1-006），Cohere 自己的识别只做逐句文字核对，并写出边界可疑提示 `english-boundaries.json`（DEV-L1-007）。`l1.whisperx` 阶段（阶段 ID 未改）在 Cohere 路线下只补跑缺失的 Cohere 转写。**英文表审核页看到的时间就是这份对齐时间，批准英文表即批准这份时间轴**，不需要再单独批一次；审核时改了英文且有替换，批准后会对改后的文本重新对齐，句子边界移动超过 `realignReviewSeconds`（默认 0.3 秒）时只把移动的句子标出来重开审核。**付费的 whisper-1 timing 遍已不再执行**（`transcription.timingModel` 仅保留给回退路径和成本估算）。
+旧双遍路线默认用本地 Cohere，2026-12-08 起英文文本以 `gpt-transcribe` 为底（DEV-L1-005）：`l1.transcribe` 先用 `experiments/sentence-first-agent/l1_cohere.py` 对 `source.wav` 做本地转写，写 `raw-cohere.json` 与 `words.json`，再跑付费的 `gpt-transcribe` 文本遍（`--reference-raw raw-cohere.json`，每块在 Cohere 词界切开）；`l1.anchor` 先用 `l1_anchor.py base` 把文本铺到 Cohere 的词时间上（`raw-text-base.json`），再用同一个对齐器带上下文窗口把这份文本强制对齐（`raw-aligned.json`），最后在对齐后的时间上拆句（DEV-L1-006），Cohere 自己的识别只做逐句文字核对，并写出边界可疑提示 `english-boundaries.json`（DEV-L1-007）。`l1.whisperx` 阶段（阶段 ID 未改）在 Cohere 路线下只补跑缺失的 Cohere 转写。**英文表审核页看到的时间就是这份对齐时间，批准英文表即批准这份时间轴**，不需要再单独批一次；审核时改了英文且有替换，批准后会对改后的文本重新对齐，句子边界移动超过 `realignReviewSeconds`（默认 0.3 秒）时只把移动的句子标出来重开审核。**付费的 whisper-1 timing 遍已不再执行**（`transcription.timingModel` 仅保留给回退路径和成本估算）。
 
 - 文本底稿：`transcription.textBase` 默认 `gpt-transcribe`；设为 `timing-pass` 退回旧路线（直接用对齐器自己的识别文本，`gpt-transcribe` 只做第二遍核对）。`gpt-transcribe` 底稿不能配 `timelineBackend=whisper-1`（没有本地强制对齐），配置错时阶段直接失败。2026-12-08 之前开始的运行仍读它们当时写下的文本遍文件，不重跑。
 - 配置：`config/weekly-sermon-auto.json` 的 `transcription.timelineBackend` 默认 `cohere`；设为 `whisperx`（WhisperX 对齐 `gpt-transcribe` 文本，逐句核对改用付费的 whisper-1 timing 遍）或 `whisper-1`（原样使用 timing 遍，须同时把 `textBase` 设为 `timing-pass`）可回滚。
@@ -23,7 +23,7 @@
 
 ## 默认规则（2026-11-27 起）
 
-逐句优先生产路线的默认时间轴是 **WhisperX 强制对齐的批准包**，不是父包的 `whisper-1` 时间轴：
+使用旧父包的逐句优先运行默认选择 **WhisperX 强制对齐的批准包**。
 
 - `sfa.py start` 传父 `--english-package` 时，自动寻找同一期目录下的 `layer1-whisperx/english-source.approved.json`（默认 sibling；也兼容 `<layer1>/layer1-whisperx/`）；找到就用它填 anchor/media/window/英文包。
 - 没有批准包时 **fail closed**，提示先生成/听审/批准；不会静默退回父时间轴。自动选中前会核对批准包的 `evidence` 是否绑定当前父包 SHA-256，不同期或旧包会被拒绝。

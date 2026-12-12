@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "weekly-sermon-auto-config-v1",
+  "schemaVersion": "weekly-sermon-auto-config-v2",
   "route": "sentence-first-agent",
   "deliveryType": "four_layer_release",
   "source": {
@@ -33,6 +33,10 @@
     "posterCandidates": 2
   },
   "transcription": {
+    "formalDefault": {
+      "route": "gemini-transcribe-1",
+      "fromSaturday": "2026-12-19"
+    },
     "gemini": {
       "languageCodes": ["en-US"]
     },

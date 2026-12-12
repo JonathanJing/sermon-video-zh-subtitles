@@ -11,7 +11,9 @@
 
 ## Layer 1 单讲员 Drive 周更
 
-[周更驱动](weekly-auto-production.zh.md)按正式生产日期绑定路线。2026-12-12 对应 12 月 13 日证道，仅本期授权 Google 上传及付费。整段原声向 `gemini-transcribe-1` 请求一次，使用 `en-US`、`VERBATIM` 和原生词时间，再由 v6 本地处理断句和时间轴。此路线上不调用其他 ASR、强制对齐模型或下述机器裁判。费用结果未知时先在原 Google 项目账本对账。英文表仍须人工批准，Layer 2 策略不变。
+自 2026-12-19 起，[周更驱动](weekly-auto-production.zh.md)对指定 Drive 文件夹中新接收的单讲员正式证道默认使用 Gemini Transcribe 1。生产机的持续授权仅覆盖该文件夹和指定 Google 项目，直至取消。2026-12-12 使用原单期授权，已建档任务保留冻结路线。其他来源、播客和演练不在持续授权范围内。
+
+每期上传整段原声，向 `gemini-transcribe-1` 请求一次，使用 `en-US`、`VERBATIM` 和原生词时间。v6 在本地断句并调整时间轴。Layer 1 不调用其他 ASR、强制对齐模型或机器裁判。授权缺失或[项目预算](weekly-run-profile.zh.md)不足时停止派发，费用未知时先在原项目账本对账，不自动切换模型。开工和英文表仍须人工批准，Layer 2 策略不变。
 
 ## Layer 1 英文机器裁判：OpenAI API 或 Claude CLI（Opus 5.5）
 
