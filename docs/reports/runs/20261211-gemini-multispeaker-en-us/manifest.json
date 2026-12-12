@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-multispeaker-en-us",
+  "runs": [
+    {
+      "label": "paid-report",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-multispeaker-20261211/paid-report",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "paid-report",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 299,
+      "truncated": false,
+      "sha256": "b95757ac8fa2891515fae57ff7f6d7621e9696373a2da350fb08aed3522404f4",
+      "redactions": {}
+    },
+    {
+      "run": "paid-report",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 12772,
+      "truncated": false,
+      "sha256": "9b823d88749cc8405adf3edef5b2dfa7e95f8aa2fca67eba295c03638ddea650",
+      "redactions": {}
+    },
+    {
+      "run": "paid-report",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 88,
+      "truncated": false,
+      "sha256": "1c99dab62131d8d14025b494438200ae2274b752467e9a8f177f61f5fc0f4a8b",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

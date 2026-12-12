@@ -1,0 +1,10 @@
+{
+  "deliveryType": "test",
+  "status": "two_clips_scored_multi_speaker_production_not_enabled",
+  "startedAt": "2026-12-12T03:03:14Z",
+  "endedAt": "2026-12-12T03:09:30.486+00:00",
+  "exitCode": 0,
+  "productionRunStarted": false,
+  "humanApproval": false,
+  "productionCandidateGenerated": false
+}
