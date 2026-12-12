@@ -126,6 +126,13 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def reminder_record(entry) -> tuple[int, str | None]:
+    """(how many reminders went out, when the last one did). Older records only counted."""
+    if isinstance(entry, dict):
+        return int(entry.get("count", 0)), entry.get("lastAt")
+    return int(entry or 0), None
+
+
 def json_sha(value) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -500,7 +507,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         if delivered or attempt >= MAX_NOTICE_ATTEMPTS:
             outbox.pop(key, None)
         else:
-            outbox[key] = {**{name: built[name] for name in ("event", "level", "title", "body", "url", "email")}, "attempts": attempt}
+            outbox[key] = {**{name: built.get(name) for name in ("event", "level", "title", "body", "url", "email", "link", "stage")},
+                           "attempts": attempt}
         self.log(record["production"], "notice", key=key, level=built["level"], delivered=delivered,
                  channels=record["notices"][key]["channels"], attempt=attempt)
 
@@ -1352,13 +1360,14 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 continue
             opened = dt.datetime.fromisoformat(gate["openedAt"])
             key = gate["gateId"] if gate["revision"] == 1 else f"{gate['gateId']}#r{gate['revision']}"      # a new version waits anew
-            sent = record.setdefault("reminders", {}).get(key, 0)
-            if notices.reminder_due(gate["kind"], opened, now, sent):
+            sent, last_at = reminder_record(record.setdefault("reminders", {}).get(key))
+            if notices.reminder_due(gate["kind"], opened, now, sent,
+                                    last_sent_at=dt.datetime.fromisoformat(last_at) if last_at else None):
                 waited = int((now - opened).total_seconds() // 60)
                 self.notice(record, "gate.reminder", kind=gate["kind"], gate_id=gate["gateId"], locale=gate.get("locale"),
                             once=f"reminder:{gate['gateId']}:{gate['revision']}:{sent + 1}",   # every half hour is a new reply
                             waited=f"{waited} 分钟" if waited < 120 else f"{waited // 60} 小时")
-                record["reminders"][key] = sent + 1
+                record["reminders"][key] = {"count": sent + 1, "lastAt": now.isoformat(timespec="seconds")}
         reworking = [gate["title"] for gate in waiting if gate["state"] in ("changes_requested", "stale")]
         self.worker(record, T("等修改后重出", "Waiting for the revised version") if reworking and len(reworking) == len(waiting) else T("等待审核", "Waiting for review"),
                     T("、".join(gate["title"] + (f"（{locale_name(gate['locale'])}）" if gate.get("locale") else "") for gate in waiting),

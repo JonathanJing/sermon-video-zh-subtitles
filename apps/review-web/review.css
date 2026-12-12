@@ -58,7 +58,7 @@ html[data-lang="en"] body { font-family: -apple-system, BlinkMacSystemFont, "Seg
 .label-strip strong { margin-right: 8px; }
 .label-strip[data-state="open"] { background: var(--warning-bg); color: var(--warning); }
 .label-strip[data-state="applied"] { background: var(--success-bg); color: var(--success); }
-.label-strip[data-state="stale"], .label-strip[data-state="error"] { background: var(--danger-bg); color: var(--danger); }
+.label-strip[data-state="stale"], .label-strip[data-state="closed"], .label-strip[data-state="error"] { background: var(--danger-bg); color: var(--danger); }
 /* A step is waiting for a person: a reminder, and the way to the decision, at the top of the page. */
 .label-strip.needs-review { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .label-strip.needs-review strong { font-size: 15px; }

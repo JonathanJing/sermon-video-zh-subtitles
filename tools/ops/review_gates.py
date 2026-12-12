@@ -23,10 +23,13 @@ what a page reads, each T leaves `<key>En` beside its key, and the page shows th
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import hashlib
 import json
 import os
 import re
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT_NAME = Path("artifacts") / "weekly-auto"
@@ -144,6 +147,24 @@ def _order(gate_id: str) -> tuple[int, str]:
     return len(ORDER), gate_id
 
 
+def reviewer_identity(viewer: dict) -> tuple[str | None, str | None]:
+    source, login = viewer.get("source"), viewer.get("login")
+    return source, login.lower() if source in ("google", "tailscale") and isinstance(login, str) else login
+
+
+def validate_viewer(decision: dict, reviewer: dict) -> None:
+    """The page names the reviewer it showed; the decision is recorded for whoever is signed in now.
+    When the two differ (another account signed in on the same browser), nothing is recorded."""
+    client = decision.get("client")
+    expected = client.get("viewer") if isinstance(client, dict) else None
+    if expected is None:
+        return
+    if not isinstance(expected, dict) or not all(isinstance(expected.get(k), str) and expected[k] for k in ("login", "source")):
+        raise GateError(409, "reviewer_required", "请重新打开审核页，核对当前审核人")
+    if reviewer_identity(expected) != reviewer_identity(reviewer):
+        raise GateError(409, "reviewer_changed", "登录账号已变化，请用当前账号重新打开审核页")
+
+
 def validate_decision(gate: dict, decision) -> None:
     """Shape, and that the decision is about the revision and the hashes the gate has now."""
     def bad(message: str, status: int = 400, code: str = "invalid_decision"):
@@ -184,6 +205,30 @@ class Store:
     def __init__(self, work_root: Path):
         self.work_root = Path(work_root).resolve()
         self.root = self.work_root / ROOT_NAME
+        self._held = threading.local()
+
+    @contextmanager
+    def _gate_lock(self, folder: Path):
+        """One writer at a time for a step's gate.json and decisions, across threads and processes.
+
+        The HTTP service's threads, the cloud bridge and the driver all write the same step; without
+        this, two decisions sent at the same moment both find the step open and are both recorded."""
+        held = getattr(self._held, "folders", None)
+        if held is None:
+            held = self._held.folders = set()
+        key = str(folder)
+        if key in held:                                   # a write inside a write touches the same step
+            yield
+            return
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / ".gate.lock").open("a+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            held.add(key)
+            try:
+                yield
+            finally:
+                held.discard(key)
+                fcntl.flock(lock, fcntl.LOCK_UN)
 
     # ---- productions
     def production_dir(self, production: str) -> Path:
@@ -235,24 +280,27 @@ class Store:
             raise ValueError("a gate needs the hashes its decision binds to")
         folder = self.gate_dir(production, gate_id)
         path = folder / "gate.json"
-        previous = read_json(path) if path.is_file() else None
-        if previous and previous["bindings"] == bindings and previous["state"] not in ("stale", "changes_requested"):
-            return previous
         record = self.production(production)
-        gate = with_english({"schemaVersion": "sermon-review-gate-record-v1", "gateId": gate_id, "kind": kind, "production": production,
-                "locale": locale, "title": title, "state": state, "revision": (previous["revision"] + 1) if previous else 1,
-                "openedAt": now_iso() if state == "open" else None, "bindings": bindings, "summary": summary,
-                "episode": record.get("episode") or {},
-                "assetsRoot": str(Path(assets_root).resolve()) if assets_root else None})
-        write_json(folder / "data.json", with_english(data))
-        write_json(path, gate)
-        return gate
+        with self._gate_lock(folder):
+            previous = read_json(path) if path.is_file() else None
+            if previous and previous["bindings"] == bindings and previous["state"] not in ("stale", "changes_requested"):
+                return previous
+            gate = with_english({"schemaVersion": "sermon-review-gate-record-v1", "gateId": gate_id, "kind": kind, "production": production,
+                    "locale": locale, "title": title, "state": state, "revision": (previous["revision"] + 1) if previous else 1,
+                    "openedAt": now_iso() if state == "open" else None, "bindings": bindings, "summary": summary,
+                    "episode": record.get("episode") or {},
+                    "assetsRoot": str(Path(assets_root).resolve()) if assets_root else None})
+            write_json(folder / "data.json", with_english(data))
+            write_json(path, gate)
+            return gate
 
     def set_state(self, production: str, gate_id: str, state: str, **fields) -> dict:
-        gate = self.gate(production, gate_id)
-        gate.update(state=state, **fields)
-        write_json(self.gate_dir(production, gate_id) / "gate.json", gate)
-        return gate
+        folder = self.gate_dir(production, gate_id)
+        with self._gate_lock(folder):
+            gate = self.gate(production, gate_id)
+            gate.update(state=state, **fields)
+            write_json(folder / "gate.json", gate)
+            return gate
 
     # ---- decisions
     def _decisions(self, production: str, gate_id: str) -> list[dict]:
@@ -264,24 +312,34 @@ class Store:
         return read_json(path) if path.is_file() else None
 
     def record_decision(self, decision: dict, reviewer: dict) -> dict:
-        """Accept one decision for the open revision. The same idempotency key returns the first record."""
+        """Accept one decision for the open revision. The same idempotency key returns the first record.
+
+        Two decisions sent at the same moment are taken one after the other under the step's lock,
+        so the second finds the step no longer open instead of being recorded beside the first."""
+        if not isinstance(decision, dict):
+            raise GateError(400, "invalid_decision", "决定必须是一个 JSON 对象")
         production, gate_id = decision.get("production"), decision.get("gateId")
-        gate = self.gate(production, gate_id)
-        for earlier in self._decisions(production, gate_id):
-            if earlier["decision"].get("idempotencyKey") == decision.get("idempotencyKey"):
-                return earlier
-        validate_decision(gate, decision)
-        received = now_iso()
-        digest = hashlib.sha256(decision["idempotencyKey"].encode()).hexdigest()[:8]
-        decision_id = f"d-{received[:19].replace('-', '').replace(':', '')}-{digest}"
-        record = {"schemaVersion": "sermon-review-decision-record-v1", "decisionId": decision_id, "receivedAt": received,
-                  "reviewer": reviewer, "decision": decision}
-        path = self.gate_dir(production, gate_id) / "decisions" / f"{decision_id}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "x", encoding="utf-8") as handle:      # never overwrite an accepted decision
-            handle.write(json.dumps(record, ensure_ascii=False, indent=1) + "\n")
-        self.set_state(production, gate_id, "submitted")
-        return record
+        folder = self.gate_dir(production, gate_id)
+        if not folder.is_dir():
+            raise GateError(404, "unknown_gate", "没有这个审核任务")
+        validate_viewer(decision, reviewer)
+        with self._gate_lock(folder):
+            gate = self.gate(production, gate_id)
+            for earlier in self._decisions(production, gate_id):
+                if earlier["decision"].get("idempotencyKey") == decision.get("idempotencyKey"):
+                    return earlier
+            validate_decision(gate, decision)
+            received = now_iso()
+            digest = hashlib.sha256(decision["idempotencyKey"].encode()).hexdigest()[:8]
+            decision_id = f"d-{received[:19].replace('-', '').replace(':', '')}-{digest}"
+            record = {"schemaVersion": "sermon-review-decision-record-v1", "decisionId": decision_id, "receivedAt": received,
+                      "reviewer": reviewer, "decision": decision}
+            path = folder / "decisions" / f"{decision_id}.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "x", encoding="utf-8") as handle:      # never overwrite an accepted decision
+                handle.write(json.dumps(record, ensure_ascii=False, indent=1) + "\n")
+            self.set_state(production, gate_id, "submitted")
+            return record
 
     def pending(self, production: str) -> list[dict]:
         """Accepted decisions the driver has not dealt with yet, oldest first."""
@@ -296,18 +354,20 @@ class Store:
                        receipt_sha256: str | None = None, next_stage: str | None = None) -> dict:
         if outcome not in ("applied", "rejected_stale", "failed"):
             raise ValueError(outcome)
-        record = next(r for r in self._decisions(production, gate_id) if r["decisionId"] == decision_id)
-        result = with_english({"decisionId": decision_id, "outcome": outcome, "at": now_iso(), "message": message,
-                               "receiptSha256": receipt_sha256, "nextStage": next_stage})
-        write_json(self.gate_dir(production, gate_id) / "outcomes" / f"{decision_id}.json", result)
-        verdict = record["decision"]["verdict"]
-        if record["decision"]["revision"] != self.gate(production, gate_id)["revision"]:
-            return result                                      # about an earlier revision: the current one is untouched
-        if outcome == "applied":
-            self.set_state(production, gate_id, "applied" if verdict == "approved" else "changes_requested", decidedAt=result["at"])
-        elif outcome == "rejected_stale":
-            self.set_state(production, gate_id, "stale")
-        return result
+        folder = self.gate_dir(production, gate_id)
+        with self._gate_lock(folder):
+            record = next(r for r in self._decisions(production, gate_id) if r["decisionId"] == decision_id)
+            result = with_english({"decisionId": decision_id, "outcome": outcome, "at": now_iso(), "message": message,
+                                   "receiptSha256": receipt_sha256, "nextStage": next_stage})
+            write_json(folder / "outcomes" / f"{decision_id}.json", result)
+            verdict = record["decision"]["verdict"]
+            if record["decision"]["revision"] != self.gate(production, gate_id)["revision"]:
+                return result                                      # about an earlier revision: the current one is untouched
+            if outcome == "applied":
+                self.set_state(production, gate_id, "applied" if verdict == "approved" else "changes_requested", decidedAt=result["at"])
+            elif outcome == "rejected_stale":
+                self.set_state(production, gate_id, "stale")
+            return result
 
     def last_decision(self, production: str, gate_id: str) -> dict | None:
         revision = self.gate(production, gate_id)["revision"]

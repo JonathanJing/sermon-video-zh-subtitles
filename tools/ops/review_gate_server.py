@@ -42,6 +42,7 @@ from review_gates import GateError  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 WEB_ROOT = ROOT / "apps" / "review-web"
 MAX_BODY = 2 * 1024 * 1024
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                 ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8"}
 MEDIA_TYPES = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".mp4": "video/mp4", ".png": "image/png"}
@@ -107,15 +108,23 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True                         # a refused POST may leave its body unread
         self._json(error.status, {"code": error.code, "message": error.message})
 
+    def _host(self) -> str:
+        return (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+
     def _host_allowed(self) -> bool:
-        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
-        return host in self.server.allowed_hosts
+        return self._host() in self.server.allowed_hosts
 
     def viewer(self) -> dict:
+        """Who is looking: the tailnet identity Tailscale Serve adds, or this Mac's user on loopback.
+
+        A request that came by the tailnet name without an identity (a tagged node, or a client that
+        is not a tailnet user) is nobody in particular: it is never recorded as this Mac's user."""
         login = self.headers.get("Tailscale-User-Login")
         if login:
             return {"login": login, "name": self.headers.get("Tailscale-User-Name") or login, "source": "tailscale"}
-        return {"login": f"local:{self.server.local_user}", "name": self.server.local_user, "source": "local"}
+        if self._host() in LOOPBACK_HOSTS:
+            return {"login": f"local:{self.server.local_user}", "name": self.server.local_user, "source": "local"}
+        return {"login": None, "name": None, "source": "tailscale"}
 
     def _file(self, path: Path, content_type: str) -> None:
         size = path.stat().st_size
@@ -199,8 +208,10 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, UnicodeDecodeError) as exc:
                 raise GateError(400, "invalid_json", "不是合法的 JSON") from exc
             viewer = self.viewer()
+            if not viewer["login"]:
+                raise GateError(403, "reviewer_required", "没有识别到审核人身份，不能提交决定")
             allowed = self.server.allowed_logins
-            if allowed and viewer["login"] not in allowed:
+            if allowed and viewer["login"].lower() not in allowed:
                 raise GateError(403, "not_a_reviewer", "这个身份不能提交决定")
             if not isinstance(decision, dict):
                 raise GateError(400, "invalid_decision", "决定必须是一个 JSON 对象")
@@ -221,8 +232,8 @@ def make_server(work_root: Path, *, port: int, bind: str = "127.0.0.1", web_root
     server.daemon_threads = True
     server.store = review_gates.Store(work_root)
     server.web_root = Path(web_root).resolve()
-    server.allowed_hosts = {"127.0.0.1", "localhost", "::1"} | {host.lower() for host in (allowed_hosts or set())}
-    server.allowed_logins = set(allowed_logins or ())
+    server.allowed_hosts = LOOPBACK_HOSTS | {host.lower() for host in (allowed_hosts or set())}
+    server.allowed_logins = {login.lower() for login in (allowed_logins or ())}
     server.local_user = getpass.getuser()
     server.on_decision = on_decision
     return server

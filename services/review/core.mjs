@@ -87,24 +87,44 @@ export function validateDecision(gate, decision) {
   if (decision.revision !== gate.revision || !sameBindings(decision.bindings, gate.bindings)) bad('页面展示的版本已经过期，请刷新后重新审', 409, 'stale');
 }
 
-// What the page sees as the gate's last decision: a decision still waiting in the cloud wins over
-// the Mac's mirror (the Mac has not seen it yet); a refused one shows why; otherwise the mirror.
+// What the page sees as the gate's last decision. The production machine alone publishes the
+// effective result for a revision (the mirror); a decision still waiting in the cloud is shown
+// while the Mac has not seen it; a refused one shows why, but only while the Mac recorded nothing
+// for this revision, so a refusal never hides the decision that did take effect.
+function cloudView(record, outcome, message) {
+  return {
+    decisionId: record.decisionId, verdict: record.decision.verdict, submittedAt: record.receivedAt,
+    reviewer: record.reviewer.name || record.reviewer.login, outcome, message,
+    ...(record.refusal?.code ? { code: record.refusal.code } : {}), receiptSha256: null, nextStage: null,
+  };
+}
+
+// The page names the reviewer it showed; the decision is recorded for whoever is signed in now.
+// When the two differ (another account signed in on the same browser), nothing is stored.
+export function validateViewer(decision, viewer) {
+  const expected = decision.client && typeof decision.client === 'object' ? decision.client.viewer : undefined;
+  if (expected === undefined || expected === null) return;
+  if (typeof expected !== 'object' || typeof expected.login !== 'string' || !expected.login || typeof expected.source !== 'string') {
+    fail(409, 'reviewer_required', '请重新打开审核页，核对当前审核人');
+  }
+  if (expected.source !== viewer.source || expected.login.toLowerCase() !== String(viewer.login).toLowerCase()) {
+    fail(409, 'reviewer_changed', '登录账号已变化，请用当前账号重新打开审核页');
+  }
+}
+
 export function presentGate(mirror, decisions, viewer, production, gateId) {
   const gate = JSON.parse(mirror.gateJson);
-  const mine = decisions.filter((d) => d.revision === gate.revision).sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
-  const latest = mine[mine.length - 1];
+  const current = decisions.filter((d) => d.revision === gate.revision).sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+  const active = current.find((d) => ACTIVE.includes(d.state));
+  const refused = current.filter((d) => d.state === 'refused').at(-1);
   let state = gate.state;
   let lastDecision = mirror.lastDecisionJson ? JSON.parse(mirror.lastDecisionJson) : null;
-  if (latest && (ACTIVE.includes(latest.state) || latest.state === 'refused')) {
-    const refused = latest.state === 'refused';
-    if (!refused && state === 'open') state = 'submitted';
-    lastDecision = {
-      decisionId: latest.decisionId, verdict: latest.decision.verdict, submittedAt: latest.receivedAt,
-      reviewer: latest.reviewer.name || latest.reviewer.login,
-      outcome: refused ? (latest.refusal?.code === 'stale' || latest.refusal?.code === 'not_open' ? 'rejected_stale' : 'failed') : 'queued',
-      message: refused ? (latest.refusal?.message || '生产机没有接受这个决定') : '已存到云端，等生产机领取并核对哈希',
-      receiptSha256: null, nextStage: null,
-    };
+  if (active) {
+    if (state === 'open') state = 'submitted';
+    lastDecision = cloudView(active, 'queued', '已存到云端，等生产机领取并核对哈希');
+  } else if (!lastDecision && refused) {
+    lastDecision = cloudView(refused, refused.refusal?.code === 'stale' ? 'rejected_stale' : 'failed',
+      refused.refusal?.message || '生产机没有接受这个决定');
   }
   return {
     ...gate, state, viewer,
@@ -203,6 +223,7 @@ export function createService({ store, config, secrets, verifyGoogleCode, now = 
     if (!(request.rawBytes > 0 && request.rawBytes <= MAX_BODY)) fail(413, 'too_large', '提交内容为空或太大');
     const decision = request.body;
     if (!decision || typeof decision !== 'object' || Array.isArray(decision)) fail(400, 'invalid_decision', '决定必须是一个 JSON 对象');
+    validateViewer(decision, viewer);
     const key = gateKey(decision.production, decision.gateId);
     const mirror = await loadMirror(decision.production, decision.gateId);
     const decisionId = `c-${createHash('sha256').update(`${key}\n${decision.idempotencyKey}`).digest('hex').slice(0, 24)}`;

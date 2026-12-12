@@ -92,6 +92,13 @@ def test_a_reminder_every_half_hour_and_never_in_quiet_hours():
     assert notices.reminder_due("track", opened, at("2026-11-28T23:30"), 2) is False, "quiet hours"
     assert notices.reminder_due("track", opened, at("2026-11-29T07:00"), 2) is False
     assert notices.reminder_due("track", opened, at("2026-11-29T07:31"), 2) is True
+    # The clock restarts from the reminder that went out, not from the opening: after a night in the
+    # quiet hours the morning brings one reminder at 07:31 and the next at 08:01, not one every pass.
+    last = at("2026-11-28T22:05")
+    assert notices.reminder_due("english", opened, at("2026-11-29T07:31"), 4, last_sent_at=last) is True
+    assert notices.reminder_due("english", opened, at("2026-11-29T07:36"), 5, last_sent_at=at("2026-11-29T07:31")) is False
+    assert notices.reminder_due("english", opened, at("2026-11-29T08:00"), 5, last_sent_at=at("2026-11-29T07:31")) is False
+    assert notices.reminder_due("english", opened, at("2026-11-29T08:01"), 5, last_sent_at=at("2026-11-29T07:31")) is True
     assert all(row["remindAfterMinutes"] == 30 for row in notices.table() if "remindAfterMinutes" in row)
 
 

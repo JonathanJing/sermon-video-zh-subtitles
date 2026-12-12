@@ -151,15 +151,73 @@ def test_requests_from_another_site_or_in_another_format_are_refused(service):
     request, called = service
     assert request("POST", "/api/decisions", decision(), host="evil.example")[0].status == 403
     assert request("POST", "/api/decisions", decision(), {"Origin": "https://evil.example"})[0].status == 403
-    assert request("POST", "/api/decisions", decision(), {"Origin": "https://mac.tailnet.ts.net:8444"}, host="mac.tailnet.ts.net:8444")[0].status == 202
+    assert request("POST", "/api/decisions", decision(), {"Origin": "https://mac.tailnet.ts.net:8444", "Tailscale-User-Login": "me@example.com"},
+                   host="mac.tailnet.ts.net:8444")[0].status == 202
     assert request("POST", "/api/decisions", b"x=1", {"Content-Type": "application/x-www-form-urlencoded"})[0].status == 415
     assert request("POST", "/api/decisions", b"{not json")[0].status == 400
     assert request("POST", "/api/other", decision())[0].status == 404
     assert request("GET", "/api/gates", host="evil.example")[0].status == 403
 
 
+def test_a_tailnet_request_without_an_identity_is_nobody_and_cannot_decide(service, store):
+    """Tailscale Serve adds the user's login; a request by the tailnet name without one (a tagged node,
+    a client that is not a tailnet user) is never recorded as this Mac's user."""
+    request, called = service
+    response, payload = request("GET", f"/api/gate?production={PRODUCTION}&gate=l1.english-review", host="mac.tailnet.ts.net")
+    assert response.status == 200 and json.loads(payload)["viewer"] == {"login": None, "name": None, "source": "tailscale"}
+    response, payload = request("POST", "/api/decisions", decision(), host="mac.tailnet.ts.net")
+    assert (response.status, json.loads(payload)["code"]) == (403, "reviewer_required")
+    assert called == [] and store.gate(PRODUCTION, "l1.english-review")["state"] == "open"
+
+
+def test_the_decision_is_recorded_for_the_account_the_page_showed(service, store):
+    request, called = service
+    shown = decision(client={"submittedAt": "2026-11-29T04:00:00Z", "userAgent": "test", "viewer": {"login": "Me@Example.com", "source": "tailscale"}})
+    response, payload = request("POST", "/api/decisions", shown, {"Tailscale-User-Login": "other@example.com"})
+    assert (response.status, json.loads(payload)["code"]) == (409, "reviewer_changed")
+    assert called == [] and store.gate(PRODUCTION, "l1.english-review")["state"] == "open"
+    response, payload = request("POST", "/api/decisions", shown, {"Tailscale-User-Login": "me@example.com"})
+    assert response.status == 202, "the same account in another case is the same reviewer"
+
+
+def test_two_decisions_at_the_same_moment_are_taken_one_after_the_other(store, monkeypatch):
+    """Two reviewers press send together: one decision is recorded, the other finds the step closed,
+    and the two never run the check-then-write stretch at the same time."""
+    import time
+    inside, most, lock = [0], [0], threading.Lock()
+    real = review_gates.validate_decision
+
+    def slow(gate, body):
+        with lock:
+            inside[0] += 1
+            most[0] = max(most[0], inside[0])
+        time.sleep(0.05)
+        try:
+            return real(gate, body)
+        finally:
+            with lock:
+                inside[0] -= 1
+    monkeypatch.setattr(review_gates, "validate_decision", slow)
+    results = {}
+
+    def submit(name):
+        try:
+            results[name] = store.record_decision(decision(idempotencyKey=name * 20), {"login": name, "name": name, "source": "tailscale"})
+        except review_gates.GateError as error:
+            results[name] = error.code
+    threads = [threading.Thread(target=submit, args=(name,)) for name in ("a", "b")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert most[0] == 1, "the step is locked across the read, the check and the write"
+    assert sorted(type(value).__name__ for value in results.values()) == ["dict", "str"]
+    assert [value for value in results.values() if isinstance(value, str)] == ["not_open"]
+    assert len(list((store.gate_dir(PRODUCTION, "l1.english-review") / "decisions").glob("*.json"))) == 1
+
+
 def test_only_listed_identities_may_decide_when_a_list_is_set(store, tmp_path):
-    server = server_module.make_server(tmp_path, port=0, allowed_logins={"me@example.com"})
+    server = server_module.make_server(tmp_path, port=0, allowed_logins={"Me@example.com"})
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         def post(login):

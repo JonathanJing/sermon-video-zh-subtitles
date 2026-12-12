@@ -178,6 +178,37 @@ test('decision: refusals the Mac recorded are shown, and a fresh revision starts
   assert.equal(gate.json.lastDecision, null);
 });
 
+test('decision: the Mac\'s effective result is never hidden by a refused late decision', async () => {
+  const t = setup();
+  const applied = { decisionId: 'd-20261129T040500-abcdef12', verdict: 'approved', submittedAt: '2026-11-29T04:05:00+00:00',
+    reviewer: 'A', outcome: 'applied', message: null, receiptSha256: 'c'.repeat(64), nextStage: 'l2' };
+  t.docs.gates.set(gateKey(PRODUCTION, GATE), mirrorGate('applied', 1, applied));
+  t.docs.decisions.set('c-late', { gateKey: gateKey(PRODUCTION, GATE), decisionId: 'c-late', revision: 1, state: 'refused',
+    receivedAt: '2026-11-29T04:05:30Z', reviewer: { login: 'b@example.com', name: 'B', source: 'google' },
+    decision: decision({ idempotencyKey: 'key-0000000000000009' }), refusal: { code: 'not_open', message: '这个审核任务现在不能提交' } });
+  const gate = await t.call({ path: '/api/gate', query: { production: PRODUCTION, gate: GATE }, cookie: t.session() });
+  assert.equal(gate.json.state, 'applied');
+  assert.deepEqual(gate.json.lastDecision, applied);
+  // With nothing recorded by the Mac for this revision, the refusal is shown with its reason, not as "void".
+  t.docs.gates.set(gateKey(PRODUCTION, GATE), mirrorGate('open', 1));
+  const open = await t.call({ path: '/api/gate', query: { production: PRODUCTION, gate: GATE }, cookie: t.session() });
+  assert.equal(open.json.lastDecision.outcome, 'failed');
+  assert.equal(open.json.lastDecision.code, 'not_open');
+  assert.equal(open.json.lastDecision.message, '这个审核任务现在不能提交');
+});
+
+test('decision: recorded for the account the page showed, or not at all', async () => {
+  const t = setup();
+  const shown = decision({ client: { submittedAt: '2026-11-29T04:00:00Z', userAgent: 'test', viewer: { login: 'Me@Example.com', source: 'google' } } });
+  const ok = await post(t, shown);
+  assert.equal(ok.status, 202);
+  t.docs.gates.set(gateKey(PRODUCTION, GATE), mirrorGate('open', 2));
+  const other = decision({ revision: 2, idempotencyKey: 'key-0000000000000003',
+    client: { submittedAt: '2026-11-29T04:00:00Z', userAgent: 'test', viewer: { login: 'someone@else.com', source: 'google' } } });
+  await rejects(post(t, other), 409, 'reviewer_changed');
+  assert.equal(t.docs.decisions.size, 1);
+});
+
 test('decision: the same checks as the Mac before anything is stored', async () => {
   const t = setup();
   await rejects(post(t, decision({ revision: 2 })), 409, 'stale');

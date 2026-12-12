@@ -88,6 +88,8 @@ const REFUSALS = {
   not_a_reviewer: () => t("这个 Google 账号不在审核者名单里。如果需要参与审核，请联系制作负责人。", "This Google account is not on the reviewer list. If you should be reviewing, please contact the production lead."),
   stale: () => t("这一页展示的版本已经更新，请刷新页面后再审核新版本。", "The version shown here has been replaced. Please refresh the page and review the new one."),
   not_open: () => t("这一步现在不能提交：可能已经有另一位审核者提交了决定，或者这一步已经结束。请回到总览查看。", "This step can't take a decision right now: another reviewer may already have submitted one, or the step has closed. Please check the overview."),
+  reviewer_required: () => t("页面没有识别出审核账号，请刷新页面。", "This page could not identify the reviewer. Please reload it."),
+  reviewer_changed: () => t("当前登录账号已更换。草稿仍归原审核账号，请刷新页面重新进入。", "The signed-in account changed. The draft still belongs to the original reviewer. Reload the page to continue."),
   unavailable: () => t("审核服务暂时不可用，请稍后再试。", "The review service is temporarily unavailable. Please try again in a moment."),
   no_production: () => t("现在还没有进行中的制作。", "No production is under way yet."),
   unknown_production: () => t("没有找到这一期制作，请确认链接是否完整。", "This production was not found. Please check that the link is complete."),
@@ -198,6 +200,7 @@ export function renderResult(gate, last, submitted) {
     ["true", t(`决定已提交：${verdictText} · ${who} · ${fmtWhen(last.submittedAt)}`, `Decision submitted: ${verdictText} · ${who} · ${fmtWhen(last.submittedAt)}`)],
     [failed ? "failed" : String(applied), failed
       ? (outcome === "rejected_stale" ? t("没有生效：文件已经更新，这一版作废，没有产生任何批准", "Not applied: the files changed, so this version is void and nothing was approved")
+        : REFUSALS[last.code] ? t(`没有生效：${REFUSALS[last.code]()}`, `Not applied: ${REFUSALS[last.code]()}`)
         : t(`处理失败：${last.message || "请联系制作负责人查看日志"}`, `Processing failed: ${sent(last, "message") || "please ask the production lead to check the logs"}`))
       : (applied ? t(`已生效：制作系统确认文件没有变化，并生成了${record}`, `Applied: the production system confirmed the files had not changed and wrote ${record}`)
           + (last.receiptSha256 ? ` ${short(last.receiptSha256)}` : "")
@@ -213,7 +216,8 @@ export function renderResult(gate, last, submitted) {
 
 // Draft: what the reviewer has done so far on this device, for this exact revision.
 export function createDraft(gate) {
-  const key = `sermon-review-draft:${gate.production}:${gate.gateId}:${gate.revision}:${JSON.stringify(gate.bindings || {})}`;
+  const who = gate.viewer && gate.viewer.login ? `${gate.viewer.source}:${gate.viewer.login}` : "";
+  const key = `sermon-review-draft:${gate.production}:${gate.gateId}:${gate.revision}:${JSON.stringify(gate.bindings || {})}:${who}`;
   return {
     load() { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } },
     save(value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* the form still works */ } },
@@ -234,7 +238,9 @@ export async function submitDecision(gate, body, idempotencyKey) {
     revision: gate.revision, bindings: gate.bindings || {},
     verdict: body.verdict, checks: body.checks || {}, payload: body.payload || {}, note: body.note || "",
     idempotencyKey,
-    client: { submittedAt: new Date().toISOString(), userAgent: navigator.userAgent, ...(body.client || {}) },
+    client: { submittedAt: new Date().toISOString(), userAgent: navigator.userAgent,
+      ...(gate.viewer && gate.viewer.login ? { viewer: { login: gate.viewer.login, source: gate.viewer.source } } : {}),
+      ...(body.client || {}) },
   };
   if (demo) return { demo: true, decision };
   const response = await fetch("api/decisions", {
@@ -255,7 +261,42 @@ export function setupDecision(gate, { collect, onChange }) {
   const dialog = $("confirm-dialog");
   const boxes = Array.from(document.querySelectorAll("#checks input[type=checkbox][data-check]"));
   const editable = gate.state === "open";
-  let pendingVerdict = null, key = null;
+  let pendingVerdict = null, key = null, closed = false;
+
+  // Another reviewer decided, the production machine opened a new version, or the signed-in account
+  // changed: say so at the top, stop taking input, and keep what was typed on this device.
+  function closeOut(reason) {
+    if (closed) return;
+    closed = true;
+    for (const control of document.querySelectorAll("main input, main textarea, main select, main button:not(.play), #actions button")) control.disabled = true;
+    if (dialog.open) dialog.close();
+    const strip = $("label-strip");
+    if (!strip) return;
+    strip.classList.remove("needs-review");
+    strip.dataset.state = "closed";
+    strip.replaceChildren(h("strong", { text: REFUSALS[reason]() }), " ",
+      h("a", { href: location.href, text: t("刷新页面", "Reload the page") }));
+  }
+  const sameViewer = (a, b) => ((a || {}).login || null) === ((b || {}).login || null) && ((a || {}).source || null) === ((b || {}).source || null);
+  async function check() {
+    if (closed || document.hidden || demo) return;
+    let fresh;
+    try {
+      fresh = await getJson(`api/gate?production=${encodeURIComponent(gate.production)}&gate=${encodeURIComponent(gate.gateId)}`);
+    } catch { return; }                                   // the Mac may be busy; ask again later
+    if (!sameViewer(fresh.viewer, gate.viewer)) return closeOut("reviewer_changed");
+    if (fresh.revision !== gate.revision || JSON.stringify(fresh.bindings || {}) !== JSON.stringify(gate.bindings || {})) return closeOut("stale");
+    if (fresh.state !== "open") {
+      gate.state = fresh.state;
+      renderState(gate);
+      if (fresh.lastDecision) renderResult(fresh, fresh.lastDecision);
+      return closeOut("not_open");
+    }
+  }
+  if (editable && !demo) {
+    setInterval(check, 20000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+  }
 
   const visible = element => !element.closest("[hidden]");
   function checks(verdict = "approved") {
@@ -290,6 +331,7 @@ export function setupDecision(gate, { collect, onChange }) {
   async function send() {
     const result = collect(pendingVerdict);
     $("confirm-send").disabled = true;
+    closed = true;                                         // the watcher must not undo the result box below
     try {
       const reply = await submitDecision(gate, {
         verdict: pendingVerdict, checks: result.checks || checks(pendingVerdict), payload: result.payload, note: note.value.trim(), client: result.client }, key);
@@ -302,20 +344,31 @@ export function setupDecision(gate, { collect, onChange }) {
       $("result").scrollIntoView({ behavior: "smooth" });
       if (!demo) { createDraft(gate).clear(); poll(); }
     } catch (error) {
+      closed = false;
       $("submit-error").textContent = String(error.message || error);
     } finally {
       $("confirm-send").disabled = false;
     }
   }
-  // After a real submit, ask the Mac what it did with the decision.
+  // After a real submit, ask the Mac what it did with the decision. The Mac's answer is about the
+  // current version: when it has moved on to a new one, this version's decision was processed and
+  // the new version is where review continues.
   function poll(attempt = 0) {
     if (attempt > 60) return;
     setTimeout(async () => {
       try {
         const fresh = await getJson(`api/gate?production=${encodeURIComponent(gate.production)}&gate=${encodeURIComponent(gate.gateId)}`);
+        if (fresh.revision !== gate.revision) {
+          const strip = $("label-strip");
+          strip.dataset.state = "closed";
+          strip.classList.remove("needs-review");
+          strip.replaceChildren(h("strong", { text: t("这一版已处理完，新版本已打开", "This version is done; a new version is open") }), " ",
+            h("a", { href: location.href, text: t("打开新版本", "Open the new version") }));
+          return;
+        }
         if (fresh.lastDecision) renderResult(fresh, fresh.lastDecision);
         if (fresh.state !== gate.state) { gate.state = fresh.state; renderState(gate); }
-        if (fresh.lastDecision && ["applied", "rejected_stale", "failed"].includes(fresh.lastDecision.outcome) && fresh.lastDecision.nextStage !== undefined) return;
+        if (fresh.lastDecision && ["applied", "rejected_stale", "failed"].includes(fresh.lastDecision.outcome)) return;
       } catch { /* the Mac may be busy; keep asking */ }
       poll(attempt + 1);
     }, 5000);

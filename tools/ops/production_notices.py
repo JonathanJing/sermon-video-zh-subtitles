@@ -209,12 +209,17 @@ def build(event: str, *, production: str, kind: str | None = None, locale: str |
             "linkMissing": link in ("gate", "drive") and link_url is None}
 
 
-def reminder_due(kind: str, opened_at: dt.datetime, now: dt.datetime, already_sent: int) -> bool:
+def reminder_due(kind: str, opened_at: dt.datetime, now: dt.datetime, already_sent: int,
+                 *, last_sent_at: dt.datetime | None = None) -> bool:
     """A reminder every half hour while the step waits, never in the quiet hours.
 
-    ``already_sent`` is how many reminders this gate revision already got; the next one is due
-    half an hour after the previous one (the first one half an hour after it opened)."""
-    if now - opened_at < dt.timedelta(minutes=REMIND_EVERY_MINUTES * (already_sent + 1)):
+    The next reminder is due half an hour after the previous one actually went out (the first one
+    half an hour after the step opened), so a night of quiet hours or a stopped driver is followed
+    by one reminder, not by a burst that catches up on every half hour missed. ``already_sent`` is
+    how many this gate revision already got; a record from before the sent time was kept falls
+    back to counting half hours from the opening."""
+    since = last_sent_at or opened_at + dt.timedelta(minutes=REMIND_EVERY_MINUTES * already_sent)
+    if now - since < dt.timedelta(minutes=REMIND_EVERY_MINUTES):
         return False
     local = now.astimezone(TZ).time()
     return not (local >= QUIET_START or local < QUIET_END)
