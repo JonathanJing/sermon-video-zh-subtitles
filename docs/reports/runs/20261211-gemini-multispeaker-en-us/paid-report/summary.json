@@ -1,0 +1,478 @@
+{
+  "status": "two_clips_scored_multi_speaker_production_not_enabled",
+  "scorerCommit": "614be7e7f75f0f48a57eec646298950648d3f728",
+  "speakersEvaluated": [
+    2,
+    3
+  ],
+  "model": "gemini-transcribe-1",
+  "languageCodes": [
+    "en-US"
+  ],
+  "diarization": true,
+  "wordTimestamp": true,
+  "temperature": 0,
+  "perRequestCapUsd": 3.2768,
+  "week": "2026-W50",
+  "previousLimitUsd": 4.153215,
+  "limitAfterTestsUsd": 4.266461,
+  "settledBeforeMicrousd": 876415,
+  "estimatedCostMicrousd": 113246,
+  "projectCommittedMicrousd": 989661,
+  "reserveForSaturdayMicrousd": 3276800,
+  "currentSaturdayRouteChecked": true,
+  "futureQueryAgainstCurrentWeek": "budget_exceeded",
+  "simulatedLaterWeeks": [
+    {
+      "date": "2026-12-19",
+      "simulatedBudgetWeek": "2026-W51",
+      "weeklyCapUsd": 4.153215,
+      "wouldFitWithNoNewCharges": true
+    },
+    {
+      "date": "2026-12-26",
+      "simulatedBudgetWeek": "2026-W52",
+      "weeklyCapUsd": 4.153215,
+      "wouldFitWithNoNewCharges": true
+    },
+    {
+      "date": "2027-01-02",
+      "simulatedBudgetWeek": "2026-W53",
+      "weeklyCapUsd": 4.153215,
+      "wouldFitWithNoNewCharges": true
+    },
+    {
+      "date": "2027-01-09",
+      "simulatedBudgetWeek": "2027-W01",
+      "weeklyCapUsd": 4.153215,
+      "wouldFitWithNoNewCharges": true
+    }
+  ],
+  "futureSettingsChanged": false,
+  "invoiceVerified": false,
+  "uploads": 2,
+  "paidRequests": 2,
+  "attemptsPerClip": 1,
+  "reviewAudioClips": 32,
+  "reviewAudioDecodedLocally": true,
+  "humanApproval": false,
+  "elapsedSeconds": 376,
+  "results": [
+    {
+      "speakers": 2,
+      "sourceDate": "2026-11-29",
+      "mode": "VERBATIM",
+      "seconds": 870,
+      "requestSeconds": 18.914,
+      "estimatedCostMicrousd": 57197,
+      "usage": {
+        "promptTokenCount": 21751,
+        "candidatesTokenCount": 4001,
+        "totalTokenCount": 25752,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 1
+          },
+          {
+            "modality": "AUDIO",
+            "tokenCount": 21750
+          }
+        ]
+      },
+      "uploadedFileCleanup": "deleted",
+      "score": {
+        "referenceSentences": 221,
+        "referenceSpeakers": 2,
+        "referenceTokens": 2911,
+        "hypothesisTokens": 3090,
+        "alignedTokens": 2836,
+        "editDistance": 296,
+        "wer": 0.101683,
+        "referenceChanges": 29,
+        "alignedOutgoingEdges": 26,
+        "changesAfterPunctuation": 22,
+        "alignedIncomingEdges": 28,
+        "incomingWithin200ms": 16,
+        "zeroTimeWords": 0,
+        "speakerLabels": 2,
+        "attribution": {
+          "correctAligned": 2792,
+          "alignedAgreement": 0.984485,
+          "allReferenceCorrectShare": 0.959121,
+          "consensusReference": 2895,
+          "consensusAligned": 2820,
+          "consensusCorrect": 2777,
+          "predictedChanges": 43,
+          "changes": {
+            "total": 29,
+            "within200ms": 12,
+            "within500ms": 20,
+            "within1000ms": 21
+          },
+          "shortIncomingTurns": {
+            "total": 3,
+            "within200ms": 1,
+            "within500ms": 2,
+            "within1000ms": 2
+          },
+          "consensusChanges": {
+            "total": 25,
+            "within200ms": 11,
+            "within500ms": 17,
+            "within1000ms": 18
+          },
+          "shortTurnsMajorityCorrect": 2,
+          "byReferenceSpeaker": [
+            {
+              "reference": 2160,
+              "aligned": 2105,
+              "correct": 2090
+            },
+            {
+              "reference": 751,
+              "aligned": 731,
+              "correct": 702
+            }
+          ]
+        },
+        "referenceLexicalCoverage": [
+          {
+            "reference": 2160,
+            "aligned": 2105
+          },
+          {
+            "reference": 751,
+            "aligned": 731
+          }
+        ],
+        "shortTurns": {
+          "total": 3,
+          "fullyMatched": 2,
+          "noneMatched": 1
+        },
+        "referenceEnd": 869.26,
+        "differentReferenceSentences": 4,
+        "alternateAttribution": {
+          "correctAligned": 2778,
+          "alignedAgreement": 0.979549,
+          "allReferenceCorrectShare": 0.954311,
+          "consensusReference": 2895,
+          "consensusAligned": 2820,
+          "consensusCorrect": 2777,
+          "predictedChanges": 43,
+          "changes": {
+            "total": 29,
+            "within200ms": 11,
+            "within500ms": 19,
+            "within1000ms": 21
+          },
+          "shortIncomingTurns": {
+            "total": 3,
+            "within200ms": 1,
+            "within500ms": 2,
+            "within1000ms": 2
+          },
+          "consensusChanges": {
+            "total": 25,
+            "within200ms": 11,
+            "within500ms": 17,
+            "within1000ms": 18
+          },
+          "shortTurnsMajorityCorrect": 2,
+          "byReferenceSpeaker": [
+            {
+              "reference": 2148,
+              "aligned": 2093,
+              "correct": 2077
+            },
+            {
+              "reference": 763,
+              "aligned": 743,
+              "correct": 701
+            }
+          ]
+        },
+        "v6WordParser": "invalid word timing at part 27, word 0"
+      },
+      "checks": {
+        "clockCore": {
+          "hits": 2584,
+          "seen": 2605
+        },
+        "sameBestMapping": true,
+        "majorityByTurn": {
+          "longer": {
+            "turns": 26,
+            "majorityCorrect": 25,
+            "attributionMismatch": 1
+          },
+          "longerConsensus": {
+            "turns": 22,
+            "majorityCorrect": 21,
+            "attributionMismatch": 1
+          },
+          "short": {
+            "turns": 3,
+            "majorityCorrect": 2,
+            "insufficientText": 1
+          },
+          "shortConsensus": {
+            "turns": 3,
+            "majorityCorrect": 2,
+            "insufficientText": 1
+          }
+        },
+        "partCount": 106,
+        "scoredRawWords": 3088,
+        "inputRawWords": 3090,
+        "adjacentRegressions": [
+          {
+            "atSeconds": 102.1,
+            "earlierWordEnd": 110.9,
+            "orderRegressionMs": 8800,
+            "sameLabel": false
+          },
+          {
+            "atSeconds": 293.5,
+            "earlierWordEnd": 300.5,
+            "orderRegressionMs": 7000,
+            "sameLabel": false
+          }
+        ],
+        "intersection": {
+          "overlappingPartPairs": 5,
+          "sameLabelPairs": 1,
+          "longestIntersectionMs": 1800
+        },
+        "sortByOnsetDiagnostic": {
+          "changes": 57,
+          "within200ms": 13,
+          "within500ms": 21
+        },
+        "independentEventVerification": true,
+        "allZeroDurationWords": 0
+      }
+    },
+    {
+      "speakers": 3,
+      "sourceDate": "2026-12-06",
+      "mode": "VERBATIM",
+      "seconds": 870,
+      "requestSeconds": 19.885,
+      "estimatedCostMicrousd": 56049,
+      "usage": {
+        "promptTokenCount": 21751,
+        "candidatesTokenCount": 3848,
+        "totalTokenCount": 25599,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 1
+          },
+          {
+            "modality": "AUDIO",
+            "tokenCount": 21750
+          }
+        ]
+      },
+      "uploadedFileCleanup": "deleted",
+      "score": {
+        "referenceSentences": 293,
+        "referenceSpeakers": 3,
+        "referenceTokens": 2902,
+        "hypothesisTokens": 3096,
+        "alignedTokens": 2797,
+        "editDistance": 348,
+        "wer": 0.119917,
+        "referenceChanges": 93,
+        "alignedOutgoingEdges": 77,
+        "changesAfterPunctuation": 63,
+        "alignedIncomingEdges": 76,
+        "incomingWithin200ms": 62,
+        "zeroTimeWords": 0,
+        "speakerLabels": 3,
+        "attribution": {
+          "correctAligned": 2764,
+          "alignedAgreement": 0.988202,
+          "allReferenceCorrectShare": 0.952447,
+          "consensusReference": 2840,
+          "consensusAligned": 2749,
+          "consensusCorrect": 2724,
+          "predictedChanges": 90,
+          "changes": {
+            "total": 93,
+            "within200ms": 43,
+            "within500ms": 51,
+            "within1000ms": 53
+          },
+          "shortIncomingTurns": {
+            "total": 24,
+            "within200ms": 8,
+            "within500ms": 9,
+            "within1000ms": 9
+          },
+          "consensusChanges": {
+            "total": 68,
+            "within200ms": 32,
+            "within500ms": 40,
+            "within1000ms": 40
+          },
+          "shortTurnsMajorityCorrect": 10,
+          "byReferenceSpeaker": [
+            {
+              "reference": 1361,
+              "aligned": 1317,
+              "correct": 1303
+            },
+            {
+              "reference": 541,
+              "aligned": 518,
+              "correct": 514
+            },
+            {
+              "reference": 1000,
+              "aligned": 962,
+              "correct": 947
+            }
+          ]
+        },
+        "referenceLexicalCoverage": [
+          {
+            "reference": 1361,
+            "aligned": 1317
+          },
+          {
+            "reference": 541,
+            "aligned": 518
+          },
+          {
+            "reference": 1000,
+            "aligned": 962
+          }
+        ],
+        "shortTurns": {
+          "total": 24,
+          "fullyMatched": 13,
+          "noneMatched": 9
+        },
+        "referenceEnd": 869.25,
+        "differentReferenceSentences": 29,
+        "alternateAttribution": {
+          "correctAligned": 2732,
+          "alignedAgreement": 0.976761,
+          "allReferenceCorrectShare": 0.94142,
+          "consensusReference": 2840,
+          "consensusAligned": 2749,
+          "consensusCorrect": 2724,
+          "predictedChanges": 90,
+          "changes": {
+            "total": 93,
+            "within200ms": 33,
+            "within500ms": 44,
+            "within1000ms": 46
+          },
+          "shortIncomingTurns": {
+            "total": 29,
+            "within200ms": 5,
+            "within500ms": 9,
+            "within1000ms": 9
+          },
+          "consensusChanges": {
+            "total": 68,
+            "within200ms": 32,
+            "within500ms": 40,
+            "within1000ms": 40
+          },
+          "shortTurnsMajorityCorrect": 10,
+          "byReferenceSpeaker": [
+            {
+              "reference": 1375,
+              "aligned": 1321,
+              "correct": 1289
+            },
+            {
+              "reference": 526,
+              "aligned": 505,
+              "correct": 503
+            },
+            {
+              "reference": 1001,
+              "aligned": 971,
+              "correct": 940
+            }
+          ]
+        },
+        "v6WordParser": "invalid word timing at part 34, word 0"
+      },
+      "checks": {
+        "clockCore": {
+          "hits": 2478,
+          "seen": 2508
+        },
+        "sameBestMapping": true,
+        "majorityByTurn": {
+          "longer": {
+            "turns": 69,
+            "majorityCorrect": 64,
+            "insufficientText": 3,
+            "attributionMismatch": 2
+          },
+          "longerConsensus": {
+            "turns": 43,
+            "majorityCorrect": 40,
+            "attributionMismatch": 1,
+            "insufficientText": 2
+          },
+          "short": {
+            "turns": 24,
+            "majorityCorrect": 10,
+            "attributionMismatch": 3,
+            "insufficientText": 11
+          },
+          "shortConsensus": {
+            "turns": 15,
+            "insufficientText": 7,
+            "attributionMismatch": 2,
+            "majorityCorrect": 6
+          }
+        },
+        "partCount": 157,
+        "scoredRawWords": 3094,
+        "inputRawWords": 3094,
+        "adjacentRegressions": [
+          {
+            "atSeconds": 147.28,
+            "earlierWordEnd": 147.8,
+            "orderRegressionMs": 520,
+            "sameLabel": false
+          },
+          {
+            "atSeconds": 175.2,
+            "earlierWordEnd": 179.12,
+            "orderRegressionMs": 3920,
+            "sameLabel": false
+          },
+          {
+            "atSeconds": 727.6,
+            "earlierWordEnd": 729.68,
+            "orderRegressionMs": 2080,
+            "sameLabel": true
+          }
+        ],
+        "intersection": {
+          "overlappingPartPairs": 3,
+          "sameLabelPairs": 1,
+          "longestIntersectionMs": 3920
+        },
+        "sortByOnsetDiagnostic": {
+          "changes": 100,
+          "within200ms": 45,
+          "within500ms": 53
+        },
+        "independentEventVerification": true,
+        "allZeroDurationWords": 0
+      }
+    }
+  ]
+}
