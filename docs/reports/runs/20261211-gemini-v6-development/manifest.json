@@ -1,0 +1,244 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-v6-development",
+  "runs": [
+    {
+      "label": "2026-09-27",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-20261211/final/exports/2026-09-27",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "2026-10-04",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-20261211/final/exports/2026-10-04",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "2026-10-11",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-20261211/final/exports/2026-10-11",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "2026-10-18",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-20261211/final/exports/2026-10-18",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "2026-11-08",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-20261211/final/exports/2026-11-08",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "2026-11-29",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-20261211/final/exports/2026-11-29",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "2026-12-06",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-20261211/final/exports/2026-12-06",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "2026-09-27",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 282,
+      "truncated": false,
+      "sha256": "2be601c8602652619816fb340c384013b4337275e784c4bbd0b60eef834b71a7",
+      "redactions": {}
+    },
+    {
+      "run": "2026-09-27",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 9741,
+      "truncated": false,
+      "sha256": "77e6c25aab53478cbc12966ff79eede916a7a890d59e334f598bea6df8878344",
+      "redactions": {}
+    },
+    {
+      "run": "2026-09-27",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 149,
+      "truncated": false,
+      "sha256": "3b3c3bcf6ff07fb79c4abf6b6b1a6e16add25e1aea772f1d388d07d7aad315d1",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-04",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 282,
+      "truncated": false,
+      "sha256": "8e41e43343f8802e4bdc1d6daccec26393ba2b0ce25e20d13a81f52673c0a9e1",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-04",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 9722,
+      "truncated": false,
+      "sha256": "3f7a2d65526e570238f9f05ca6aff5dccc14be37ce9cc3f5ccbd207238749659",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-04",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 148,
+      "truncated": false,
+      "sha256": "9f1d883456098c45f5c748e7bb104bc97f9d24e5846d828ce61fd4bd05f27e37",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-11",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 276,
+      "truncated": false,
+      "sha256": "c32c628851ee5265a6e5c7690ed4821f1153ec33c4de74c1d7fb137a3d400742",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-11",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 9859,
+      "truncated": false,
+      "sha256": "8cbca5a37c62e8cd77f4799c31ff29b78f4faf6f12656e5f3eff3fb63c67163a",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-11",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 149,
+      "truncated": false,
+      "sha256": "15ba403bb53bbb1d570790d47c70cf08ebf758bc9f67cba65d62e6bdc8ea2514",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-18",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 278,
+      "truncated": false,
+      "sha256": "d73ee50ad2078904c92b51695b67d400693d7dba52fcbb222abdaa68778fa0c6",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-18",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 9893,
+      "truncated": false,
+      "sha256": "18e8190cf5655cd25b2d992fbf71a6c549637732ea508540c4b72ecd333ba810",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-18",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 149,
+      "truncated": false,
+      "sha256": "8e0c4c946d7d3a40315c174b65edea0f1c46843fb79ab0e40d596ec3c5612863",
+      "redactions": {}
+    },
+    {
+      "run": "2026-11-08",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 282,
+      "truncated": false,
+      "sha256": "a42445c3356dcf4ba83489269e5f388f4ec4109568e559bad49b37ca3cd2fd63",
+      "redactions": {}
+    },
+    {
+      "run": "2026-11-08",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 9764,
+      "truncated": false,
+      "sha256": "9fe611005bb5ce5c256676f975dca2b207d3221f804b7274d7d66b5e38ed2369",
+      "redactions": {}
+    },
+    {
+      "run": "2026-11-08",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 148,
+      "truncated": false,
+      "sha256": "13ae374ede1dd9a27bfc65ed9a4396fe047e3f1fbf0958d9c1490022aedbc9bb",
+      "redactions": {}
+    },
+    {
+      "run": "2026-11-29",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 282,
+      "truncated": false,
+      "sha256": "12ef7e9aefb1f0eb2a51d9e2cb2ea43e12d032f7b9a761edb720e8e658c54ed7",
+      "redactions": {}
+    },
+    {
+      "run": "2026-11-29",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 9698,
+      "truncated": false,
+      "sha256": "bf6f11e69b63b13b6993ab74575dfe0083bc6061cf758b89639f1faf135e86f0",
+      "redactions": {}
+    },
+    {
+      "run": "2026-11-29",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 147,
+      "truncated": false,
+      "sha256": "13074769b835f689d12190bb1a3b8bd7f8f82e59b60b513a1f20c0352bd45321",
+      "redactions": {}
+    },
+    {
+      "run": "2026-12-06",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 282,
+      "truncated": false,
+      "sha256": "9f20fa8656a2bdb4b0ac85f7f1c7fd0dfb014ffc5668c6d1ce171706738375a0",
+      "redactions": {}
+    },
+    {
+      "run": "2026-12-06",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 9744,
+      "truncated": false,
+      "sha256": "93ad2ae7dfb9ccd3ed22451bacc87ca0f50079514c416c0d323f5ca876974559",
+      "redactions": {}
+    },
+    {
+      "run": "2026-12-06",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 149,
+      "truncated": false,
+      "sha256": "aef1087adc57b57a907f30ec7cb7006c2620c00d223553166ed52a7e0956deb1",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}
