@@ -1,0 +1,8 @@
+stage	status	elapsedSeconds
+frozen_subset	passed	7.11
+weekly_regression	failed	102.26
+baseline_diagnostic	failed	1.52
+controlled_same_week	passed	0.51
+local_replay_2026-10-25	passed	2.41
+local_replay_2026-11-01	passed	2.18
+cloud_sync_interval	passed	16.81

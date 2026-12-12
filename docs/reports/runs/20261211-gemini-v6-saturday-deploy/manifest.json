@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-v6-saturday-deploy",
+  "runs": [
+    {
+      "label": "report",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-deploy-20261212/report",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "report",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 328,
+      "truncated": false,
+      "sha256": "0b0f359ea5c79518768d432b7786ae24b5c254d0f371da21c5f751e62bbeb20b",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1641,
+      "truncated": false,
+      "sha256": "1500d299c42fb8052c28341f296bf8d60ea650864f0819a69f65d5709a4b4ae8",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 256,
+      "truncated": false,
+      "sha256": "7adf8d4261ea3fc08a580ce034a7549fe494fdc7861b4bb26fa2b4fe16f33fce",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "status": "code_deployed_google_opt_in_pending",
+  "deliveryType": "test",
+  "exitCode": 1,
+  "startedAt": "2026-12-12T00:18:43Z",
+  "endedAt": "2026-12-12T00:32:45Z",
+  "failedStages": {
+    "legacy_reconciliation": "same failure on baseline and deployment"
+  },
+  "productionRunStarted": false,
+  "humanApproval": false
+}

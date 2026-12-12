@@ -1,0 +1,24 @@
+# Run digest 20261211-gemini-v6-saturday-deploy
+
+Generated 2026-12-12T00:32:45+00:00. Redacted copies only; source hashes are in manifest.json.
+
+## report
+
+Source: `~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-deploy-20261212/report`
+
+- outcome `outcome.json`: **code_deployed_google_opt_in_pending** exit 1 (2026-12-12T00:18:43Z → 2026-12-12T00:32:45Z)
+- summary `summary.json`: **code_deployed_google_opt_in_pending**
+
+Timings `timings.tsv`:
+
+| stage | status | elapsedSeconds |
+|---|---|---|
+| frozen_subset | passed | 7.11 |
+| weekly_regression | failed | 102.26 |
+| baseline_diagnostic | failed | 1.52 |
+| controlled_same_week | passed | 0.51 |
+| local_replay_2026-10-25 | passed | 2.41 |
+| local_replay_2026-11-01 | passed | 2.18 |
+| cloud_sync_interval | passed | 16.81 |
+
+Failed stages: `frozen_subset`, `weekly_regression`, `baseline_diagnostic`, `controlled_same_week`, `local_replay_2026-10-25`, `local_replay_2026-11-01`, `cloud_sync_interval`
