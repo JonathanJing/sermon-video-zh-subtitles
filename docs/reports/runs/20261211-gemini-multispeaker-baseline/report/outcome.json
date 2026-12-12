@@ -1,0 +1,9 @@
+{
+  "status": "offline_baseline_complete_diarization_not_run",
+  "exitCode": 0,
+  "startedAt": "2026-12-12T02:51:12Z",
+  "endedAt": "2026-12-12T03:00:31+00:00",
+  "deliveryType": "test",
+  "humanApproval": false,
+  "productionRunStarted": false
+}
