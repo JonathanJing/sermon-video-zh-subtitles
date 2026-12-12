@@ -2,13 +2,15 @@
 
 ## 结论先行
 
-本次为生产机部署测试。[部署提交 87729f596](https://github.com/JonathanJing/sermon-video-zh-subtitles/commit/87729f596c3dda23a37b00ab664e133a4c8ead99) 保留原有周更流程，移入 [#1726](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1726) 冻结的 Gemini Transcribe 1 v6 代码。已装到周更检出，Google 正式音频上传与付费的单期授权仍待确认。当前本机未启用 Gemini，保持既有转写路线。
+本次为生产机部署测试。[部署提交 87729f596](https://github.com/JonathanJing/sermon-video-zh-subtitles/commit/87729f596c3dda23a37b00ab664e133a4c8ead99) 保留原有周更流程，移入 [#1726](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1726) 冻结的 Gemini Transcribe 1 v6 代码。已获本期授权并启用，仅限洛杉矶时间 12 月 12 日接收的 12 月 13 日正式证道。演练、其他周六及已有生产维持原路线。开工页开放后可以转写，英文表仍须人工批准。
 
-[结束记录](report/outcome.json) 保留了回归测试退出码 1。313 项中 312 项通过，旧 OpenAI 对账测试在部署前后都失败。驱动空载退出码 0。两期缓存共 768 个单元的四类产物逐字节相同。没有上传正式音频、调用付费转写或创建新生产。人工审核、正式运行和发布尚未发生。详见[分项核查](report/summary.json)。
+[启用核查](activation/summary.json) 记录了生产驱动的实际配置读回。模型为 Gemini Transcribe 1，语言为 en-US，启用原生逐词时间。仅在临时目录用一秒静音验证请求配置。已验证单次上限 3.2768 美元、项目周上限 4.153215 美元。此前已结算 0.876415 美元，剩余额度恰好够一次最大预留。任一上限减少一微美元的模拟检查均被拒绝。该项目若有其他新增用量，正式转写可能在上传前被拦下。
+
+[初次部署记录](report/outcome.json) 中的待授权状态已由[启用记录](activation/outcome.json) 更新。初次回归测试的退出码仍记为 1。313 项中 312 项通过，旧 OpenAI 对账测试在部署前后都失败。驱动空载退出码 0。两期缓存共 768 个单元的四类产物逐字节相同。没有上传正式音频、调用付费转写或创建新生产。人工审核、正式运行和发布尚未发生。详见[分项核查](report/summary.json)。
 
 ## 总时间
 
-从准备部署记录到核查结束共 14 分 2 秒。含代码准备、测试和服务检查，部分并行。无完整分段日志，无法精确拆分等待与返工。此前两期测试包含真实上传，耗时不作同比。[计时表](report/timings.tsv) 分列了主要步骤。
+初次部署核查共 14 分 2 秒。收到授权后，从写入配置到完成服务读回为 18 秒。含代码准备、测试和服务检查，部分并行。无完整分段日志，无法精确拆分等待与返工。此前两期测试包含真实上传，耗时不作同比。[计时表](report/timings.tsv) 分列了主要步骤。
 
 ## 各层模型、耗时与速度
 

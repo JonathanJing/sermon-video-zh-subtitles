@@ -7,6 +7,12 @@
       "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-deploy-20261212/report",
       "skipped": {},
       "stageTimes": []
+    },
+    {
+      "label": "activation",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-deploy-20261212/activation",
+      "skipped": {},
+      "stageTimes": []
     }
   ],
   "files": [
@@ -35,6 +41,33 @@
       "bytes": 256,
       "truncated": false,
       "sha256": "7adf8d4261ea3fc08a580ce034a7549fe494fdc7861b4bb26fa2b4fe16f33fce",
+      "redactions": {}
+    },
+    {
+      "run": "activation",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 244,
+      "truncated": false,
+      "sha256": "94263a4f4837ed3b06e7636b2cb49746cfee99cd4f56946c3ccf129e91c6ca26",
+      "redactions": {}
+    },
+    {
+      "run": "activation",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 955,
+      "truncated": false,
+      "sha256": "2a58f2a41ca3aba3b6414a000388dbb2933023fccc772920e71a612870fd934d",
+      "redactions": {}
+    },
+    {
+      "run": "activation",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 69,
+      "truncated": false,
+      "sha256": "f463c73c827b36aaae55f8136c08a6af466eb0c6ea43f17fe546fcfb36086ece",
       "redactions": {}
     }
   ],

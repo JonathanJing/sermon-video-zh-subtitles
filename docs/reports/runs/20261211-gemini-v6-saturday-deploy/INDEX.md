@@ -1,6 +1,6 @@
 # Run digest 20261211-gemini-v6-saturday-deploy
 
-Generated 2026-12-12T00:32:45+00:00. Redacted copies only; source hashes are in manifest.json.
+Generated 2026-12-12T00:44:49+00:00. Redacted copies only; source hashes are in manifest.json.
 
 ## report
 
@@ -22,3 +22,18 @@ Timings `timings.tsv`:
 | cloud_sync_interval | passed | 16.81 |
 
 Failed stages: `frozen_subset`, `weekly_regression`, `baseline_diagnostic`, `controlled_same_week`, `local_replay_2026-10-25`, `local_replay_2026-11-01`, `cloud_sync_interval`
+
+## activation
+
+Source: `~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-deploy-20261212/activation`
+
+- outcome `outcome.json`: **enabled_saturday_only_awaiting_source** exit 0 (2026-12-12T00:43:57+00:00 → 2026-12-12T00:44:15+00:00)
+- summary `summary.json`: **enabled_saturday_only_awaiting_source**
+
+Timings `timings.tsv`:
+
+| stage | status | elapsedSeconds |
+|---|---|---|
+| activation_to_service_readback | passed | 18 |
+
+Failed stages: `activation_to_service_readback`
