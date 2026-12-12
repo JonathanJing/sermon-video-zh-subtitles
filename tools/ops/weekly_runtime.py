@@ -16,7 +16,7 @@ def installed_cli(script: str, work_root: Path | None, argv: list[str] | None, *
     if not path.is_file():
         return None
     local = json.loads(path.read_text(encoding="utf-8"))
-    if not local.get("weeklyGemini") or not local.get("workRoot"):
+    if not local.get("workRoot") or not (local.get("weeklyGemini") or local.get("weeklyGeminiDefault")):
         return None
     installed = Path(local["workRoot"]).resolve()
     if work_root is not None and Path(work_root).resolve() != installed:

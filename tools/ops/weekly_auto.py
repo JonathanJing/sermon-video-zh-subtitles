@@ -11,7 +11,7 @@
     weekly_auto.py url
 
 Use `route --saturday YYYY-MM-DD` to check a formal run without dispatching.
-An opted-in Saturday uses one Gemini Transcribe 1 response for text and word times.
+New weekly sermons use one Gemini Transcribe 1 response for text and word times.
 Other runs retain their configured text and timing backends. The kickoff and English
 table decisions still gate translation. The configured endpoint and later human
 approvals determine whether the driver continues to tracks or publication.
@@ -337,7 +337,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         self.work_root = Path(work_root).resolve()
         self.config_path = Path(config_path)
         self.config = json.loads(self.config_path.read_text(encoding="utf-8"))
-        self.local = local if local is not None else read_json(SUPPORT / "local.json", {})
+        self.local_path = SUPPORT / "local.json" if local is None else None
+        self.local = local if local is not None else read_json(self.local_path, {})
         self.store = review_gates.Store(self.work_root)
         self.run_command, self.opener, self.push, self.sleep, self.today = run, opener, push, sleep, today
         self.python = python or self.local.get("python") or sys.executable
@@ -523,28 +524,60 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 self.log(record["production"], "notice.failed", noticeEvent=item.get("event"), error=type(exc).__name__)
 
     # ---- starting
-    def dated_grant(self, saturday: str, rehearsal: bool = False) -> dict | None:
-        """A formal production matching the installed grant must never fall back silently."""
-        weekly = self.local.get("weeklyGemini")
-        if not weekly or rehearsal or saturday != weekly["saturday"]:
+    def grant_kind(self, saturday: str) -> str | None:
+        """Select policy by production date, independently of permission to dispatch."""
+        if (self.local.get("weeklyGemini") or {}).get("saturday") == saturday:
+            return "weeklyGemini"
+        policy = self.config["transcription"].get("formalDefault") or {}
+        standing = self.local.get("weeklyGeminiDefault") or {}
+        # Either side can require the route. A missing counterpart cannot re-enable legacy ASR.
+        if any(start and saturday >= start for start in (policy.get("fromSaturday"), standing.get("fromSaturday"))):
+            return "weeklyGeminiDefault"
+        return None
+
+    def dated_grant(self, saturday: str, rehearsal: bool = False, *, recovery: bool = False) -> dict | None:
+        """Keep existing single-date hashes intact. Scope the standing grant to one weekly identity."""
+        kind = None if rehearsal else self.grant_kind(saturday)
+        if kind is None:
             return None
-        if (not weekly.get("budgetDir") or not self.local.get("workRoot")
+        grant = self.local.get(kind) or {}
+        if kind == "weeklyGeminiDefault":
+            policy = self.config["transcription"].get("formalDefault") or {}
+            source = self.config["source"]
+            settings = grant.get("settings") or {}
+            if (policy.get("route") != GEMINI_ROUTE or not grant.get("fromSaturday")
+                    or not all(settings.get(k) for k in ("authorizationId", "credentialVersion", "projectAlias",
+                                                           "perRequestCapUsd", "weeklyCapUsd"))
+                    or grant["fromSaturday"] != policy.get("fromSaturday")
+                    or not grant.get("folderId") or grant["folderId"] != source.get("folderId")
+                    or source.get("window") != "whole_media" or self.config["defaults"].get("form") != "full"
+                    or settings.get("languageCodes") != ["en-US"] or settings.get("customVocabulary", []) != []
+                    or settings.get("uploadAuthorized") is not True or settings.get("paidTranscriptionAuthorized") is not True):
+                raise StageError("config", "Gemini 周更授权缺失或与正式证道配置不符，未切换其他模型")
+            if not recovery and grant.get("enabled") is not True:
+                raise StageError("config", "Gemini 周更授权已停用，未发起转写")
+            # The switch is independent of the digest so a pause never prevents reconciliation.
+            grant = {**settings, "saturday": saturday, "folderId": grant["folderId"],
+                     "fromSaturday": grant["fromSaturday"]}
+        if (not grant.get("budgetDir") or not self.local.get("workRoot")
                 or Path(self.local["workRoot"]).resolve() != self.work_root
                 or self.work_root != ROOT or self.config_path.resolve() != CONFIG.resolve()
                 or dt.date.fromisoformat(saturday).weekday() != 5):
             raise StageError("config", "本机 Gemini 授权只用于指定周六的正式生产，请使用已部署检出和默认配置")
-        return weekly
+        return grant
 
-    def transcription_settings(self, record: dict) -> dict:
+    def transcription_settings(self, record: dict, *, recovery: bool = False) -> dict:
         """Resume against the frozen production date, even after the weekend."""
-        weekly = self.dated_grant(record["saturday"], record.get("rehearsal", False))
+        weekly = self.dated_grant(record["saturday"], record.get("rehearsal", False), recovery=recovery)
         if not weekly:
             return self.config["transcription"]
         saturday = dt.date.fromisoformat(record["saturday"])
-        if (record["sunday"] != (saturday + dt.timedelta(days=1)).isoformat()
+        if (record["saturday"] != saturday.isoformat()
+                or record["sunday"] != (saturday + dt.timedelta(days=1)).isoformat()
                 or record["production"] != f"{saturday:%Y%m%d}-sermon"
                 or record["trigger"].get("window") != record["saturday"]
                 or record["trigger"].get("sunday") != record["sunday"]
+                or ("folderId" in weekly and record["trigger"].get("folderId") != weekly["folderId"])
                 or record["source"]["fileId"] != record["trigger"]["file"]["id"]):
             raise StageError("config", "本机 Gemini 授权只用于指定周六的正式生产")
         return {"route": GEMINI_ROUTE, "gemini": weekly}
@@ -558,7 +591,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         result = {"production": name, "saturday": saturday.isoformat(), "frozen": record is not None}
         if record is not None and not uses_gemini(record):
             return dict(result, route="legacy")
-        settings = self.dated_grant(saturday.isoformat())
+        settings = self.dated_grant(saturday.isoformat(), recovery=record is not None)
         if not settings:
             settings = self.config["transcription"]
             if settings.get("route") != GEMINI_ROUTE:
@@ -570,7 +603,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
         if record is not None:
             self.gemini_budget(record)  # also checks the pinned digest
-        result.update(route=GEMINI_ROUTE, languageCodes=settings.get("languageCodes", ["en-US"]),
+        result.update(route=GEMINI_ROUTE, productionWeek=saturday.strftime("%G-W%V"),
+                      languageCodes=settings.get("languageCodes", ["en-US"]),
                       timing="gemini_native_word_offsets", englishReviewRequired=True,
                       perRequestCapUsd=settings.get("perRequestCapUsd"), weeklyCapUsd=settings.get("weeklyCapUsd"))
         if record is not None:
@@ -592,7 +626,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def gemini_budget(self, record: dict) -> Path:
         """Transcribe and reconcile must share the existing project lock, ledger and cache."""
-        settings = self.transcription_settings(record).get("gemini")
+        settings = self.transcription_settings(record, recovery=True).get("gemini")
         if not settings or json_sha(settings) != record["geminiSettingsSha256"]:
             raise StageError("config", "本期 Gemini 设置已改变")
         return self.project_budget(settings)
@@ -610,9 +644,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         file = trigger["file"]
         saturday = dt.date.fromisoformat(trigger["window"])
         name = production or (f"rehearsal-{dt.datetime.now(TZ):%Y%m%d-%H%M}" if rehearsal else f"{saturday:%Y%m%d}-sermon")
-        grant = self.local.get("weeklyGemini")
-        if grant and name == grant["saturday"].replace("-", "") + "-sermon":
-            if rehearsal or saturday.isoformat() != grant["saturday"]:
+        if re.fullmatch(r"[0-9]{8}-sermon", name):
+            named_day = f"{name[:4]}-{name[4:6]}-{name[6:8]}"
+            if self.grant_kind(named_day) and (rehearsal or saturday.isoformat() != named_day):
                 raise StageError("config", "指定周六的正式生产名不能用于演练或其他日期")
         with file_lock(self.store.root / "drive-production.lock"):
             folder = self.store.production_dir(name)
@@ -652,7 +686,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 raise SystemExit("--quiet is for rehearsals only")
             record["quiet"] = True
         settings = self.transcription_settings(record)
-        if self.dated_grant(record["saturday"], rehearsal):
+        if not rehearsal and self.grant_kind(record["saturday"]):
             self.check_source(trigger)  # reject invalid manual triggers before claiming the week's name
         route = settings.get("route")
         if route is not None:
@@ -978,6 +1012,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
         from tongxing_production.source import gemini_transport
 
         settings = self.transcription_settings(record).get("gemini")
+        if settings and settings.get("fromSaturday") and self.today() < dt.date.fromisoformat(record["saturday"]):
+            raise StageError("config", "尚未到本期授权的周六，未上传音频")
         env = self.local.get("geminiEnvFile")
         if not env or json_sha(settings) != record["geminiSettingsSha256"]:
             raise StageError("config", "缺少 local.json 的 geminiEnvFile 或本期 Gemini 设置已改变")
@@ -989,6 +1025,12 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             raise StageError("identity", "来源文件在转写前已改变")
         self.worker(record, T("Gemini 英文转写", "Gemini transcription"),
                     T("一次请求获取逐字稿及词时间", "One request for the transcript and word times"))
+        # The download can outlive a change to the standing permission.
+        if settings.get("fromSaturday") and self.local_path:
+            current = read_json(self.local_path, {})
+            if (current.get("weeklyGeminiDefault") != self.local.get("weeklyGeminiDefault")
+                    or current.get("geminiEnvFile") != env or current.get("workRoot") != self.local.get("workRoot")):
+                raise StageError("config", "Google 周更授权已更改，未上传音频")
         try:
             gemini_transport.transcribe(
                 wav=run / "source" / "source.wav", out=run / "layer1", source=source, settings=settings,
@@ -3150,12 +3192,12 @@ def drive_trigger_file_id(record: dict) -> str | None:
     return file.get("id") if isinstance(file, dict) else None
 
 
-def intake_triggers(driver: Driver, trigger_dir: Path, intake: Path) -> None:
+def intake_triggers(driver: Driver, trigger_dir: Path, intake: Path) -> bool:
+    deferred = False
     known = set()
     for name in driver.store.productions():
         record = driver.store.production(name)
-        grant = driver.local.get("weeklyGemini")
-        if grant and record.get("rehearsal") and record.get("saturday") == grant["saturday"]:
+        if record.get("rehearsal") and driver.grant_kind(record.get("saturday") or ""):
             continue  # a rehearsal cannot claim the formal production's trigger
         file_id = drive_trigger_file_id(record)
         if file_id:
@@ -3198,25 +3240,31 @@ def intake_triggers(driver: Driver, trigger_dir: Path, intake: Path) -> None:
                 driver.notice(receipt, "source.rejected", include_url=False, **exc.fields)
             elif exc.error_class == "source_conflict":
                 receipt.update(status="week_claimed", **exc.fields)
+            elif exc.error_class == "config":
+                # Leave the trigger retryable. Continue applying other runs' decisions.
+                print(f"{trigger['window']} 未建档：{exc.message}", file=sys.stderr)
+                deferred = True
+                continue
             else:
                 raise
         else:
             receipt.update(status="accepted", production=record["production"])
             known.add(file_id)
         review_gates.write_json(path, receipt)
+    return deferred
 
 
 def cmd_pending(driver: Driver, args) -> int:
     intake = driver.store.root / "drive-intake"
     with file_lock(intake / "poll.lock"):
-        intake_triggers(driver, Path(args.triggers), intake)
+        deferred = intake_triggers(driver, Path(args.triggers), intake)
     for name in driver.store.productions():
         record = driver.store.production(name)
         if not drive_trigger_file_id(record):
             continue                                      # a podcast production: the podcast flow moves it on
         if record.get("state") in ("running", "blocked"):
             print(json.dumps(status_of(driver.advance(name)), ensure_ascii=False))
-    return 0
+    return 1 if deferred else 0
 
 
 def agent_plists(work_root: Path, port: int, python: str, allow_host: str | None = None) -> dict[str, dict]:
@@ -3337,7 +3385,7 @@ def main(argv=None) -> int:
     if forwarded is not None:
         return forwarded
     local = read_json(SUPPORT / "local.json", {})
-    driver = Driver(args.work_root or local.get("workRoot") or ROOT, config_path=args.config, push=not args.no_push, local=local)
+    driver = Driver(args.work_root or local.get("workRoot") or ROOT, config_path=args.config, push=not args.no_push)
     if args.command == "route":
         from tongxing_production.source.gemini_transport import GeminiError
 

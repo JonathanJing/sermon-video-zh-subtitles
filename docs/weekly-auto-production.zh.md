@@ -1,24 +1,24 @@
 # 周六自动开工：从 Drive 新文件到页面发布
 
-生产机已安装 Drive 监控、定时驱动、审核服务及云同步。常规来源和发布决定见 [周更配置](../config/weekly-sermon-auto.json)。2026 年 11 月的原流程演练见文末。本期[部署报告 #1729](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1729)记录的是服务、配置和缓存复验，真实音频尚待接收。
+生产机已安装 Drive 监控、定时驱动、审核服务及云同步。常规来源和发布决定见 [周更配置](../config/weekly-sermon-auto.json)。2026 年 11 月的原流程演练见文末。12 月 12 日的[部署报告 #1729](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1729)记录的是服务、配置和缓存复验，真实音频尚待接收。
 
-## 12 月 12 日周六的正式证道
+## 每周单讲员正式证道
 
-2026 年 12 月 12 日洛杉矶时间 18:00–22:00 监听 Drive，目标是 12 月 13 日的单讲员证道 `20261212-sermon`。本期已获 Google 上传和付费授权。**Gemini Transcribe 1 v6** 使用 `en-US`，一次整段请求返回逐字稿和词时间。本地用同源 PCM 修正词尾和断句。没有第二路识别、强制对齐或模型裁判。开工页开放后可以转写，开工确认和英文表批准都生效后才进入翻译。
+洛杉矶时间每周六 18:00–22:00 监听已授权的 Drive 文件夹。2026-12-12 沿用原单期授权。**自 2026-12-19 起，后续每周新接收的单讲员正式证道默认走 Gemini Transcribe 1 v6，直至取消。** 每期允许向同一 Google 项目上传整段音频，按 `en-US` 转写一次。该响应同时提供原文和词时间。本地用同源 PCM 修正词尾和断句。Layer 1 不调用第二路识别、强制对齐或模型裁判。开工页开放后可以转写，开工确认和英文表批准都生效后才进入翻译。
 
-本期以外的新证道仍读取仓库配置，已建档的运行沿用原身份。其他周六、演练、播客、双 PDF 和现场字幕不继承授权。生产机上可从新版主检出或固定的周更检出运行以下只读检查。
+每期按接收日命名为 `YYYYMMDD-sermon`，对应次日的证道。自动接收、手动开工和审核接手共用同一记录。已建档的运行沿用冻结身份。其他文件夹、演练、播客、双 PDF 和现场字幕均不继承授权。生产机的主检出和固定周更检出都支持以下只读检查。将日期和后续生产名换成实际的周六。
 
 ```bash
-.venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-12
+.venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-19
 ```
 
-预期 `route` 为 `gemini-transcribe-1`，`languageCodes` 为 `["en-US"]`。建档前应有 `frozen=false` 和 `budgetAvailableNow=true`。此命令只查本机设置、凭据格式和项目账本，不建立生产、预留费用或联系 Google。建档后读取冻结路线和状态，无须为已有结果再预留一次费用。若显示 `legacy` 或报错，先检查本机授权、检出和账本，勿在另一个目录试付费。
+新任务应显示 `route=gemini-transcribe-1`、`languageCodes=["en-US"]` 和 `frozen=false`。`productionWeek` 是所查周六的 ISO 周，`budgetWeek` 是查询当天的洛杉矶当地 ISO 周。`budgetAvailableNow=true` 只表示查询时可预留一笔，不能保证未来余额。命令只读本机设置、凭据格式和项目账本，不建档、不预留费用、不联系 Google。已建档时读取冻结路线和状态。新一期显示 `legacy` 或报错时，先检查授权、检出和账本，勿在另一个目录试付费。
 
 | 入口 | 本期操作 |
 |---|---|
 | 自动接收 | 监听器只写触发文件。驱动的 `pending` 先检查来源文件夹、视频类型和文件大小，再绑定首个有效来源。重复触发沿用原生产，其他文件不能覆盖已绑定来源。 |
 | 手动开工 | 只在自动接收未建档时，用同一个监控触发文件执行下方的 `start`。不要复制授权到 `--config`、新目录或演练。 |
-| 继续与审核 | 已建档先查 `status`，使用 `run` 继续。审核服务与云同步的回调均用生产检出的 `apply`。本周不另行安装第二个监控或排程。 |
+| 继续与审核 | 已建档先查 `status`，使用 `run` 继续。审核服务与云同步的回调均用生产检出的 `apply`。沿用已安装的排程。 |
 | 人工接手三语 | 继续同一审核记录。各语言共用下述已批准的英文包。手动 `sfa.py start` 也从原包取词时，不再生成 WhisperX 兄弟包。 |
 | 失败与对账 | 原因已处理且费用明确后才用 `run --retry`。未知结果按下文查 Google 项目，不能改用旧模型或新请求绕过。 |
 
@@ -26,19 +26,22 @@
 
 ```bash
 .venv/bin/python tools/ops/weekly_auto.py start --trigger "$TRIGGER"
-.venv/bin/python tools/ops/weekly_auto.py status --production 20261212-sermon
-.venv/bin/python tools/ops/weekly_auto.py run --production 20261212-sermon
+.venv/bin/python tools/ops/weekly_auto.py status --production 20261219-sermon
+.venv/bin/python tools/ops/weekly_auto.py run --production 20261219-sermon
 ```
 
-**审核与交接。** 在开工页核对讲员、标题和经文。部署时[标题表](series-sermon-titles.zh.md)尚无本期，须在开工时补填，并在页面配置前核实系列和经文。审核时留意零时长重复词、句尾偏晚、长句拆分和连续多词漂移。压缩或缺少时间的词需要结合原声复听。禁止靠第二路模型补时间。改字或并句改变分组时重新检查新版。英文包批准前可用 `rebuild-english` 复用已保存响应，批准后不原地替换。
+**审核与交接。** 在开工页核对讲员、标题和经文。若[标题表](series-sermon-titles.zh.md)尚无本期，须在开工时补填，并在页面配置前核实系列和经文。审核时留意零时长重复词、句尾偏晚、长句拆分和连续多词漂移。压缩或缺少时间的词需要结合原声复听。禁止靠第二路模型补时间。改字或并句改变分组时重新检查新版。英文包批准前可用 `rebuild-english` 复用已保存响应，批准后不原地替换。
 
-本期来源目录为生产检出下的 `artifacts/sentence-first-agent/20261212-sermon-source/`。在 `layer1/` 核对 `gemini.request.json`、`gemini.receipt.json`、`gemini.raw.json`、`raw-gemini.txt` 和候选锚点。交接用 `layer1/english-source.json` 和批准的 `layer1/anchor-manifest.json`。逐句配音在该生产检出按[手工步骤](../experiments/sentence-first-agent/AGENTS.md)执行。仅传 `--english-package` 时自动复用同一时间轴，也可把同一文件显式传给 `--timeline-package`。禁止切换 `--allow-parent-timeline`、重跑旧转写或覆盖已有词时。试听和发布仍需原有人工审批。
+示例来源目录为生产检出下的 `artifacts/sentence-first-agent/20261219-sermon-source/`。在 `layer1/` 核对 `gemini.request.json`、`gemini.receipt.json`、`gemini.raw.json`、`raw-gemini.txt` 和候选锚点。交接用 `layer1/english-source.json` 和批准的 `layer1/anchor-manifest.json`。逐句配音在该生产检出按[手工步骤](../experiments/sentence-first-agent/AGENTS.md)执行。仅传 `--english-package` 时自动复用同一时间轴，也可把同一文件显式传给 `--timeline-package`。禁止切换 `--allow-parent-timeline`、重跑旧转写或覆盖已有词时。试听和发布仍需原有人工审批。
 
 ### Google 预算与恢复
 
-- 本期单次上限 3.2768 美元，项目当周上限 4.153215 美元。启用时已有 0.876415 美元结算，剩余额度刚好能预留一次请求。若另有新增费用，系统可能在上传前停止。周更 OpenAI 预算另算。
-- 本机 `local.json` 的 `weeklyGemini` 记录 `saturday`、`projectAlias`、`credentialVersion`、`authorizationId`、`uploadAuthorized`、`paidTranscriptionAuthorized`、`perRequestCapUsd`、`weeklyCapUsd`、`languageCodes`、`customVocabulary`（空列表）和现有项目账本根目录的绝对路径 `budgetDir`。`geminiEnvFile` 单独指向 Google 凭据文件。授权和凭据都不写入仓库配置。
-- 核对 `<budgetDir>/google/<projectAlias>/ledger.json` 及本期请求摘要。已有落盘响应时优先恢复缓存。若无响应，先查明实际扣费，再按原请求的 `requestSha256` 执行 `reconcile --production 20261212-sermon --entry-id <摘要> --outcome charged` 或 `not_charged`。结果未知时不要重发。已扣费但无响应不能再自动请求。
+- 单次上限 3.2768 美元，同一项目每周上限 4.153215 美元。按实际派发时的洛杉矶当地 ISO 周计费，跨周恢复仍查同一账本。12 月 12 日所在周启用时已结算 0.876415 美元。余额不足或有未决请求时停止派发，不能切换模型。周更 OpenAI 预算另算。
+- 仓库配置由 `weekly-sermon-auto-config-v1` 升到 `weekly-sermon-auto-config-v2`，在原 `transcription` 下增加 `formalDefault`，其中 `route=gemini-transcribe-1`、`fromSaturday=2026-12-19`。旧配置和历史记录不需改写。生产机使用固定检出的默认配置。仓库配置本身不授予付费权限。
+- 生产机 `local.json` 保留原 `weeklyGemini` 和 `saturday=2026-12-12`，单期优先。新增 `weeklyGeminiDefault`，其中 `enabled=true`、`fromSaturday` 与仓库一致、`folderId` 与来源一致，`settings` 沿用同一项目、账本、语言和限额，使用独立的长期授权编号。每期按周六日期、来源文件夹、起始日和设置冻结摘要，仍只接收该周首个有效来源。
+- `settings` 记录 `projectAlias`、`credentialVersion`、`authorizationId`、`uploadAuthorized`、`paidTranscriptionAuthorized`、`perRequestCapUsd`、`weeklyCapUsd`、`languageCodes`、`customVocabulary`（空列表）及账本根目录的绝对路径 `budgetDir`。顶层 `geminiEnvFile` 指向原 Google 凭据文件。授权和凭据仅存生产机。
+- 取消长期授权时将 `weeklyGeminiDefault.enabled` 设为 `false`，保留原设置供对账。新请求停止，已发出的请求仍须核对结果。缺少授权或配置不符时不会改走旧模型。未建档的触发文件会留待处理，重新启用前先核对积压来源。
+- 核对 `<budgetDir>/google/<projectAlias>/ledger.json` 及本期请求摘要。已有落盘响应时优先恢复缓存。若无响应，先查明实际扣费，再按原请求的 `requestSha256` 执行 `reconcile --production 20261219-sermon --entry-id <摘要> --outcome charged` 或 `not_charged`。结果未知时不要重发。已扣费但无响应不能再自动请求。
 - 继续、重建和对账共用原检出、原账本及凭据版本。驱动按生产日期和设置摘要核对身份。正式生产已启动时保留原配置和全部证据，禁止改名重开。部署前的私有副本只供未开工时回退。
 
 ## 它做什么
@@ -82,7 +85,7 @@
 | tailnet 入口 | `tailscale serve --bg --https=8444 http://127.0.0.1:8444`，仅 tailnet 内可见的 HTTPS | `tailscale serve status` |
 | 本机设置 | 产物所在的检出、端口、Python、tailnet 地址、对齐 runtime 路径与设备；不进 Git | `~/Library/Application Support/org.sermonvideo.weekly-auto/local.json` |
 | L3 渲染机（2026-12-09 起默认 mbp14） | 配音在另一台 Mac 上跑；生产机只同步脚本、口播稿和已完成的句子，跑完拉回并按清单核对 | `local.json` 的 `ttsHost`／`ttsRemoteRoot`／`ttsRemotePython`／`ttsRemoteRuntime`；渲染机上的 `~/sfa-l3`、`~/tts-runtime` |
-| Gemini 单期路线 | 原生词时，Python 读取本机 Google 项目配置 | 上述单期设置及共用账本 |
+| Gemini 周更路线 | 原生词时，Python 读取本机 Google 项目配置 | 上述本机设置及共用账本 |
 | Cohere runtime（常规路线） | 独立 Python 3.11 + `transformers` main 分支 + torch；权重约 4.3 GB | `local.json` 的 `coherePython`（或用 `COHERE_PYTHON`）、`cohereDevice`（默认 `mps`） |
 | WhisperX runtime（回退） | 独立 Python 3.11 + `whisperx==3.8.6` + torch 2.8；模型缓存约 3.3 GB | `local.json` 的 `whisperxPython`（或用 `WHISPERX_PYTHON`） |
 
@@ -98,7 +101,7 @@
 .venv/bin/python tools/ops/weekly_auto.py agents status
 ```
 
-`agents install` 会读出本机的 tailnet 名称并写进 `local.json` 和审核服务的启动参数；`agents uninstall` 卸载两个 LaunchAgent，不动产物。更新前先核对生产记录、触发文件和当前固定提交。按已验证版本更新生产检出，保留原有本机设置。若审核代码变化，重新加载审核服务和云同步，确认两者与驱动指向同一检出。生产日期有单期授权时，主检出的周更命令会调用固定检出的脚本及解释器。显式指定生产目录的审核服务和云同步也使用该版本。更新后复查 `route`、审核接口和同步状态。
+`agents install` 会读出本机的 tailnet 名称并写进 `local.json` 和审核服务的启动参数；`agents uninstall` 卸载两个 LaunchAgent，不动产物。更新前先核对生产记录、触发文件和当前固定提交。按已验证版本更新生产检出，保留原有本机设置。若审核代码变化，重新加载审核服务和云同步，确认两者与驱动指向同一检出。生产机配置单期或长期授权时，主检出的周更命令会调用固定检出的脚本及解释器。显式指定生产目录的审核服务和云同步也使用该版本。更新后复查 `route`、审核接口和同步状态。
 
 ## L3 在渲染机上跑（默认 mbp14）
 
@@ -128,7 +131,7 @@ tools/ops/bootstrap_mlx_tts.py --from-host mbp16   # 本机没有源权重时，
 
 ### 仅常规双遍路线的本机对齐环境
 
-使用 Gemini 原生词时的单期跳过本节。Cohere runtime 不能装进部署 worktree 的 `.venv`；用独立 Python 3.11（默认后端）：
+使用 Gemini 原生词时的周更任务跳过本节。Cohere runtime 不能装进部署 worktree 的 `.venv`；用独立 Python 3.11（默认后端）：
 
 ```bash
 uv venv artifacts/cohere-runtime --python 3.11

@@ -74,7 +74,7 @@ Target-Language Candidate + Target-Language Audio Package
 
 输入包括授权媒体身份、人工批准的证道范围、冻结英文转写、唯一的词级时间轴，以及可选的英文人工审核收据。
 
-[Drive 周更](weekly-auto-production.zh.md)的 2026-12-12 单讲员正式运行从一次 Gemini Transcribe 1（en-US）请求获得整段原文及词时间。英文包的 `transcript.model` 和 `transcript.textModel` 均为 `gemini-transcribe-1`，`anchors.input.timingKind` 为 `gemini_native_word_offsets`。v6 的断句与时间修正须能追溯到原响应。开工和英文表均获人工批准、包通过绑定检查后，各语言复用这份包和时间轴。
+2026-12-19 起，[Drive 周更](weekly-auto-production.zh.md)对指定文件夹中新接收的单讲员正式证道默认从一次 Gemini Transcribe 1（en-US）请求获得整段原文及词时间。2026-12-12 的单期运行遵循同一交接要求。英文包的 `transcript.model` 和 `transcript.textModel` 均为 `gemini-transcribe-1`，`anchors.input.timingKind` 为 `gemini_native_word_offsets`。v6 的断句与时间修正须能追溯到原响应。开工和英文表均获人工批准、包通过绑定检查后，各语言复用这份包和时间轴。
 
 采用独立词级对齐的路线按以下步骤处理。
 

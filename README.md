@@ -137,7 +137,7 @@ More diagrams, their sources and the regeneration command are listed in the [dia
 
 ### Weekly prepared content
 
-1. **Source.** For Drive sermons, follow the [weekly production guide](docs/weekly-auto-production.zh.md) for automatic intake, manual start and recovery. The December 12, 2026 run for the December 13 sermon uses Gemini Transcribe 1 (en-US) for the full single-speaker recording and v6 rules for sentence boundaries and timing. All languages share the human-approved English package. Other sources follow the [local runbook](docs/codex-local-production-runbook.zh.md).
+1. **Source.** From December 19, 2026, the [weekly driver](docs/weekly-auto-production.zh.md) defaults to Gemini Transcribe 1 (en-US) for new single-speaker production sermons from the authorized Drive folder. One request supplies the full transcript and word times. Local v6 rules refine sentence boundaries and timing. Automatic intake, manual starts and recovery share one run and all languages use its human-approved English package. Missing authorization or insufficient budget stops dispatch. Other sources follow the [local runbook](docs/codex-local-production-runbook.zh.md).
 2. **Text.** Produce a candidate per locale, run independent review and machine QC, then human text review or a recorded text machine waiver.
 3. **Audio.** Prepare the speech job, render with the authorized speaker voice on the Spark, compact silences and build the audio package, then run the human 1× full-track listening ([formal Layer 3 renderer](docs/formal-layer3-renderer.zh.md)).
 4. **Release.** Build the release package, publish to the Dev project, verify HTTP, hashes and a browser smoke, then deploy to Production under the [weekly release contract](docs/tongxing-weekly-release.zh.md).
