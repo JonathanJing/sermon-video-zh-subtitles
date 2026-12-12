@@ -1,0 +1,82 @@
+{
+  "endedAt": "2026-12-12T02:36:28+00:00",
+  "productionCommit": "6d80037c527a2157d35b6837529da44471a6f87e",
+  "developmentCommit": "1f36ef8374774f34292acdec5285f1e5c4680f02",
+  "confirmedRoutes": [
+    {
+      "saturday": "2026-12-12",
+      "productionWeek": "2026-W50",
+      "matchingReads": 3
+    },
+    {
+      "saturday": "2026-12-19",
+      "productionWeek": "2026-W51",
+      "matchingReads": 3
+    },
+    {
+      "saturday": "2026-12-26",
+      "productionWeek": "2026-W52",
+      "matchingReads": 3
+    },
+    {
+      "saturday": "2027-01-02",
+      "productionWeek": "2026-W53",
+      "matchingReads": 3
+    },
+    {
+      "saturday": "2027-01-09",
+      "productionWeek": "2027-W01",
+      "matchingReads": 3
+    }
+  ],
+  "sameFolder": true,
+  "sameProject": true,
+  "singleAuthorizationUnchanged": true,
+  "googleLedgerUnchanged": true,
+  "existingRecordsUnchanged": true,
+  "existingTriggerFilesUnchanged": true,
+  "previousWeekLegacyPreserved": true,
+  "reviewApiHttp": 200,
+  "driverExit": 0,
+  "driverIntervalSeconds": 300,
+  "cloudSyncCycles": 2,
+  "cloudSyncIntervalSeconds": 16.2,
+  "newUploads": 0,
+  "newPaidCalls": 0,
+  "productionRunStarted": false,
+  "humanApproval": false,
+  "route": "gemini-transcribe-1",
+  "languageCodes": [
+    "en-US"
+  ],
+  "perRequestCapUsd": 3.2768,
+  "weeklyCapUsd": 4.153215,
+  "standingFromSaturday": "2026-12-19",
+  "priorWeekSettledMicrousdAtCheck": 876415,
+  "observedBudgetWeek": "2026-W50",
+  "reserveMicrousd": 3276800,
+  "status": "weekly_default_active_with_known_legacy_failure",
+  "durationSeconds": 632,
+  "tests": {
+    "standing_policy": {
+      "passed": 27,
+      "failed": 0,
+      "durationSeconds": 2.27
+    },
+    "development": {
+      "passed": 312,
+      "failed": 0,
+      "durationSeconds": 33.16
+    },
+    "pinned_production": {
+      "passed": 294,
+      "failed": 1,
+      "durationSeconds": 29.5
+    }
+  },
+  "simulatedWeeklyDispatchCount": 4,
+  "productionDocsChecked": 14,
+  "developmentDocsChecked": 15,
+  "weeklyWatcherSchedule": "Saturday 18:00-22:00 America/Los_Angeles",
+  "simulatedWeeklyCallsPerSermon": 1
+}
