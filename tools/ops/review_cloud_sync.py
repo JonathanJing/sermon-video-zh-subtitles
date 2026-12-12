@@ -625,6 +625,11 @@ def main(argv=None) -> int:
     agent.add_argument("action", choices=("install", "uninstall", "print"))
     agent.add_argument("--python", help="interpreter for the agent (default: this one)")
     args = parser.parse_args(argv)
+    from weekly_runtime import installed_cli
+
+    forwarded = installed_cli(__file__, args.work_root, argv)
+    if forwarded is not None:
+        return forwarded
     config = load_config(args.config)
     if args.command == "agent":
         return cmd_agent(args, config)

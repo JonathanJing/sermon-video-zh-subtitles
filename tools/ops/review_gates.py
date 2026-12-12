@@ -51,6 +51,7 @@ LAYER_STAGES = {"l0": ("source.accept", "source.download", "source.derive", "gat
                 "l1": ("l1.prompt", "l1.transcribe", "l1.whisperx", "l1.anchor", "l1.rows", "gate.english", "wait.review"),
                 "l2": ("l2.start", "l2.brief", "l2.translate", "l2.audit", "l2.speech"),
                 "l3": ("wait.tracks", "l3.verdict"), "l4": ("handoff",)}
+GEMINI_L1_STAGES = ("l1.transcribe", "l1.anchor", "l1.scripture", "l1.rows", "gate.english", "wait.review")
 LOCALE_RUN_SUFFIX = {"zh-Hans": "zh", "ko": "ko", "es": "es"}
 
 
@@ -572,7 +573,6 @@ class Store:
                    or next((name for name, state in stages.items() if state.get("state") == "waiting"), None)
                    or next((name for name, state in reversed(list(stages.items()))
                             if state.get("state") == "done" and name != "handoff"), None))
-        kind = record.get("kind")
         return {"schemaVersion": "sermon-review-index-v1", "production": production, "rehearsal": bool(record.get("rehearsal")),
                 "state": record.get("state"),
                 "episode": record.get("episode") or {},
@@ -581,7 +581,7 @@ class Store:
                            for name, state in stages.items()},
                 "progress": {"current": {"layer": layer_of(current), "stage": current,
                                          "startedAt": (stages.get(current) or {}).get("startedAt") or (stages.get(current) or {}).get("at")},
-                             "layers": [{"id": layer, "state": "done" if self._layer_done(layer, stages, record.get("state"), kind)
+                             "layers": [{"id": layer, "state": "done" if self._layer_done(layer, stages, record)
                                          else ("running" if layer_of(current) == layer and record.get("state") not in FINISHED_STATES
                                                else "pending")}
                                         for layer in LAYER_ORDER],
@@ -706,24 +706,31 @@ class Store:
                 eta["stage"] = {"seconds": remaining, "basis": f"同类步骤本次实测约 {round(sample)} 秒"}
         return eta
 
-    def _layer_done(self, layer: str, stages: dict, state: str | None = None, kind: str | None = None) -> bool:
+    def _layer_done(self, layer: str, stages: dict, record: dict) -> bool:
         """All the stages that layer has in this run are done. A layer that has not started is not done.
 
         Layer 4 is the release package: a run that ended at Layer 1 or after the track reviews has
         handed off but published nothing, so it is not done (2026-11-30 fix)."""
-        if kind == "podcast":
+        if record.get("kind") == "podcast":
             # A podcast production declares only the stages this route actually has (l1.speakers
             # instead of the weekly prompt/transcribe/anchor set), so done means: everything this
             # layer put in the record is done. An empty layer is not done.
             present = [name for name in stages if layer_of(name) == layer]
             return bool(present) and all((stages.get(name) or {}).get("state") in ("done", "skipped") for name in present)
         if layer == "l4":
-            return state == "published"
+            return record.get("state") == "published"
         if layer == "l3":
             per_locale = [name for name in stages if name.startswith(("l3.", "gate.track."))]
             return bool(per_locale) and all((stages.get(name) or {}).get("state") == "done" for name in per_locale) and all(
                 (stages.get(name) or {}).get("state") == "done" for name in LAYER_STAGES["l3"])
-        return all((stages.get(name) or {}).get("state") == "done" for name in LAYER_STAGES[layer])
+        required = LAYER_STAGES[layer]
+        # Only a frozen Gemini run omits the prompt and separate word alignment.
+        # A partial stage list alone can also be an interrupted legacy production.
+        if layer == "l1" and record.get("transcriptionRoute") == "gemini-transcribe-1":
+            if not record.get("geminiSettingsSha256"):
+                return False
+            required = GEMINI_L1_STAGES
+        return all((stages.get(name) or {}).get("state") == "done" for name in required)
 
     def _locale_progress(self, record: dict) -> list:
         """Per-language counts from the run folders: translated sentences, audit, speech rows and WAVs."""

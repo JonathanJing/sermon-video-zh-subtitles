@@ -5,7 +5,9 @@
 - 2026-10-11 周更全篇：461 句，三语。
 - 2026-10-12/13 片段端到端：16 句，三语，dev API，账本在 `artifacts/clip-test-20261012`。
 
-[本地生产 runbook](codex-local-production-runbook.zh.md) 按本页开工；需要偏离时记录理由。已冻结的 run 保留原配置，不原地改动。
+[本地生产手册](codex-local-production-runbook.zh.md)按本页配置开工。需要偏离时记录理由。已冻结的运行保留原配置。
+
+**2026-12-12 的 Drive 正式证道**按[周更指南](weekly-auto-production.zh.md)核对本期授权。Gemini Transcribe 1（en-US）整段请求一次，按 Google 项目共用账本预留费用。单次上限 3.2768 美元，项目周上限 4.153215 美元，含已结算的 0.876415 美元。可用额度恰好够本次最大预留，额外用量可能阻止派发。下列分块 ASR 并发、机器裁判并发及 OpenAI 预算均不适用于本期 Layer 1。
 
 ## 结论先行
 
@@ -15,7 +17,7 @@
 
 ## 并发设置
 
-Layer 1（2026-10-22 起，v4 配置默认）：ASR 每 180 秒块一个 worker（上限 16；播客实测 14 块 14 s），英文机器裁判 8 并发、每批 6 句（播客实测吞吐 2.2 s/次）。这些是 `sermon-unified-source-preparation-v4` 的默认值，见[统一 CLI 的正式 Source 候选准备](unified-source-preparation.zh.md#新运行默认v4-配置2026-10-22-起)。
+统一 Source 的 Layer 1（2026-10-22 起，v4 配置默认）：ASR 每 180 秒块一个 worker（上限 16；播客实测 14 块 14 s），英文机器裁判 8 并发、每批 6 句（播客实测吞吐 2.2 s/次）。这些是 `sermon-unified-source-preparation-v4` 的默认值，见[统一 CLI 的正式 Source 候选准备](unified-source-preparation.zh.md#新运行默认v4-配置2026-10-22-起)。
 
 | 环节 | 设置 | 说明 |
 |---|---|---|

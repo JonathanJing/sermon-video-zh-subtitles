@@ -24,7 +24,8 @@
 
 | 层 | 本路线怎么做 | 产物 |
 |---|---|---|
-| Layer 1 英文与锚点 | 沿用正式 Layer 1 的批准窗口与锚点清单；默认用 WhisperX 对批准英文做强制对齐并逐期人工批准时间轴（`layer1-whisperx/english-source.approved.json`）；周六 Drive 自动流程在英文表审核前完成 WhisperX 对齐，批准英文表即批准时间轴，换时间轴即新 Layer 1 身份；每个锚点单元就是一句；双人时按说话人区分结果逐词投票给每句定讲员，一致度低的句子请用户确认 | `sentences.jsonl`、原声切片、`speakers.json`、`setup.json` 的 `timelinePackage` |
+| Layer 1 英文与锚点 | [周更 Gemini 路线](weekly-auto-production.zh.md)的英文包同时是时间轴。用同一已批准的 `english-source.json` 初始化三语并保留原生词时。以下旧包规则仅适用于非 Gemini 运行。 |
+| 旧包时间轴 | 沿用正式 Layer 1 的批准窗口与锚点清单；默认用 WhisperX 对批准英文做强制对齐并逐期人工批准时间轴（`layer1-whisperx/english-source.approved.json`）；周六 Drive 自动流程在英文表审核前完成 WhisperX 对齐，批准英文表即批准时间轴，换时间轴即新 Layer 1 身份；每个锚点单元就是一句；双人时按说话人区分结果逐词投票给每句定讲员，一致度低的句子请用户确认 | `sentences.jsonl`、原声切片、`speakers.json`、`setup.json` 的 `timelinePackage` |
 | Layer 2 译文 | 已有批准的中文就直接按句用；其他语言由子代理并行逐句翻译并自我复核，主代理合并、补读法 | `translations.jsonl`、`review.json` |
 | Layer 3 音频 | 本机 MLX 8bit 单路流式合成，每位讲员使用单独核验的 Qwen3-TTS 权重。按英文起点合并，同步任务先去边缘静音、逐句适配时隙，再检查落后量 | `tts/`、`tts/tts-mlx-manifest.json`（v2）、`track.wav`、`schedule.json` |
 | 审核 | 用户听每条整轨，审非中文译文，结论写成审核收据 | 审核表（CSV）、`human-review-verdict.json` |

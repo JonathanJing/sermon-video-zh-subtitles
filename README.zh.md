@@ -121,7 +121,7 @@ SHA-256：Duo `cafef64bba4ed11d59b747880d70d865cdd510e05eccdcaef2f8cdcacfb7b2d1`
 
 **后端。** `packages/production/src/tongxing_production/` 中的 Python 3 生产器，经 `.venv/bin/python tools/ops/run.py <area.module>` 调用；`scripts/` 保留兼容门面、宿主和冻结文件。`schemas/` 中的 JSON schema，`config/` 中的冻结策略。四层流水线的每个包记录规范来源 ID 和 URL、媒体哈希与时长、批准窗口、模型与提示身份以及审核收据。运行从已验证产物恢复；durable jobs、响应缓存和预算账本让付费模型调用可以跨重启复用。人工验收、文本机器豁免和预算批准由不同脚本写成不同收据，机器通过永远不会被当作人工批准。
 
-**模型与算力。** 翻译和独立复核经每次运行冻结的 Layer 2 后端执行；语音渲染与词级对齐在本地 DGX Spark 运行，MacBook 作为后备。模型名称、推理强度、tier 和预算上限见[运行时模型策略](docs/production-model-runtime-policy.zh.md)、[算力策略](docs/local-production-compute-policy.zh.md)和[周更运行配置](docs/weekly-run-profile.zh.md)；并发与恢复见 Layer 2 [控制器](docs/canonical-layer2-controller.zh.md)。OpenAI 项目只通过[环境启动器](docs/openai-minimal-project-setup.zh.md)使用。
+**模型与算力。** Layer 1 的词时间来源由当期路线决定。翻译和独立复核使用冻结的 Layer 2 后端。本地对齐和语音渲染遵循算力策略。模型名称、推理强度、tier 和预算上限见[运行时模型策略](docs/production-model-runtime-policy.zh.md)、[算力策略](docs/local-production-compute-policy.zh.md)和[周更运行配置](docs/weekly-run-profile.zh.md)；并发与恢复见 Layer 2 [控制器](docs/canonical-layer2-controller.zh.md)。OpenAI 项目只通过[环境启动器](docs/openai-minimal-project-setup.zh.md)使用。
 
 **质量门禁。** 文字机器质检检查原意保留、数字、经文引用和[共享术语表](docs/series-terminology.zh.md)中的术语；不通过的检查回到有界修复循环。未经人工文字审核的发布需要[文本机器质检豁免](docs/machine-quality-waiver.zh.md)，豁免保持 `humanApproval=false`，绑定实现、冻结策略、冻结来源与候选，页面显示声明。音频不接受机器听审或机器豁免：2026-10-28 起 ASR 初筛、二级 ASR 与机器试听豁免已退役，人工整轨 1× 听审（`audio-human-review-receipt-v5`）是唯一音频门禁；确定性音频 QC（时长／静音／削波）只作预检。
 
@@ -137,7 +137,7 @@ SHA-256：Duo `cafef64bba4ed11d59b747880d70d865cdd510e05eccdcaef2f8cdcacfb7b2d1`
 
 ### 每周预制内容
 
-1. **来源。** 下载授权录音，确认证道范围，冻结带词级对齐的 English Source Package（[runbook](docs/codex-local-production-runbook.zh.md)）。
+1. **来源。** Drive 证道的自动开工、手动启动与恢复都按[周更操作指南](docs/weekly-auto-production.zh.md)执行。2026 年 12 月 12 日接收的 12 月 13 日单讲员证道使用 Gemini Transcribe 1（en-US）整段转写，按 v6 规则处理断句和词时间。各语言共用经过人工批准的英文包。其他来源见[本地生产手册](docs/codex-local-production-runbook.zh.md)。
 2. **文字。** 逐 locale 生成候选，运行独立复核和机器质检，然后人工文字审核或记录在案的文本机器豁免。
 3. **音频。** 准备 speech job，在 Spark 上用授权讲员音色渲染，压缩静音并组装音频包，再由人工整轨 1 倍速听审（[正式 Layer 3 渲染器](docs/formal-layer3-renderer.zh.md)）。
 4. **发布。** 组装发布包，发布到 Dev 项目，核验 HTTP、哈希和浏览器 smoke，再按[每周发布合同](docs/tongxing-weekly-release.zh.md)部署到 Production。

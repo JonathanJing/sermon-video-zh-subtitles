@@ -1,14 +1,14 @@
 # Gemini Transcribe 1 单模型生产 Layer 1
 
-2026-12-11 · **周更可选路线已实现，第五版在五期开发样本上回放，待新样本验证与人工听审**。基于 [PR #1715](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1715) 的[完整报告](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/INDEX.md)和[摘要](https://github.com/JonathanJing/sermon-video-zh-subtitles/blob/206fcc7f5afb6eac7937e8cbe093357ff8d93708/docs/reports/runs/20261211-gemini-transcribe1-test-suite/summary.json)，对照 `dev@591703f11` 的[周更驱动](../../tools/ops/weekly_auto.py)。
+2026-12-11 · **v6 冻结并按期启用。** [周更操作指南](../weekly-auto-production.zh.md)列出 12 月 12 日自动接收、手动开工、审核、预算与恢复步骤。[部署核查 #1729](https://github.com/JonathanJing/sermon-video-zh-subtitles/pull/1729)尚未覆盖真实周六生产。两期官网缓存只能核对同源字幕及冻结结果的一致性，不能证明原口径句尾达标率超过 95%。
 
 **先支持单讲员英文证道，每期一次整段转写，沿用一次英文表审核。** 同一响应提供逐字文本、标点和词时间。本地只做确定性的字符映射、断句、声学测量、经文匹配和校验。Layer 1 不调用第二个 ASR、对齐模型、模型裁判或清稿模型，失败也不自动换模型。Layer 2 以后的模型与人审规则不变。
 
-首版作为新一期可选路线。先用现有响应修好词表和时间轴，再验证人审和三语交接。保留现行默认值和所有旧运行。**是否切换取决于从接收音频到英文批准的总时间、漏错和切音情况**。只算生成草稿的速度会漏掉最费时的人工工作。
+7 期历史证道用于 v6 开发回测。评价仍需观察从接收音频到英文批准的总时间、漏错和切音情况，特别是连续多词漂移、零时长重复词和长句内部断句。其他周次和既有运行不因本期启用而改变。
 
 ## 当前实现与启用条件
 
-已接入 [周更驱动](../../tools/ops/weekly_auto.py) 的单讲员整段路线。[周更配置](../../config/weekly-sermon-auto.json)已为 Gemini 指定 `languageCodes=["en-US"]`。既有默认路线、已冻结运行和生产机部署未改。下文 §1 保留旧演练基线，§2–5 记录设计及尚待验证的目标。本节说明实际行为。
+已接入 [周更驱动](../../tools/ops/weekly_auto.py) 的单讲员整段路线。[周更配置](../../config/weekly-sermon-auto.json)已为 Gemini 指定 `languageCodes=["en-US"]`。本机的日期授权仅覆盖本期正式生产，保留其他日期和旧运行的配置。下文 §1 保留旧演练基线，§2–5 记录设计及尚待验证的目标。本节说明实际行为。
 
 - [上传和转写](../../packages/production/src/tongxing_production/source/gemini_transport.py)一次发送来源 WAV，使用同一份响应取原稿和词时间。周更选择此路线会跳过旧文本遍、提示词、MP3、第二路识别和强制对齐，既有路线的参数仍留给旧运行。凭据只由 Google 客户端从指定文件读取。模型元数据、上传状态和项目账本均在派发之前检查。本次在隔离实验目录中授权派发了两期，每期一次。
 - [词表和边界](../../packages/production/src/tongxing_production/source/gemini_layer1.py)在每段内核对原文字符、标点和词时间。保留原偏移，在末词内找到持续静音时一般留 80 ms 余量，擦音和明确停声的例外见下文。声音跨过末词时只能向未归属间隙延长，通常最多 300 ms，距下一个有效词至少 40 ms。短于或等于 240 ms 的词若有持续声和额外 150 ms 安静区间，允许延长至多 600 ms。跨句连读和明显起音错误按下文第二版规则处理。预判延长后超过 12 秒的句子，寻找从句或停顿再切，找不到则保留并标记。大幅裁剪、延长、起音等会显示在英文审核页。没有静音检测能替代听审。
@@ -17,29 +17,13 @@
 
 ### 周更配置
 
-在隔离的周更配置副本中，把以下字段并入 `transcription`，保留其他配置。驱动用全局参数 `--config` 指向该副本。为同一运行的启动、继续、审核应用和对账使用同一配置、代码及工作根。以下示例主动关闭上传和付费，零预算也会被拒绝。
+生产机用 `local.json` 的 `weeklyGemini` 和 `geminiEnvFile` 绑定本期与共用账本。请按[实际开工步骤](../weekly-auto-production.zh.md)使用默认配置。驱动保存设置摘要，恢复和对账使用同一项目的 `<budgetDir>/google/<projectAlias>/ledger.json`。禁止从其他检出或自定义配置为本期另建生产、账本或重复上传。
 
-```json
-{
-  "route": "gemini-transcribe-1",
-  "gemini": {
-    "projectAlias": "replace-project",
-    "credentialVersion": "replace-version",
-    "authorizationId": "replace-authorization",
-    "uploadAuthorized": false,
-    "paidTranscriptionAuthorized": false,
-    "perRequestCapUsd": 0,
-    "weeklyCapUsd": 0,
-    "languageCodes": ["en-US"],
-    "customVocabulary": []
-  }
-}
+```bash
+.venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-12
 ```
 
-1. 部署机在 `~/Library/Application Support/org.sermonvideo.weekly-auto/local.json` 单独配置 `geminiEnvFile`。该文件中只认一条 `GOOGLE_API_KEY`。先核实实际结算项目、数据条款、配额及整段来源的上传与付费授权。别名不证明项目归属。周更打开开工页后即可派发，`--rehearsal` 也可能付费，不能用它做离线测试。
-2. 只有授权覆盖的项目和来源才能填写真实非密别名、两个授权开关和美元上限。按模型上限预留每次 **3.2768 美元**，须同时满足单次及当周剩余额度。这是预留上限，实际用量另记估算。每个项目固定一个别名及账本根，不能通过改名或切目录绕开未决请求。每周 50 美元的 OpenAI 授权不适用于 Google。
-3. 新运行冻结路线和设置哈希。新周更的 Gemini 配置采用 `en-US` 和空词表。旧自动语言实验保留供对照。未完成录音核对前不要更改默认值。旧运行不切路线。仅在批准前可用 `rebuild-english` 从已有响应重建，已核准的来源包不原地替换。
-4. 出现通信超时或费用未知时，先查同一工作根的 `artifacts/weekly-auto/budget/google/<projectAlias>/ledger.json`及该期 `layer1/gemini.request.json`。有已落盘响应时优先恢复。否则确认实际扣费后再用驱动的 `reconcile --production <本期> --entry-id <requestSha256> --outcome charged` 或 `not_charged`。已扣费且响应遗失不会自动重买。清理为 `expiry_pending` 时另行核实文件到期。
+单独的测试配置只供有独立授权的隔离运行，不能拿正式凭据、来源或目录演练。无付费验证使用合成请求或已有响应。开工确认页开放即可转写，英文包批准前可从同一响应重建，批准后不得原地替换。
 
 ### 第六版七期开发回测
 

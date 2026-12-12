@@ -257,6 +257,11 @@ jobs:
           tests/test_gemini_transport.py
           tests/test_gemini_audit.py
           tests/test_weekly_gemini.py
+          tests/test_gemini_zero_word.py
+          tests/test_gemini_review_progress.py
+          tests/test_gemini_sfa_handoff.py
+          tests/test_gemini_legacy_guard.py
+          tests/test_weekly_runtime.py
 
       - name: Run unit tests
         run: >-
