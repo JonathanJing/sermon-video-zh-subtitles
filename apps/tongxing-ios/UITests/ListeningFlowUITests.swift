@@ -325,6 +325,8 @@ final class ListeningFlowUITests: XCTestCase {
         let current = app.staticTexts["published-current-subtitle"]
         try waitFor(current, "exists == true AND hittable == true")
         XCTAssertLessThanOrEqual(context.frame.maxX, current.frame.minX + 1)
+        try waitFor(app.buttons["context-follow"], "exists == true AND label == '跟随播放'")
+        XCTAssertEqual(app.staticTexts["context-title"].label, "字幕全文")
         XCTAssertFalse(mode.exists, "左侧全文与右侧当前字幕同时可见时无需再切换模式")
         XCTAssertFalse(app.staticTexts["本周研读手册尚不可用"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "playback-toggle").count, 1)
@@ -338,14 +340,25 @@ final class ListeningFlowUITests: XCTestCase {
         let current = app.staticTexts["published-current-subtitle"]
         let english = app.staticTexts["published-current-english"]
         let toggle = app.buttons["context-english-toggle"]
+        let context = app.scrollViews["context-scroll"]
+        let firstText = context.staticTexts["context-text-published-caption-g1"]
+        let firstEnglish = context.staticTexts["context-english-published-caption-g1"]
         XCTAssertEqual(current.label, "中文第一句：开始收听。")
         XCTAssertTrue(english.isHittable)
+        XCTAssertTrue(context.buttons["context-time-published-caption-g1"].isSelected)
+        XCTAssertTrue(firstText.isHittable && firstEnglish.isHittable)
+        XCTAssertEqual(firstText.label, current.label)
+        XCTAssertEqual(firstEnglish.label, "First synthetic source sentence for the opening.")
+        XCTAssertLessThanOrEqual(firstText.frame.maxY, firstEnglish.frame.minY)
         screenshot("duo-context-bilingual", app: app)
         toggle.tap()
         try waitFor(english, "exists == false")
         XCTAssertTrue(current.isHittable)
+        XCTAssertTrue(firstEnglish.isHittable, "右侧隐藏英文不应折叠左侧全文的英文")
+        XCTAssertEqual(firstEnglish.label, "First synthetic source sentence for the opening.")
         toggle.tap()
         try waitFor(english, "exists == true AND hittable == true")
+        XCTAssertEqual(firstEnglish.label, english.label)
         try waitFor(play, "value BEGINSWITH '00:00' AND label == '开始播放'")
 
         let second = app.buttons["context-time-published-caption-g2"]
@@ -368,11 +381,12 @@ final class ListeningFlowUITests: XCTestCase {
         let follow = app.buttons["context-follow"]
         let context = app.scrollViews["context-scroll"]
         let first = app.buttons["context-time-published-caption-g1"]
-        try waitFor(follow, "exists == true AND label == '跟随播放'")
         XCTAssertTrue(first.isHittable)
-        context.swipeUp()
+        // Scroll far enough to move the first row out of the viewport, even
+        // when a single swipe stops partway through a tall bilingual row.
+        for _ in 0..<3 where first.exists && first.isHittable { context.swipeUp() }
         try waitFor(follow, "label == '回到当前句' AND hittable == true")
-        XCTAssertFalse(first.isHittable)
+        XCTAssertFalse(first.exists && first.isHittable)
         try waitFor(play, "value BEGINSWITH '00:00' AND label == '开始播放'")
         screenshot("duo-context-free-reading", app: app)
         follow.tap()
@@ -399,6 +413,17 @@ final class ListeningFlowUITests: XCTestCase {
         try waitFor(follow, "label == '跟随播放'")
         XCTAssertEqual(play.label, "暂停播放")
         play.tap()
+        try waitFor(play, "label == '开始播放'")
+        let context = app.scrollViews["context-scroll"]
+        let secondText = context.staticTexts["context-text-published-caption-g2"]
+        let secondEnglish = context.staticTexts["context-english-published-caption-g2"]
+        try waitFor(secondText, "exists == true AND hittable == true")
+        try waitFor(secondEnglish, "exists == true AND hittable == true")
+        XCTAssertTrue(context.buttons["context-time-published-caption-g2"].isSelected)
+        XCTAssertEqual(secondText.label, "中文第二句：灯塔在港口旁。")
+        XCTAssertEqual(secondText.label, app.staticTexts["published-current-subtitle"].label)
+        XCTAssertEqual(secondEnglish.label, "Listen for the lighthouse beside the harbor.")
+        XCTAssertLessThanOrEqual(secondText.frame.maxY, secondEnglish.frame.minY)
     }
 
     func testAnonymousStatisticsDefaultOffAndOptInOut() throws {

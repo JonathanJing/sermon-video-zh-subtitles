@@ -9,32 +9,17 @@ import AppKit
 /// Repeated taps at the same time still produce one light impact per activation.
 struct TranscriptTimeButton: View {
     let title: String
-    var expandedTarget = false
     let action: () -> Void
     @SwiftUI.State private var feedbackTrigger = 0
 
     var body: some View {
-        Group {
-            if expandedTarget {
-                Button(action: trigger) {
-                    Text(title).font(.subheadline.monospacedDigit().weight(.medium))
-                        .foregroundStyle(Brand.accent)
-                        .padding(.horizontal, 8).padding(.vertical, 5)
-                        .background(Brand.accent.opacity(0.1), in: Capsule())
-                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            } else {
-                Button(title, action: trigger)
-                    .font(.caption.monospacedDigit())
-                    .buttonStyle(.bordered)
-            }
+        Button(title) {
+            feedbackTrigger += 1
+            action()
         }
+        .font(.caption.monospacedDigit())
+        .buttonStyle(.bordered)
         .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: feedbackTrigger)
-    }
-
-    private func trigger() {
-        feedbackTrigger += 1
-        action()
     }
 }
 

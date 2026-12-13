@@ -230,13 +230,33 @@ struct ContentView: View {
         #endif
     }
 
-    private var listeningContext: some View {
-        ListeningContextPane(model: model, playback: playback, returnToCurrent: $returnToCurrent,
-                             located: { position in
-            locateConfirmation = LocatedPosition(time: position)
+    private var contextCanSeek: Bool {
+        playback.isReady && !model.isPreparingPlaybackAudio
+            && (model.selectedTrack != nil || model.selectedAudioLocale == model.selectedContentLocale)
+    }
+
+    private func seekTranscript(to start: Double, context: Bool) {
+        guard context else {
+            playback.jump(to: start)
+            return
+        }
+        guard contextCanSeek else { return }
+        let revision = model.transcriptRowsRevision
+        playback.jump(to: start) { success in
+            guard success, model.transcriptRowsRevision == revision else { return }
+            locateConfirmation = LocatedPosition(time: start)
             returnToCurrent = UUID()
-        }) { row in
-            transcriptCopyActions(text: row.text, english: row.english, suffix: row.id)
+        }
+    }
+
+    private var listeningContext: some View {
+        ListeningContextPane(anchor: contextCanSeek ? currentTranscriptRowID : nil,
+                             returnToCurrent: $returnToCurrent) {
+            if let track = model.selectedTrack {
+                transcript(track, context: true)
+            } else if let verified = model.currentPublishedTranscript {
+                publishedRows(verified.captions, prefix: "published-caption", context: true)
+            }
         }
         .id(model.transcriptRowsRevision)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -1177,31 +1197,42 @@ struct ContentView: View {
         .accessibilityIdentifier("open-english-locate")
     }
 
-    private func publishedRows(_ rows: [PublishedTranscriptCue], prefix: String) -> some View {
-        LazyVStack(alignment: .leading, spacing: 20) {
+    private func publishedRows(_ rows: [PublishedTranscriptCue], prefix: String, context: Bool = false) -> some View {
+        let enabled = context ? contextCanSeek : playback.isReady
+        return LazyVStack(alignment: .leading, spacing: 20) {
             ForEach(rows.map { TranscriptScrollRow(id: "\(prefix)-\($0.id)", value: $0) }) { row in
                 let cue = row.value
                 let audioCue = model.publishedCaptionsByID[cue.id]
+                let active = (!context || enabled)
+                    && audioCue.map { $0.start <= playback.position && playback.position < $0.end } == true
+                let scope = context ? "context" : prefix
+                let suffix = context ? row.id : cue.id
                 VStack(alignment: .leading, spacing: 10) {
                     TranscriptTimeButton(title: PlaybackTime.format(audioCue?.start ?? cue.start)) {
-                        if let audioCue { playback.jump(to: audioCue.start) }
+                        if let audioCue { seekTranscript(to: audioCue.start, context: context) }
                     }
-                        .disabled(!playback.isReady || audioCue == nil)
-                        .accessibilityIdentifier("\(prefix)-time-\(cue.id)")
-                        .accessibilityAddTraits(audioCue.map { $0.start <= playback.position && playback.position < $0.end } == true ? .isSelected : [])
+                        .disabled(!enabled || audioCue == nil)
+                        .accessibilityIdentifier("\(scope)-time-\(suffix)")
+                        .accessibilityAddTraits(active ? .isSelected : [])
                     sourceText(cue.text, language: model.selectedContentLocale)
                         .font(.title3).lineSpacing(7)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("\(prefix)-text-\(cue.id)")
+                        .accessibilityIdentifier("\(scope)-text-\(suffix)")
                     if let english = cue.english {
                         sourceText(english, language: "en").font(.body).lineSpacing(5)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("\(prefix)-english-\(cue.id)")
+                            .accessibilityIdentifier("\(scope)-english-\(suffix)")
                     }
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Brand.surface, in: RoundedRectangle(cornerRadius: 20))
-                    .id("\(prefix)-\(cue.id)")
+                    .overlay {
+                        if context && active {
+                            RoundedRectangle(cornerRadius: 20).strokeBorder(Brand.accent, lineWidth: 1.5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .id(row.id)
                     // iOS 27 no longer opens the native edit menu for a long press
                     // on selectable text, so the row owns an explicit copy menu.
                     .contextMenu {
@@ -1252,7 +1283,8 @@ struct ContentView: View {
             .id("legacy-current-card")
     }
 
-    private func transcript(_ track: SermonTrack) -> some View {
+    private func transcript(_ track: SermonTrack, context: Bool = false) -> some View {
+        let enabled = context ? contextCanSeek : playback.isReady
         let bilingual = model.bilingualRows
         let rows = bilingual?.rows ?? []
         return LazyVStack(alignment: .leading, spacing: 22) {
@@ -1270,12 +1302,16 @@ struct ContentView: View {
             ForEach(rows.map { TranscriptScrollRow(id: "cue-\($0.index)", value: $0) }) { scrollRow in
                 let row = scrollRow.value
                 let cue = row.cue
+                let active = (!context || enabled) && cue.start <= playback.position && playback.position < cue.end
                 VStack(alignment: .leading, spacing: 8) {
-                    TranscriptTimeButton(title: PlaybackTime.format(cue.start)) { playback.jump(to: cue.start) }
+                    TranscriptTimeButton(title: PlaybackTime.format(cue.start)) {
+                        seekTranscript(to: cue.start, context: context)
+                    }
                         .frame(minHeight: 44)
                         .accessibilityLabel(localization.text("跳转至 {time}", ["time": PlaybackTime.format(cue.start)]))
-                        .accessibilityIdentifier("subtitle-cue-\(row.index)")
-                        .disabled(!playback.isReady)
+                        .accessibilityIdentifier(context ? "context-time-\(scrollRow.id)" : "subtitle-cue-\(row.index)")
+                        .accessibilityAddTraits(context && active ? .isSelected : [])
+                        .disabled(!enabled)
                     sourceText(cue.text, language: "zh-Hans").font(.title3).lineSpacing(7)
                         .fixedSize(horizontal: false, vertical: true)
                     if let english = row.english {
@@ -1294,7 +1330,7 @@ struct ContentView: View {
                     }
                 }
                 .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-                .background(cue.start <= playback.position && playback.position < cue.end ? Brand.accent.opacity(0.13) : Color.clear,
+                .background(active ? Brand.accent.opacity(0.13) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .id("cue-\(row.index)")
                 .contextMenu {
