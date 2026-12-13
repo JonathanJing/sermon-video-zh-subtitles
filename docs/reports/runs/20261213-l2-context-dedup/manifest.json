@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261213-l2-context-dedup",
+  "runs": [
+    {
+      "label": "20261213-l2-context-dedup",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/20261213-l2-context-dedup",
+      "skipped": {
+        ".key": 4,
+        ".intent": 8,
+        ".metrics": 8,
+        ".response": 8,
+        ".targets": 8,
+        ".jsonl": 4,
+        ".json": 1,
+        ".tsv": 8
+      },
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "20261213-l2-context-dedup",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 139,
+      "truncated": false,
+      "sha256": "15099ee653f9314b667530689a95c9dbe7b797e7023c461b1143d77d55f876a0",
+      "redactions": {}
+    },
+    {
+      "run": "20261213-l2-context-dedup",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 8266,
+      "truncated": false,
+      "sha256": "8e362b0ebea05f1cd8d835921c3bc3c6d69238dbc8ffd3f357e6131c9c0ad00e",
+      "redactions": {}
+    },
+    {
+      "run": "20261213-l2-context-dedup",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 123,
+      "truncated": false,
+      "sha256": "171c237f0f9bc71b0c27e7f86e904c5e87742cd1dbfb5e6430025dc66faa9822",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}
