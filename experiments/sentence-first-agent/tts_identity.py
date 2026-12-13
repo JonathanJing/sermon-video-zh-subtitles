@@ -19,6 +19,9 @@ MLX_8BIT_SHA256 = {
         "9bb89a3f6dbf4b944fa42020e09ebdb8098044428a8d39ed21aeed2aa5ee3a48",
     "3f722b17b8e204e60d376fc08ef631b9d55a6a1eb02c106d612bf12b5d855c8c":
         "b68223cae170a136559c5ac523450f6b2aa4bcf5f150e7d786e3311ab6ebe027",
+    # doug_fields, converted locally on 2026-12-12 from the registered source checkpoint
+    "010b54bc4a305a62292cb3eb37492f161957cdb66128a61843a1be268841c95b":
+        "4d14fbe5259f20abeaa682fd703d54782ea79a9eeccb35e917368dc4ddc3a364",
 }
 
 
