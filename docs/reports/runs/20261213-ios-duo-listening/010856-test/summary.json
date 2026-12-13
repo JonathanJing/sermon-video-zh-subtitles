@@ -1,0 +1,19 @@
+{
+  "revision": "dd719c8af5eacd48c52959fc05921c5c77d5d81d",
+  "action": "test",
+  "evidence": "7cc8c0ac3842c7666b13a679a0811a431529c6dc211e5420554620fd1916c913",
+  "note": "Recheck long scroll and return without seek, playback while detached, English visibility, timestamp jump and undo, legacy fallback, verified remote guide tests and selection revision.",
+  "tests": [
+    "TongxingUITests/ListeningFlowUITests/testDuoLandscapeContextSeeksUndoesAndTogglesEnglish",
+    "TongxingUITests/ListeningFlowUITests/testDuoLandscapeContextReturnsWithoutSeeking",
+    "TongxingUITests/ListeningFlowUITests/testDuoLandscapeContextKeepsPlayingDuringFreeReading",
+    "TongxingUITests/WeeklyGuidePreviewUITests/testLandscapeUnavailableGuideKeepsListeningVisible",
+    "TongxingTests/WeeklyGuideRemoteTests",
+    "TongxingTests/SwiftUIPreviewTests/testDerivedTranscriptDataFollowsSelectionChanges"
+  ],
+  "passedTests": 24,
+  "skippedTests": 0,
+  "failedTests": 0,
+  "totalTestCount": 24,
+  "runtimeWarningCount": 0
+}

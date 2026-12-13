@@ -1,0 +1,229 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261213-ios-duo-listening",
+  "runs": [
+    {
+      "label": "005832-preview",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/checks/005832-preview",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "005910-preview",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/checks/005910-preview",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "010411-build",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/checks/010411-build",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "010448-build",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/checks/010448-build",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "010503-build",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/checks/010503-build",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "010536-test",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/checks/010536-test",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "010832-build",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/checks/010832-build",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "010856-test",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/checks/010856-test",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "011046-preview",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/checks/011046-preview",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "005832-preview",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 142,
+      "truncated": false,
+      "sha256": "a5dacfe086b6ff984f886792a1b9db8635fc22558709e1770aa78762033ea86b",
+      "redactions": {}
+    },
+    {
+      "run": "005832-preview",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 232,
+      "truncated": false,
+      "sha256": "a2351b78d814b9c0203666614f817c177f7e48db8ca22b4dbdb86629ad8a4443",
+      "redactions": {}
+    },
+    {
+      "run": "005910-preview",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 140,
+      "truncated": false,
+      "sha256": "09510b82c84eca93121a413adecdca07cce020f68c833485540a88b8666b8650",
+      "redactions": {}
+    },
+    {
+      "run": "005910-preview",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 408,
+      "truncated": false,
+      "sha256": "6c0009fbb5c88c594b3a55e82ad5448b059c7c7c505209ac29ee1a2583872f85",
+      "redactions": {}
+    },
+    {
+      "run": "010411-build",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 143,
+      "truncated": false,
+      "sha256": "118a8a7bf91726ad971b6d5f0a0ca479705c0225ab387a0dc342dfed7b738466",
+      "redactions": {}
+    },
+    {
+      "run": "010411-build",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 273,
+      "truncated": false,
+      "sha256": "9a2c54f2873bd1f66c23aa41f01a996b7377ac7b682a2baa17ae16128aff7181",
+      "redactions": {}
+    },
+    {
+      "run": "010448-build",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 144,
+      "truncated": false,
+      "sha256": "e6da36ee022f3620c9fe0a907a6faf0c06b11efc964bf4303ce5ebdeadffda94",
+      "redactions": {}
+    },
+    {
+      "run": "010448-build",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 223,
+      "truncated": false,
+      "sha256": "0b4e573faffa445ada0fbddf060c1aabcce82eb0599536d2294dbc5ecb4c1253",
+      "redactions": {}
+    },
+    {
+      "run": "010503-build",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 140,
+      "truncated": false,
+      "sha256": "138bf20058b8b89db31cfc55f40a9af6d786747343088de5f4c0107c2134744d",
+      "redactions": {}
+    },
+    {
+      "run": "010503-build",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 193,
+      "truncated": false,
+      "sha256": "abfa85cf79699aa9e6399d9977e0e796d0cc70aeff7019cd42865c63ab2df0ce",
+      "redactions": {}
+    },
+    {
+      "run": "010536-test",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 143,
+      "truncated": false,
+      "sha256": "2161e75b83862a416e46acff46c79a076280f578eb3542fedb540202e1218ef9",
+      "redactions": {}
+    },
+    {
+      "run": "010536-test",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1084,
+      "truncated": false,
+      "sha256": "38dec18936fcc82118122fe70902117865588904c59cd8ec377293686676f39f",
+      "redactions": {}
+    },
+    {
+      "run": "010832-build",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 140,
+      "truncated": false,
+      "sha256": "e63beeb84c93ad7863388b173129b555ae7a45af23025ae8606137b289653295",
+      "redactions": {}
+    },
+    {
+      "run": "010832-build",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 277,
+      "truncated": false,
+      "sha256": "034e2855ea2c6d4f9cf890ce38f281deef11457f756301689b068f5af0db95a0",
+      "redactions": {}
+    },
+    {
+      "run": "010856-test",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 140,
+      "truncated": false,
+      "sha256": "1640ec920d10362ac8f6aa6f1c0406d06f5883a1aba879982815ca102a780350",
+      "redactions": {}
+    },
+    {
+      "run": "010856-test",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1007,
+      "truncated": false,
+      "sha256": "e2376ae39704798ac587b040b351b5178c44b5916d2147899117809188297218",
+      "redactions": {}
+    },
+    {
+      "run": "011046-preview",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 140,
+      "truncated": false,
+      "sha256": "4e54edc3782510db0a726480f8142e6ed1ee35633449c50bf89e2b1410f2b6ef",
+      "redactions": {}
+    },
+    {
+      "run": "011046-preview",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 379,
+      "truncated": false,
+      "sha256": "1bdab2ec422c5e7e9f5c58fe5d9acf435e0920687e11d3359e81d79a85a60e5b",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}
