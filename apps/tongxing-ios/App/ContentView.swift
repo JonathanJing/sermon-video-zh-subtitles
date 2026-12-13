@@ -58,7 +58,15 @@ struct ContentView: View {
     @ViewState private var sheet: ListeningSheet?
     @ViewState private var returnToCurrent = UUID()
     @ViewState private var followsTranscriptPlayback = true
-    @ViewState private var locateConfirmation: Double?
+    @ViewState private var showsContextEnglish = true
+    #if DEBUG || TONGXING_GUIDE_PREVIEW
+    @ViewState private var embeddedGuide: WeeklyGuideResult?
+    #endif
+    private struct LocatedPosition: Identifiable {
+        let id = UUID()
+        let time: Double
+    }
+    @ViewState private var locateConfirmation: LocatedPosition?
     @ViewState private var copyConfirmation: String?
     @ViewState private var showingPlaybackMore = false
     /// Global frame of the dock's more button, used only when the dock lives in
@@ -112,8 +120,8 @@ struct ContentView: View {
         .task(id: model.publishedTranscriptSelectionKey) {
             await model.loadSelectedPublishedTranscript()
         }
-        .task(id: locateConfirmation) {
-            guard let position = locateConfirmation else { return }
+        .task(id: locateConfirmation?.id) {
+            guard let position = locateConfirmation?.time else { return }
             #if os(iOS)
             if UIAccessibility.isVoiceOverRunning {
                 // VoiceOver users may not finish reading in 4 seconds: announce
@@ -154,7 +162,7 @@ struct ContentView: View {
             }
             Button(localization.text("关闭"), role: .cancel) { model.dismissAlignmentFailure() }
         } message: { failure in Text(localization.text(failure.message)) }
-        .onChange(of: model.selectedPageID) { _, _ in locateConfirmation = nil }
+        .onChange(of: transcriptSelectionIdentity) { _, _ in locateConfirmation = nil }
         .onChange(of: model.weeklyUpdateCheckRevision) { _, _ in
             // The app-scoped foreground refresh may deliver the announcement
             // after the resume-time check saw only the previous state.
@@ -211,11 +219,43 @@ struct ContentView: View {
         showingAlignmentFailure = model.alignmentFailure != nil && sheet == nil && scenePhase == .active
     }
 
+    private var canShowListeningContext: Bool {
+        #if DEBUG || TONGXING_GUIDE_PREVIEW
+        guard let embeddedGuide, embeddedGuide.selection == model.weeklyGuideSelection,
+              embeddedGuide.guide == nil else { return false }
+        if model.selectedWeek != nil { return model.bilingualRows?.rows.isEmpty == false }
+        return model.currentPublishedTranscript?.captions.isEmpty == false
+        #else
+        return false
+        #endif
+    }
+
+    private var listeningContext: some View {
+        ListeningContextPane(model: model, playback: playback, returnToCurrent: $returnToCurrent,
+                             located: { position in
+            locateConfirmation = LocatedPosition(time: position)
+            returnToCurrent = UUID()
+        }) { row in
+            transcriptCopyActions(text: row.text, english: row.english, suffix: row.id)
+        }
+        .id(model.transcriptRowsRevision)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if locateConfirmation != nil {
+                locateConfirmationView(context: true)
+                    .padding(.horizontal, 20).background(Brand.surface)
+            }
+        }
+    }
+
     private func listeningNavigation(controlRegion: CGRect,
                                      isLandscape: Bool, hasDividedRegion: Bool) -> some View {
         NavigationStack {
             ToolbarVerticalEdgeReader { verticalBarEdge in
                 let usesSystemVerticalBar = verticalBarEdge != nil
+                // The system rail distinguishes the unfolded Duo from ordinary
+                // landscape phones and tablets. It also owns the time button.
+                let contextMode = usesSystemVerticalBar && isLandscape && !hasDividedRegion
+                    && controlRegion.width >= 620 && canShowListeningContext
                 return GeometryReader { readingGeometry in
                     // Use the reading area after the system bar and player safe-area
                     // insets. A divided/folded region keeps the existing single reader.
@@ -225,26 +265,29 @@ struct ContentView: View {
                     #else
                     let guideWidth: CGFloat = 0
                     #endif
+                    let showsContext = guideWidth > 0 && contextMode
                     let listeningWidth = readingGeometry.size.width - guideWidth - (guideWidth > 0 ? 1 : 0)
                     let subtitleCardMinWidth = min(300, max(0, listeningWidth - 40))
                     HStack(alignment: .top, spacing: 0) {
                         #if DEBUG || TONGXING_GUIDE_PREVIEW
                         if guideWidth > 0 {
-                            WeeklyGuidePreview(model: model, playback: playback, embedded: true)
-                                .frame(width: guideWidth)
-                                .frame(maxHeight: .infinity, alignment: .top)
+                            Group {
+                                if showsContext {
+                                    listeningContext
+                                } else {
+                                    WeeklyGuidePreview(model: model, playback: playback, embedded: true,
+                                                       embeddedResult: embeddedGuide)
+                                }
+                            }
+                            .frame(width: guideWidth)
+                            .frame(maxHeight: .infinity, alignment: .top)
                             Divider()
                         }
                         #endif
                 ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: verticalSizeClass == .compact ? 12 : 16) {
-                        WeeklyUpdateCard(updates: weeklyUpdates) { showingNotificationPoster = false; sheet = .weeklyUpdate }
-                        StatisticsPromptCard(playback: playback)
-                        if weeklyUpdates.announcement != nil && !weeklyUpdates.isNew {
-                            Button(localization.text("本周海报"), systemImage: "doc.richtext") { showingNotificationPoster = false; sheet = .weeklyUpdate }
-                                .font(.footnote).accessibilityIdentifier("weekly-update-reopen")
-                        }
+                        if !showsContext { weeklyNotices }
                         if model.selectedWeek == nil && model.selectedMultilingualPage == nil {
                             HStack { Spacer(); appLanguageMenu }
                         }
@@ -263,14 +306,11 @@ struct ContentView: View {
                                     resumeCard(saved)
                                 }
                                 playbackStatusDetail
-                                Picker(localization.text("收听内容"), selection: $model.display) {
-                                    ForEach(AppModel.ListeningDisplay.allCases, id: \.self) { Text(localization.text($0.rawValue)).tag($0) }
-                                }.pickerStyle(.segmented).accessibilityIdentifier("listening-display")
-                                if model.display == .current {
-                                    currentSubtitle(track, minimumCardWidth: subtitleCardMinWidth)
-                                }
-                                else { transcript(track) }
-                                locateConfirmationView
+                                if !showsContext { listeningDisplayPicker }
+                                if showsContext || model.display == .current {
+                                    currentSubtitle(track, minimumCardWidth: subtitleCardMinWidth, context: showsContext)
+                                } else { transcript(track) }
+                                if !showsContext { locateConfirmationView(context: false) }
                                 if model.showsAlignmentStatus { liveAlignmentEntry }
                                 englishLocateEntry
                                 downloadControl
@@ -290,23 +330,9 @@ struct ContentView: View {
                                                   titleFont: guideWidth > 0 ? .title2.bold() : .largeTitle.bold(), identifier: "published-page",
                                                   showsScripture: true)
                                 if guideWidth == 0 { guideButton }
-                                languageButton
-                                if model.fullVideoURL != nil || model.selectedAudioLanguageName != nil {
-                                    if typeSize.isAccessibilitySize {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            publishedVideoButton
-                                                .frame(maxWidth: .infinity, alignment: .leading)
-                                            publishedAudioLocaleLabel
-                                        }
-                                    } else {
-                                        HStack(spacing: 12) {
-                                            publishedVideoButton
-                                            Spacer(minLength: 8)
-                                            publishedAudioLocaleLabel
-                                        }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .frame(minHeight: 44)
-                                    }
+                                if !showsContext {
+                                    languageButton
+                                    publishedMedia
                                 }
                                 if model.selectedAudioLanguageName == nil,
                                    model.selectedContentTarget?.hasPublishedAudio == true {
@@ -352,7 +378,11 @@ struct ContentView: View {
                                     if shouldShowPlaybackStatusDetail { playbackStatusDetail }
                                 }
                                 if model.usesNativePublishedReader {
-                                    publishedReading(minimumCardWidth: subtitleCardMinWidth)
+                                    publishedReading(minimumCardWidth: subtitleCardMinWidth, context: showsContext)
+                                }
+                                if showsContext {
+                                    languageButton
+                                    publishedMedia
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -367,7 +397,9 @@ struct ContentView: View {
                                 Button(localization.text("重新加载")) { Task { await model.refresh() } }.buttonStyle(.borderedProminent)
                             }.frame(minHeight: 320)
                         }
+                        if showsContext { weeklyNotices }
                     }
+                    .id("listening-header")
                     .padding(.horizontal, 20)
                     .padding(.top, verticalSizeClass == .compact ? 0 : 8).padding(.bottom, 24)
                     .frame(maxWidth: verticalSizeClass == .compact ? 920 : 720)
@@ -375,7 +407,7 @@ struct ContentView: View {
                 }
                 .accessibilityIdentifier("listening-scroll")
                 .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { value in
-                    if model.display == .transcript,
+                    if !showsContext, model.display == .transcript,
                        abs(value.translation.height) > abs(value.translation.width) {
                         followsTranscriptPlayback = false
                     }
@@ -387,7 +419,7 @@ struct ContentView: View {
                 }
                 .onChange(of: model.display) { _, display in
                     followsTranscriptPlayback = true
-                    guard display == .transcript, playback.isPlaying else { return }
+                    guard !showsContext, display == .transcript, playback.isPlaying else { return }
                     let selection = transcriptSelectionIdentity
                     // Let the transcript enter the layout before resolving its row.
                     DispatchQueue.main.async {
@@ -403,7 +435,7 @@ struct ContentView: View {
                     followsTranscriptPlayback = true
                 }
                 .onChange(of: currentTranscriptRowID) { _, rowID in
-                    guard model.display == .transcript, playback.isPlaying,
+                    guard !showsContext, model.display == .transcript, playback.isPlaying,
                           followsTranscriptPlayback, let rowID else { return }
                     let selection = transcriptSelectionIdentity
                     DispatchQueue.main.async {
@@ -416,14 +448,17 @@ struct ContentView: View {
                     }
                 }
                 .onChange(of: playback.isPlaying) { _, playing in
-                    guard playing, model.display == .transcript,
+                    guard !showsContext, playing, model.display == .transcript,
                           followsTranscriptPlayback, let rowID = currentTranscriptRowID else { return }
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
                         proxy.scrollTo(rowID, anchor: .center)
                     }
                 }
                 .onChange(of: returnToCurrent) { _, _ in
-                    if model.display == .transcript {
+                    if showsContext {
+                        proxy.scrollTo(model.usesNativePublishedReader ? "published-current-card" : "legacy-current-card",
+                                       anchor: .top)
+                    } else if model.display == .transcript {
                         followsTranscriptPlayback = true
                         if let rowID = currentTranscriptRowID {
                             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
@@ -437,9 +472,26 @@ struct ContentView: View {
                         }
                     }
                 }
+                .onChange(of: showsContext) { _, visible in
+                    if visible {
+                        proxy.scrollTo("listening-header", anchor: .top)
+                    } else if model.display == .transcript, followsTranscriptPlayback, let row = currentTranscriptRowID {
+                        proxy.scrollTo(row, anchor: .center)
+                    }
+                }
                 .frame(width: listeningWidth)
             }
                     }
+                    #if DEBUG || TONGXING_GUIDE_PREVIEW
+                    .task(id: guideWidth > 0 ? model.weeklyGuideSelection : nil) {
+                        embeddedGuide = nil
+                        guard guideWidth > 0 else { return }
+                        let requested = model.weeklyGuideSelection
+                        let result = await WeeklyGuideResult.load(requested, model: model)
+                        guard !Task.isCancelled, requested == model.weeklyGuideSelection else { return }
+                        embeddedGuide = result
+                    }
+                    #endif
                     .onChange(of: guideWidth > 0, initial: true) { _, showsGuide in
                         #if DEBUG || TONGXING_GUIDE_PREVIEW
                         if showsGuide && sheet == .guidePreview { sheet = nil }
@@ -469,7 +521,7 @@ struct ContentView: View {
                                // environment that still reports accessibility sizes.
                                usesCompactStatus: typeSize.isAccessibilitySize)
                 }
-                if model.display == .transcript {
+                if !contextMode, model.display == .transcript {
                     ToolbarItem(placement: .primaryAction) {
                         // Toolbar bridges can discard a Button's outer custom
                         // accessibility label. Keep the state in its own title,
@@ -496,7 +548,7 @@ struct ContentView: View {
                 if #available(iOS 27.1, macOS 27.1, *), usesSystemVerticalBar,
                    model.showsPlaybackDock {
                     ToolbarItem(placement: .primaryAction) {
-                        listeningPlaybackDock(placement: .trailing, inSystemBar: true)
+                        listeningPlaybackDock(placement: .trailing, inSystemBar: true, context: contextMode)
                     }
                     .axisBehavior(.verticalPreferred)
                     .visibilityPriority(.high)
@@ -539,9 +591,9 @@ struct ContentView: View {
                         .presentationDetents([.large]).presentationDragIndicator(.visible)
                 case .locate:
                     EnglishLocateSheet(model: model) {
-                        model.display = .current
+                        if !contextMode { model.display = .current }
                         returnToCurrent = UUID()
-                        locateConfirmation = playback.position
+                        locateConfirmation = LocatedPosition(time: playback.position)
                     }
                     .presentationDetents([.large]).presentationDragIndicator(.visible)
                 case .video:
@@ -585,7 +637,7 @@ struct ContentView: View {
     }
 
     private func listeningPlaybackDock(placement: PlaybackDockPlacement,
-                                       inSystemBar: Bool = false) -> some View {
+                                       inSystemBar: Bool = false, context: Bool = false) -> some View {
         PlaybackDock(
             playback: playback,
             isPreparing: model.isPreparingPlaybackAudio,
@@ -594,7 +646,7 @@ struct ContentView: View {
             locate: { sheet = .locate },
             precision: model.selectedTrack == nil ? nil : { sheet = .precision },
             current: currentTranscriptRowID == nil ? nil : { returnToCurrent = UUID() },
-            onTimeTap: model.display == .transcript && currentTranscriptRowID != nil ? { returnToCurrent = UUID() } : nil,
+            onTimeTap: (context || model.display == .transcript) && currentTranscriptRowID != nil ? { returnToCurrent = UUID() } : nil,
             placement: placement,
             inSystemBar: inSystemBar,
             isMorePresented: $showingPlaybackMore,
@@ -871,7 +923,56 @@ struct ContentView: View {
             .background(Brand.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    @ViewBuilder private func publishedReading(minimumCardWidth: CGFloat) -> some View {
+    @ViewBuilder private var weeklyNotices: some View {
+        WeeklyUpdateCard(updates: weeklyUpdates) { showingNotificationPoster = false; sheet = .weeklyUpdate }
+        StatisticsPromptCard(playback: playback)
+        if weeklyUpdates.announcement != nil && !weeklyUpdates.isNew {
+            Button(localization.text("本周海报"), systemImage: "doc.richtext") { showingNotificationPoster = false; sheet = .weeklyUpdate }
+                .font(.footnote).accessibilityIdentifier("weekly-update-reopen")
+        }
+    }
+
+    @ViewBuilder private var publishedMedia: some View {
+        if model.fullVideoURL != nil || model.selectedAudioLanguageName != nil {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    publishedVideoButton
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    publishedAudioLocaleLabel
+                }
+            } else {
+                HStack(spacing: 12) {
+                    publishedVideoButton
+                    Spacer(minLength: 8)
+                    publishedAudioLocaleLabel
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: 44)
+            }
+        }
+    }
+
+    private var listeningDisplayPicker: some View {
+        Picker(localization.text("收听内容"), selection: $model.display) {
+            ForEach(AppModel.ListeningDisplay.allCases, id: \.self) {
+                Text(localization.text($0.rawValue)).tag($0)
+            }
+        }.pickerStyle(.segmented).accessibilityIdentifier("listening-display")
+    }
+
+    private var contextEnglishToggle: some View {
+        Button {
+            showsContextEnglish.toggle()
+        } label: {
+            Label(localization.text("英文对照"), systemImage: showsContextEnglish ? "checkmark.circle.fill" : "circle")
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+        }
+        .buttonStyle(.plain).foregroundStyle(Brand.accent)
+        .accessibilityAddTraits(showsContextEnglish ? .isSelected : [])
+        .accessibilityIdentifier("context-english-toggle")
+    }
+
+    @ViewBuilder private func publishedReading(minimumCardWidth: CGFloat, context: Bool) -> some View {
         if let notice = model.selectedContentReviewNotice {
             Text(localization.text(notice)).font(.footnote).foregroundStyle(.secondary)
                 .accessibilityIdentifier("content-review-notice")
@@ -883,21 +984,26 @@ struct ContentView: View {
             Text(localization.text(error)).font(.footnote)
             Button(localization.text("重新加载")) { Task { await model.loadSelectedPublishedTranscript() } }
         } else if let transcript = model.currentPublishedTranscript {
-            Picker(localization.text("收听内容"), selection: $model.display) {
-                ForEach(AppModel.ListeningDisplay.allCases, id: \.self) {
-                    Text(localization.text($0.rawValue)).tag($0)
-                }
-            }.pickerStyle(.segmented).accessibilityIdentifier("listening-display")
-            if model.display == .current {
+            if !context { listeningDisplayPicker }
+            if context || model.display == .current {
                 let cue = transcript.captions.first { $0.start <= playback.position && playback.position < $0.end }
                     ?? (playback.position < (transcript.captions.first?.start ?? 0) ? transcript.captions.first : nil)
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(localization.text("当前字幕")).font(.subheadline).foregroundStyle(Brand.accent)
+                    if context {
+                        HStack {
+                            Label(localization.text(playback.isPlaying ? "正在收听" : "当前字幕"), systemImage: "waveform")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(Brand.accent)
+                            Spacer()
+                            if cue?.english != nil { contextEnglishToggle }
+                        }
+                    } else {
+                        Text(localization.text("当前字幕")).font(.subheadline).foregroundStyle(Brand.accent)
+                    }
                     sourceText(cue?.text ?? localization.text("等待下一段字幕…"), language: model.selectedContentLocale)
                         .font(.system(size: readingSize, weight: .medium)).lineSpacing(6)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("published-current-subtitle")
-                    if let english = cue?.english {
+                    if let english = cue?.english, !context || showsContextEnglish {
                         sourceText(english, language: "en").font(.body).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("published-current-english")
@@ -905,7 +1011,7 @@ struct ContentView: View {
                 }.padding(16).frame(minWidth: minimumCardWidth, maxWidth: .infinity, alignment: .leading)
                     .background(Brand.surface, in: RoundedRectangle(cornerRadius: 28))
                     .id("published-current-card")
-                locateConfirmationView
+                if !context { locateConfirmationView(context: false) }
             } else {
                 publishedRows(transcript.captions, prefix: "published-caption")
             }
@@ -914,8 +1020,8 @@ struct ContentView: View {
         }
     }
 
-    @ViewBuilder private var locateConfirmationView: some View {
-        if let position = locateConfirmation {
+    @ViewBuilder private func locateConfirmationView(context: Bool) -> some View {
+        if let position = locateConfirmation?.time {
             HStack {
                 Text(localization.text("已定位 {time}", ["time": PlaybackTime.format(position)]))
                     .accessibilityIdentifier("locate-confirmation")
@@ -924,7 +1030,7 @@ struct ContentView: View {
                     Button(localization.text("撤销")) {
                         playback.undo()
                         locateConfirmation = nil
-                    }.frame(minHeight: 44).accessibilityIdentifier("locate-undo")
+                    }.frame(minHeight: 44).accessibilityIdentifier(context ? "context-undo" : "locate-undo")
                 }
             }.font(.subheadline).foregroundStyle(Brand.accent)
         }
@@ -1105,8 +1211,9 @@ struct ContentView: View {
         }
     }
 
-    private func currentSubtitle(_ track: SermonTrack, minimumCardWidth: CGFloat) -> some View {
+    private func currentSubtitle(_ track: SermonTrack, minimumCardWidth: CGFloat, context: Bool) -> some View {
         let cue = track.cue(at: playback.position) ?? (playback.position < (track.cues.first?.start ?? 0) ? track.cues.first : nil)
+        let english = context ? model.bilingualRows?.rows.first(where: { $0.cue == cue })?.english : nil
         let next = track.cues.first { $0.start > max(playback.position, cue?.start ?? -1) }
         let compact = typeSize.isAccessibilitySize
         return VStack(alignment: .leading, spacing: compact ? 12 : 20) {
@@ -1114,7 +1221,9 @@ struct ContentView: View {
                 Label(localization.text(playback.isPlaying ? "正在收听" : "当前字幕"), systemImage: "waveform")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Brand.accent)
                 Spacer()
-                if let cue, let index = track.cues.firstIndex(of: cue) {
+                if english != nil {
+                    contextEnglishToggle
+                } else if let cue, let index = track.cues.firstIndex(of: cue) {
                     Text("\(index + 1) / \(track.cues.count)")
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
@@ -1127,7 +1236,11 @@ struct ContentView: View {
                 .accessibilityLabel(localization.text("当前字幕"))
                 .accessibilityValue(sourceText(cue?.text ?? localization.text("暂无字幕"), language: cue == nil ? localization.language.rawValue : "zh-Hans"))
                 .accessibilityIdentifier("current-subtitle")
-            if let next {
+            if let english, showsContextEnglish {
+                sourceText(english, language: "en").font(.body).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !context, let next {
                 Text("\(Text(localization.text("接下来"))) · \(sourceText(next.text, language: "zh-Hans"))")
                     .font(.body).foregroundStyle(.secondary)
                     .lineLimit(2).lineSpacing(4)
@@ -1136,6 +1249,7 @@ struct ContentView: View {
         }.padding(compact ? 12 : 20)
             .frame(minWidth: minimumCardWidth, maxWidth: .infinity, alignment: .leading)
             .background(Brand.surface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .id("legacy-current-card")
     }
 
     private func transcript(_ track: SermonTrack) -> some View {

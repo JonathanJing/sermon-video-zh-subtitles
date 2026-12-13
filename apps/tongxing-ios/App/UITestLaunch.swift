@@ -294,15 +294,36 @@ private enum UITestContent {
         let sourceHash = String(repeating: "a", count: 64)
         let spokenHash = String(repeating: "b", count: 64)
         let locales = ["zh-Hans", "ko"]
-        let english = [
+        var english = [
             "First synthetic source sentence for the opening.",
             "Listen for the lighthouse beside the harbor.",
             "Third synthetic source sentence for the ending."
         ]
-        let captions = [
+        var captions = [
             "zh-Hans": ["中文第一句：开始收听。", "中文第二句：灯塔在港口旁。", "中文第三句：继续收听。"],
             "ko": ["한국어 첫 번째 문장: 듣기를 시작합니다.", "한국어 두 번째 문장: 등대는 항구 옆에 있습니다.", "한국어 세 번째 문장: 계속 듣습니다."]
         ]
+        let shortEnglish = english
+        // Enough spoken rows to scroll the Duo reader beyond the current row.
+        // The same 36-second silent recording backs both fixtures.
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing-long-context") {
+            let pairs = [
+                ("谁是我的邻舍呢？", "Who is my neighbor?"),
+                ("耶稣给他讲了一个故事。", "Jesus told him a story."),
+                ("有一个人从耶路撒冷下到耶利哥去。", "A man was traveling from Jerusalem down to Jericho."),
+                ("他在路上遇到强盗，受了重伤。", "Robbers attacked him and left him badly hurt."),
+                ("一个祭司看见他，却从另一边走了过去。", "A priest saw him and passed by on the other side."),
+                ("后来，一个利未人也从那里经过。", "Then a Levite came along."),
+                ("他看见了，也从另一边走了过去。", "He saw the man and passed by on the other side too."),
+                ("可是，有一个撒玛利亚人走到他身边，看见他，就动了慈心。", "But when a Samaritan came to where the man was and saw him, he was moved with compassion."),
+                ("他上前为这个人包扎了伤口。", "He went over and bandaged the man's wounds."),
+                ("他把伤者扶到自己的牲口上。", "He put the wounded man on his own animal."),
+                ("他把这个人带到一家客店，亲自照顾他。", "He brought him to an inn and took care of him."),
+                ("这三个人中，谁成了伤者的邻舍？", "Which of the three became a neighbor to the man who was hurt?")
+            ]
+            captions["zh-Hans"] = pairs.map { $0.0 }
+            english = pairs.map { $0.1 }
+        }
         func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
         func encoded(_ value: [String: Any]) -> Data {
             try! JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
@@ -313,9 +334,11 @@ private enum UITestContent {
         for locale in locales {
             let html = Data("<html><body><h1>测试英文定位证道</h1></body></html>".utf8)
             let sentences: [String] = captions[locale]!
-            let rows: [[String: Any]] = (0..<3).map { (index: Int) -> [String: Any] in
-                let start = Double(index * 12)
-                let end = start + 12.0
+            let reference = locale == "zh-Hans" ? english : shortEnglish
+            let interval = 36.0 / Double(sentences.count)
+            let rows: [[String: Any]] = sentences.indices.map { (index: Int) -> [String: Any] in
+                let start = Double(index) * interval
+                let end = start + interval
                 let row: [String: Any] = [
                     "textGroupId": "g\(index + 1)", "sourceUnitIds": ["u\(index + 1)"],
                     "start": start, "end": end, "text": sentences[index]
@@ -362,8 +385,8 @@ private enum UITestContent {
             englishTargets[locale] = [
                 "contentSha256": hash(content), "captionsSha256": hash(captionData),
                 "releasePackageJsonSha256": hash(release),
-                "blocks": (0..<3).map { index -> [String: Any] in
-                    ["textGroupId": "g\(index + 1)", "sourceUnitIds": ["u\(index + 1)"], "english": english[index]]
+                "blocks": sentences.indices.map { index -> [String: Any] in
+                    ["textGroupId": "g\(index + 1)", "sourceUnitIds": ["u\(index + 1)"], "english": reference[index]]
                 }
             ]
             result["/releases-v2/\(pageID)/\(locale).json"] = release
