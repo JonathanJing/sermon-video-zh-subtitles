@@ -7,7 +7,7 @@
     python3 tools/ops/drive_upload_watch.py status | uninstall
     python3 tools/ops/drive_upload_watch.py run          # what launchd starts
 
-`run` polls the folder page every 60 s from Saturday 18:00 to 22:00 Pacific and
+`run` polls the folder page every 60 s from Saturday 18:00 to 23:30 Pacific and
 exits. A file is new when its ID has not been seen; the date prefix in its name
 is only a label (the 2026-10-24 upload was named Saturday_400pm_Live__1080.mp4).
 Files whose earliest Drive timestamp falls before this week's Sunday 00:00 are
@@ -55,7 +55,7 @@ FOLDER_URL = f"https://drive.google.com/drive/folders/{FOLDER_ID}"
 TZ = ZoneInfo("America/Los_Angeles")
 SATURDAY = 5  # datetime.weekday(); launchd counts Saturday as 6
 WINDOW_START = dt.time(18, 0)
-WINDOW_END = dt.time(22, 0)
+WINDOW_END = dt.time(23, 30)
 POLL_SECONDS = 60
 JITTER_SECONDS = 5
 ERROR_THRESHOLD = 3  # consecutive failed reads before one error push

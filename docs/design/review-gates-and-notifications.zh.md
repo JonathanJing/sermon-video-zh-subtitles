@@ -109,9 +109,9 @@ runbook 的 handoff 表原有五个 stage。`l0.decisions` 和 `l4.device-confir
 
 | 状态 | 级别 | Bark | 邮件 | 链接 | 标题 | 正文 |
 |---|---|---|---|---|---|---|
-| `watch.started` | passive | 发 | 不发 | 无 | 开始监控证道视频上传 | 18:00–22:00 每 60s 查一次 Broadcast Message Files |
+| `watch.started` | passive | 发 | 不发 | 无 | 开始监控证道视频上传 | 18:00–23:30 每 60s 查一次 Broadcast Message Files |
 | `watch.found` | critical | 发 | 发 | Drive 文件页 | 证道视频已上传 | 文件名 · 大小 · 上传时间 · 名称标签 |
-| `watch.none` | active | 发 | 发 | 无 | 本周未见新证道视频 | 18:00–22:00 未见新文件，并列出文件夹现有文件 |
+| `watch.none` | active | 发 | 发 | 无 | 本周未见新证道视频 | 18:00–23:30 未见新文件，并列出文件夹现有文件 |
 | `watch.error` | timeSensitive | 发 | 发 | 无 | 证道视频检查失败 | 连续 3 次读不到文件夹 |
 | `watch.recovered` | passive | 发 | 不发 | 无 | 证道视频检查已恢复 | 文件夹又能读取了 |
 | `production.started` | passive | 发 | 不发 | 总览页 | [同行] 已自动开工 · {sunday} | {fileName}，{sizeGb} GB。正在下载和转写，英文表预计 {eta} 可审。 |
