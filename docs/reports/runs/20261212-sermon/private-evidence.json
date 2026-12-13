@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "sermon-production-report-evidence-v1",
+  "report": "20261212-sermon",
+  "runDirs": [
+    "20261212-sermon-es",
+    "20261212-sermon-ko",
+    "20261212-sermon-poster",
+    "20261212-sermon-publish",
+    "20261212-sermon-review",
+    "20261212-sermon-source",
+    "20261212-sermon-zh"
+  ],
+  "uploaded": true,
+  "bundles": [
+    {
+      "runName": "20261212-sermon-es",
+      "store": "gs://sermon-zh-artifacts-ai-for-god/run-evidence/v1/runs/20261212-sermon-es/",
+      "files": 44,
+      "omitted": 1,
+      "collectedAt": "2026-12-13T08:11:21+00:00",
+      "manifestSha256": "bc3e8c4ddae847a92cde651c9b2141fc81b66b8591b6c268c5397581ac45f377"
+    },
+    {
+      "runName": "20261212-sermon-ko",
+      "store": "gs://sermon-zh-artifacts-ai-for-god/run-evidence/v1/runs/20261212-sermon-ko/",
+      "files": 41,
+      "omitted": 1,
+      "collectedAt": "2026-12-13T08:11:23+00:00",
+      "manifestSha256": "15fa6cdd95083fb51684615c608663c661712e73c6bb8e1a8475c555d830f294"
+    },
+    {
+      "runName": "20261212-sermon-poster",
+      "store": "gs://sermon-zh-artifacts-ai-for-god/run-evidence/v1/runs/20261212-sermon-poster/",
+      "files": 70,
+      "omitted": 1,
+      "collectedAt": "2026-12-13T08:11:24+00:00",
+      "manifestSha256": "a8f079e84a942b262641b4579bf89fb473905c21b0135ea2ac51e0bc9d7fb8f8"
+    },
+    {
+      "runName": "20261212-sermon-publish",
+      "store": "gs://sermon-zh-artifacts-ai-for-god/run-evidence/v1/runs/20261212-sermon-publish/",
+      "files": 56,
+      "omitted": 2,
+      "collectedAt": "2026-12-13T08:11:34+00:00",
+      "manifestSha256": "888c3750f7759c99d1fc616d0c78bbec945f373179c7dd5d517bd1f479bfddef"
+    },
+    {
+      "runName": "20261212-sermon-review",
+      "store": "gs://sermon-zh-artifacts-ai-for-god/run-evidence/v1/runs/20261212-sermon-review/",
+      "files": 1,
+      "omitted": 0,
+      "collectedAt": "2026-12-13T08:11:35+00:00",
+      "manifestSha256": "28241ff641d3489464e3d798fb846d6e5e7ff32ca3b51cc6e642af1a02df880c"
+    },
+    {
+      "runName": "20261212-sermon-source",
+      "store": "gs://sermon-zh-artifacts-ai-for-god/run-evidence/v1/runs/20261212-sermon-source/",
+      "files": 30,
+      "omitted": 1,
+      "collectedAt": "2026-12-13T08:11:37+00:00",
+      "manifestSha256": "9da5ee18923c85d5f7eb164234266913a849745e4e8a43826cab89265329c0cc"
+    },
+    {
+      "runName": "20261212-sermon-zh",
+      "store": "gs://sermon-zh-artifacts-ai-for-god/run-evidence/v1/runs/20261212-sermon-zh/",
+      "files": 41,
+      "omitted": 1,
+      "collectedAt": "2026-12-13T08:11:38+00:00",
+      "manifestSha256": "47b645ee5f2ad77700caad334fb3dbd5af0874964d83f85bab708d6af94abeba"
+    }
+  ]
+}

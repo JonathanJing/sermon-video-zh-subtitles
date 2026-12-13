@@ -1,0 +1,8 @@
+{"at": "2026-12-13T06:51:36+00:00", "stage": "l1.preflight.setup", "event": "started", "hostId": "host-901c8d170514", "pid": 18836}
+{"at": "2026-12-13T06:51:36+00:00", "stage": "l1.preflight.setup", "event": "finished", "hostId": "host-901c8d170514", "pid": 18836}
+{"at": "2026-12-13T07:00:15+00:00", "stage": "l2.consistency", "event": "started", "hostId": "host-901c8d170514", "pid": 27840}
+{"at": "2026-12-13T07:00:15+00:00", "stage": "l2.consistency", "event": "finished", "hostId": "host-901c8d170514", "pid": 27840}
+{"at": "2026-12-13T07:01:40+00:00", "stage": "l1.preflight", "event": "started", "hostId": "host-901c8d170514", "pid": 28884}
+{"at": "2026-12-13T07:01:40+00:00", "stage": "l1.preflight", "event": "finished", "hostId": "host-901c8d170514", "pid": 28884}
+{"at": "2026-12-13T07:21:37+00:00", "stage": "l3.finish", "event": "started", "hostId": "host-901c8d170514", "pid": 42265}
+{"at": "2026-12-13T07:22:55+00:00", "stage": "l3.finish", "event": "finished", "hostId": "host-901c8d170514", "pid": 42265}

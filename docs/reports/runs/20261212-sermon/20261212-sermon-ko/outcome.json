@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "sentence-first-outcome-v1",
+  "at": "2026-12-13T07:22:55+00:00",
+  "status": "track_ready_for_review",
+  "delivery": "four_layer_release",
+  "locale": "ko",
+  "trackSeconds": 1841.63,
+  "ttsWallSeconds": 434.1,
+  "realtime": 4.24,
+  "asrMean": null,
+  "startedAt": "2026-12-13T07:21:37+00:00",
+  "endedAt": "2026-12-13T07:22:55+00:00",
+  "published": false,
+  "reviewMp3": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent/20261212-sermon-ko/review.mp3",
+  "reviewPlayer": {
+    "html": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent/20261212-sermon-ko/review-player.html",
+    "rows": 456
+  },
+  "note": "track merged and scored; audio alignment and review materials done in the same pass"
+}

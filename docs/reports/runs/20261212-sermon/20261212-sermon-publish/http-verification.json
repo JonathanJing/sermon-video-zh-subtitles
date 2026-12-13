@@ -1,0 +1,89 @@
+{
+  "checks": [
+    {
+      "pass": true,
+      "path": "/pages/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/zh-Hans/index.html",
+      "sha256": "9eae548d883f6983403443d75be918d445089d01b4e9019adf21c5cadb444d44",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/content/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/zh-Hans.json",
+      "sha256": "d5f39e68177c2b1599f07fadb7bd480a8ea2146a324012d678e76397cb61e8c8",
+      "status": 200
+    },
+    {
+      "contentRange": "bytes 0-1023/36944684",
+      "contentType": "audio/mpeg",
+      "pass": true,
+      "path": "/media/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/zh-Hans.mp3",
+      "rangeStatus": 206,
+      "sha256": "f6a4959bfc95d6cb7b7ea51e06554d79e5b1536e8729325c1ce3731081fe3e01",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/captions/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/zh-Hans.json",
+      "sha256": "3c6c2b24a265e08144e61223bdb19d1a5842c2f6b74a64347d058c85be40aff0",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/pages/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/ko/index.html",
+      "sha256": "a4665cd0fa1a223b8f76ff1756a52aea068251957eb414efcb2ba50c07b19f80",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/content/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/ko.json",
+      "sha256": "7ca093c7a5e96c513feb1b9c44de0638408d6dcfd6527df96a739ae3e88c941a",
+      "status": 200
+    },
+    {
+      "contentRange": "bytes 0-1023/36944684",
+      "contentType": "audio/mpeg",
+      "pass": true,
+      "path": "/media/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/ko.mp3",
+      "rangeStatus": 206,
+      "sha256": "11156418e19e1bc21cb2be4bbe66320a89c35d7b14a5bd8ecffad5b8db051b04",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/captions/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/ko.json",
+      "sha256": "bf76cd19ceacc3c6737ff7b501cd3a70fc8bb67a24e562c8a4c502be802d7513",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/pages/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/es/index.html",
+      "sha256": "a1d8e90bd8d5e016e1fc671248f23a90593f0c4edf8687ec96b6a8efc4ab2d07",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/content/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/es.json",
+      "sha256": "53615eed7ef059c540a0dc43781d6cc86036237a846054ba0673552d44b96cc6",
+      "status": 200
+    },
+    {
+      "contentRange": "bytes 0-1023/36944684",
+      "contentType": "audio/mpeg",
+      "pass": true,
+      "path": "/media/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/es.mp3",
+      "rangeStatus": 206,
+      "sha256": "555d75dfe8a2ec9bc69f46a31418b3ed1ed66ddc6ce34e25bae7f8ae070fd543",
+      "status": 200
+    },
+    {
+      "pass": true,
+      "path": "/captions/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/es.json",
+      "sha256": "20916e3b922948305ff539a81e5c7f708da8ca5c17bee337140e7e19aa137db3",
+      "status": 200
+    }
+  ],
+  "origin": "https://ai-for-god-sermon-audio.web.app",
+  "pageId": "shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213",
+  "schemaVersion": "sentence-first-episode-http-verification-v1",
+  "status": "pass"
+}

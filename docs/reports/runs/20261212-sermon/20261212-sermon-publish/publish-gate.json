@@ -1,0 +1,575 @@
+{
+  "schemaVersion": "sentence-first-publish-gate-v1",
+  "checkedAt": "2026-12-13T08:06:04.367361+00:00",
+  "origin": "https://ai-for-god-sermon-audio.web.app",
+  "pageId": "shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213",
+  "catalogSha256": "317bc299a4dfd402f7e80f0b82d3413d4cac1a8dc9d6bddb8e10d88f946ed403",
+  "status": "pass",
+  "failed": [],
+  "checks": [
+    {
+      "check": "catalog.http",
+      "ok": true,
+      "required": true,
+      "detail": "GET /multilingual-v5.json -> 200"
+    },
+    {
+      "check": "catalog.schema",
+      "ok": true,
+      "required": true,
+      "detail": "schema=sermon-multilingual-catalog-v5"
+    },
+    {
+      "check": "catalog.page",
+      "ok": true,
+      "required": true,
+      "detail": "pages with id shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213: 1"
+    },
+    {
+      "check": "catalog.defaultPageId",
+      "ok": true,
+      "required": true,
+      "detail": "defaultPageId=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213 expected latest sermon shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213"
+    },
+    {
+      "check": "catalog.locales",
+      "ok": true,
+      "required": true,
+      "detail": "targets=['es', 'ko', 'zh-Hans']"
+    },
+    {
+      "check": "catalog.title",
+      "ok": true,
+      "required": true,
+      "detail": "title='我们完美的神借着不完美的人行神迹'"
+    },
+    {
+      "check": "reference.http",
+      "ok": true,
+      "required": true,
+      "detail": "GET /english-reference/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213.json -> 200"
+    },
+    {
+      "check": "reference.identity",
+      "ok": true,
+      "required": true,
+      "detail": "schema=sermon-published-english-reference-v1 review=human_approved"
+    },
+    {
+      "check": "reference.locales",
+      "ok": true,
+      "required": true,
+      "detail": "targets=['es', 'ko', 'zh-Hans']"
+    },
+    {
+      "check": "es.release.http",
+      "ok": true,
+      "required": true,
+      "detail": "GET /releases-v2/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/es.json -> 200"
+    },
+    {
+      "check": "es.release.catalog",
+      "ok": true,
+      "required": true,
+      "detail": "live 2faeb8144cd2f2d7 vs catalog 2faeb8144cd2f2d7"
+    },
+    {
+      "check": "es.release.status",
+      "ok": true,
+      "required": true,
+      "detail": "status=published_http_verified http=pass"
+    },
+    {
+      "check": "es.release.assets",
+      "ok": true,
+      "required": true,
+      "detail": "roles=['audio', 'captions', 'content', 'page']"
+    },
+    {
+      "check": "es.content.http",
+      "ok": true,
+      "required": true,
+      "detail": "200"
+    },
+    {
+      "check": "es.content.hash",
+      "ok": true,
+      "required": true,
+      "detail": "live 53615eed7ef059c5 vs release 53615eed7ef059c5"
+    },
+    {
+      "check": "es.content.identity",
+      "ok": true,
+      "required": true,
+      "detail": "pageId=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213 targetLocale=es"
+    },
+    {
+      "check": "es.content.duration",
+      "ok": true,
+      "required": true,
+      "detail": "durationSeconds=1847.14"
+    },
+    {
+      "check": "es.content.drift",
+      "ok": true,
+      "required": true,
+      "detail": "audioDuration-duration=+0.000s"
+    },
+    {
+      "check": "es.captions.http",
+      "ok": true,
+      "required": true,
+      "detail": "200"
+    },
+    {
+      "check": "es.captions.hash",
+      "ok": true,
+      "required": true,
+      "detail": "live 20916e3b92294830 vs release 20916e3b92294830"
+    },
+    {
+      "check": "es.captions.count",
+      "ok": true,
+      "required": true,
+      "detail": "captions=456 content=456"
+    },
+    {
+      "check": "es.captions.bounds",
+      "ok": true,
+      "required": true,
+      "detail": "last cue end=1841.618 audio=1847.14"
+    },
+    {
+      "check": "es.reference.identity",
+      "ok": true,
+      "required": true,
+      "detail": "reference release 2faeb8144cd2f2d7 vs catalog 2faeb8144cd2f2d7"
+    },
+    {
+      "check": "es.reference.hashes",
+      "ok": true,
+      "required": true,
+      "detail": "content/captions hashes differ"
+    },
+    {
+      "check": "es.reference.blocks",
+      "ok": true,
+      "required": true,
+      "detail": "blocks=456 cues=456"
+    },
+    {
+      "check": "ko.release.http",
+      "ok": true,
+      "required": true,
+      "detail": "GET /releases-v2/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/ko.json -> 200"
+    },
+    {
+      "check": "ko.release.catalog",
+      "ok": true,
+      "required": true,
+      "detail": "live 806f3ffde04c419d vs catalog 806f3ffde04c419d"
+    },
+    {
+      "check": "ko.release.status",
+      "ok": true,
+      "required": true,
+      "detail": "status=published_http_verified http=pass"
+    },
+    {
+      "check": "ko.release.assets",
+      "ok": true,
+      "required": true,
+      "detail": "roles=['audio', 'captions', 'content', 'page']"
+    },
+    {
+      "check": "ko.content.http",
+      "ok": true,
+      "required": true,
+      "detail": "200"
+    },
+    {
+      "check": "ko.content.hash",
+      "ok": true,
+      "required": true,
+      "detail": "live 7ca093c7a5e96c51 vs release 7ca093c7a5e96c51"
+    },
+    {
+      "check": "ko.content.identity",
+      "ok": true,
+      "required": true,
+      "detail": "pageId=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213 targetLocale=ko"
+    },
+    {
+      "check": "ko.content.duration",
+      "ok": true,
+      "required": true,
+      "detail": "durationSeconds=1847.14"
+    },
+    {
+      "check": "ko.content.drift",
+      "ok": true,
+      "required": true,
+      "detail": "audioDuration-duration=+0.000s"
+    },
+    {
+      "check": "ko.captions.http",
+      "ok": true,
+      "required": true,
+      "detail": "200"
+    },
+    {
+      "check": "ko.captions.hash",
+      "ok": true,
+      "required": true,
+      "detail": "live bf76cd19ceacc3c6 vs release bf76cd19ceacc3c6"
+    },
+    {
+      "check": "ko.captions.count",
+      "ok": true,
+      "required": true,
+      "detail": "captions=456 content=456"
+    },
+    {
+      "check": "ko.captions.bounds",
+      "ok": true,
+      "required": true,
+      "detail": "last cue end=1841.629 audio=1847.14"
+    },
+    {
+      "check": "ko.reference.identity",
+      "ok": true,
+      "required": true,
+      "detail": "reference release 806f3ffde04c419d vs catalog 806f3ffde04c419d"
+    },
+    {
+      "check": "ko.reference.hashes",
+      "ok": true,
+      "required": true,
+      "detail": "content/captions hashes differ"
+    },
+    {
+      "check": "ko.reference.blocks",
+      "ok": true,
+      "required": true,
+      "detail": "blocks=456 cues=456"
+    },
+    {
+      "check": "zh-Hans.release.http",
+      "ok": true,
+      "required": true,
+      "detail": "GET /releases-v2/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/zh-Hans.json -> 200"
+    },
+    {
+      "check": "zh-Hans.release.catalog",
+      "ok": true,
+      "required": true,
+      "detail": "live b7f29ce827268a74 vs catalog b7f29ce827268a74"
+    },
+    {
+      "check": "zh-Hans.release.status",
+      "ok": true,
+      "required": true,
+      "detail": "status=published_http_verified http=pass"
+    },
+    {
+      "check": "zh-Hans.release.assets",
+      "ok": true,
+      "required": true,
+      "detail": "roles=['audio', 'captions', 'content', 'page']"
+    },
+    {
+      "check": "zh-Hans.content.http",
+      "ok": true,
+      "required": true,
+      "detail": "200"
+    },
+    {
+      "check": "zh-Hans.content.hash",
+      "ok": true,
+      "required": true,
+      "detail": "live d5f39e68177c2b15 vs release d5f39e68177c2b15"
+    },
+    {
+      "check": "zh-Hans.content.identity",
+      "ok": true,
+      "required": true,
+      "detail": "pageId=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213 targetLocale=zh-Hans"
+    },
+    {
+      "check": "zh-Hans.content.duration",
+      "ok": true,
+      "required": true,
+      "detail": "durationSeconds=1847.14"
+    },
+    {
+      "check": "zh-Hans.content.drift",
+      "ok": true,
+      "required": true,
+      "detail": "audioDuration-duration=+0.000s"
+    },
+    {
+      "check": "zh-Hans.captions.http",
+      "ok": true,
+      "required": true,
+      "detail": "200"
+    },
+    {
+      "check": "zh-Hans.captions.hash",
+      "ok": true,
+      "required": true,
+      "detail": "live 3c6c2b24a265e081 vs release 3c6c2b24a265e081"
+    },
+    {
+      "check": "zh-Hans.captions.count",
+      "ok": true,
+      "required": true,
+      "detail": "captions=456 content=456"
+    },
+    {
+      "check": "zh-Hans.captions.bounds",
+      "ok": true,
+      "required": true,
+      "detail": "last cue end=1841.554 audio=1847.14"
+    },
+    {
+      "check": "zh-Hans.reference.identity",
+      "ok": true,
+      "required": true,
+      "detail": "reference release b7f29ce827268a74 vs catalog b7f29ce827268a74"
+    },
+    {
+      "check": "zh-Hans.reference.hashes",
+      "ok": true,
+      "required": true,
+      "detail": "content/captions hashes differ"
+    },
+    {
+      "check": "zh-Hans.reference.blocks",
+      "ok": true,
+      "required": true,
+      "detail": "blocks=456 cues=456"
+    },
+    {
+      "check": "alignment.capability.es",
+      "ok": true,
+      "required": true,
+      "detail": "capabilities=['text', 'captions', 'audio', 'alignment']"
+    },
+    {
+      "check": "alignment.capability.ko",
+      "ok": true,
+      "required": true,
+      "detail": "capabilities=['text', 'captions', 'audio', 'alignment']"
+    },
+    {
+      "check": "alignment.capability.zh-Hans",
+      "ok": true,
+      "required": true,
+      "detail": "capabilities=['text', 'captions', 'audio', 'alignment']"
+    },
+    {
+      "check": "alignment.sidecar.http",
+      "ok": true,
+      "required": true,
+      "detail": "GET /alignment/<pageId>.json -> 200"
+    },
+    {
+      "check": "alignment.sidecar.identity",
+      "ok": true,
+      "required": true,
+      "detail": "pageId=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213"
+    },
+    {
+      "check": "alignment.sidecar.targets",
+      "ok": true,
+      "required": true,
+      "detail": "targets=['es', 'ko', 'zh-Hans']"
+    },
+    {
+      "check": "alignment.sidecar.binding.es",
+      "ok": true,
+      "required": true,
+      "detail": "sidecar binding differs from catalog"
+    },
+    {
+      "check": "alignment.sidecar.release.es",
+      "ok": true,
+      "required": true,
+      "detail": "sidecar release 2faeb8144cd2f2d7 vs catalog 2faeb8144cd2f2d7"
+    },
+    {
+      "check": "alignment.index.http.es",
+      "ok": true,
+      "required": true,
+      "detail": "200"
+    },
+    {
+      "check": "alignment.index.hash.es",
+      "ok": true,
+      "required": true,
+      "detail": "live d1d407240f81ba18 vs binding d1d407240f81ba18"
+    },
+    {
+      "check": "alignment.index.identity.es",
+      "ok": true,
+      "required": true,
+      "detail": "index pageId=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213"
+    },
+    {
+      "check": "alignment.drift.es",
+      "ok": true,
+      "required": true,
+      "detail": "track≈1847.140s vs window 1847.140s gap=0.000s"
+    },
+    {
+      "check": "alignment.sidecar.binding.ko",
+      "ok": true,
+      "required": true,
+      "detail": "sidecar binding differs from catalog"
+    },
+    {
+      "check": "alignment.sidecar.release.ko",
+      "ok": true,
+      "required": true,
+      "detail": "sidecar release 806f3ffde04c419d vs catalog 806f3ffde04c419d"
+    },
+    {
+      "check": "alignment.index.http.ko",
+      "ok": true,
+      "required": true,
+      "detail": "200"
+    },
+    {
+      "check": "alignment.index.hash.ko",
+      "ok": true,
+      "required": true,
+      "detail": "live 02bfdbcf147697f9 vs binding 02bfdbcf147697f9"
+    },
+    {
+      "check": "alignment.index.identity.ko",
+      "ok": true,
+      "required": true,
+      "detail": "index pageId=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213"
+    },
+    {
+      "check": "alignment.drift.ko",
+      "ok": true,
+      "required": true,
+      "detail": "track≈1847.140s vs window 1847.140s gap=0.000s"
+    },
+    {
+      "check": "alignment.sidecar.binding.zh-Hans",
+      "ok": true,
+      "required": true,
+      "detail": "sidecar binding differs from catalog"
+    },
+    {
+      "check": "alignment.sidecar.release.zh-Hans",
+      "ok": true,
+      "required": true,
+      "detail": "sidecar release b7f29ce827268a74 vs catalog b7f29ce827268a74"
+    },
+    {
+      "check": "alignment.index.http.zh-Hans",
+      "ok": true,
+      "required": true,
+      "detail": "200"
+    },
+    {
+      "check": "alignment.index.hash.zh-Hans",
+      "ok": true,
+      "required": true,
+      "detail": "live 03e548241a57d416 vs binding 03e548241a57d416"
+    },
+    {
+      "check": "alignment.index.identity.zh-Hans",
+      "ok": true,
+      "required": true,
+      "detail": "index pageId=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213"
+    },
+    {
+      "check": "alignment.drift.zh-Hans",
+      "ok": true,
+      "required": true,
+      "detail": "track≈1847.140s vs window 1847.140s gap=0.000s"
+    },
+    {
+      "check": "guide.manifest.http",
+      "ok": true,
+      "required": true,
+      "detail": "GET https://ai-for-god-sermon-audio.web.app/weekly-guides/manifest-v1.json -> 200"
+    },
+    {
+      "check": "guide.pins",
+      "ok": true,
+      "required": true,
+      "detail": "schema=tongxing-weekly-guide-manifest-v1 series=revelation-comfort-and-hope"
+    },
+    {
+      "check": "guide.humanApproval",
+      "ok": true,
+      "required": true,
+      "detail": "humanApproval=False review=machine_translation_not_human_reviewed"
+    },
+    {
+      "check": "guide.entries",
+      "ok": true,
+      "required": true,
+      "detail": "entries=5"
+    },
+    {
+      "check": "guide.entry",
+      "ok": true,
+      "required": false,
+      "detail": "no entry for shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213 in https://ai-for-god-sermon-audio.web.app/weekly-guides/manifest-v1.json"
+    },
+    {
+      "check": "page.http",
+      "ok": true,
+      "required": true,
+      "detail": "GET page html -> 200"
+    },
+    {
+      "check": "page.title",
+      "ok": true,
+      "required": true,
+      "detail": "catalog title '我们完美的神借着不完美的人行神迹' not found in rendered page html"
+    },
+    {
+      "check": "es.page.heading.http",
+      "ok": true,
+      "required": true,
+      "detail": "content -> 200, page html -> 200"
+    },
+    {
+      "check": "es.page.heading",
+      "ok": true,
+      "required": true,
+      "detail": "missing=[] order=ok"
+    },
+    {
+      "check": "ko.page.heading.http",
+      "ok": true,
+      "required": true,
+      "detail": "content -> 200, page html -> 200"
+    },
+    {
+      "check": "ko.page.heading",
+      "ok": true,
+      "required": true,
+      "detail": "missing=[] order=ok"
+    },
+    {
+      "check": "zh-Hans.page.heading.http",
+      "ok": true,
+      "required": true,
+      "detail": "content -> 200, page html -> 200"
+    },
+    {
+      "check": "zh-Hans.page.heading",
+      "ok": true,
+      "required": true,
+      "detail": "missing=[] order=ok"
+    }
+  ]
+}
