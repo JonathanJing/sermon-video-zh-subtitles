@@ -1,0 +1,133 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261213-ios-duo-transcript",
+  "runs": [
+    {
+      "label": "013352-build",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/transcript-checks/013352-build",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "013529-test",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/transcript-checks/013529-test",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "013727-build",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/transcript-checks/013727-build",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "013745-test",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/transcript-checks/013745-test",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "013911-preview",
+      "source": "~/.codex/worktrees/duo-listening/sermon-video-zh-subtitles/artifacts/tongxing-ios/2026-12-13/duo/transcript-checks/013911-preview",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "013352-build",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 140,
+      "truncated": false,
+      "sha256": "c8575e8fb2de55a51dc1c58c5c38aae91e72f88f87c2366722325bd374b64b67",
+      "redactions": {}
+    },
+    {
+      "run": "013352-build",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 255,
+      "truncated": false,
+      "sha256": "6ec6f7bad371e74e0737d4223f2983eb736863d6164e08de72f87501b77c6501",
+      "redactions": {}
+    },
+    {
+      "run": "013529-test",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 140,
+      "truncated": false,
+      "sha256": "d85cc6e0f494a7ff7cab4d9533ed28f6dc645d045b0eb6d4a717cf43da4e341a",
+      "redactions": {}
+    },
+    {
+      "run": "013529-test",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 852,
+      "truncated": false,
+      "sha256": "2a3eee11c75beb7a9f52f344c3234251314ffdf4037f1d779bd71de5bdcb3bf9",
+      "redactions": {}
+    },
+    {
+      "run": "013727-build",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 140,
+      "truncated": false,
+      "sha256": "4e974c7700bdf17e1ebff90ae799a2434d1e6f83063ef6fc45812d05000ce2dc",
+      "redactions": {}
+    },
+    {
+      "run": "013727-build",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 267,
+      "truncated": false,
+      "sha256": "c0dfe83e595acbb1c39b8a66c8006fb2cf2e9a6ea3e6f981da8ef14294260941",
+      "redactions": {}
+    },
+    {
+      "run": "013745-test",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 140,
+      "truncated": false,
+      "sha256": "e19da488f7f2b833fa9ff66e8d1a66db94ad924fa210b405eb0de4c813f8594f",
+      "redactions": {}
+    },
+    {
+      "run": "013745-test",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 758,
+      "truncated": false,
+      "sha256": "1178551eba6485755ee904ce9a388c1494aa1ef63a72f5fa9899b46f7cf87518",
+      "redactions": {}
+    },
+    {
+      "run": "013911-preview",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 140,
+      "truncated": false,
+      "sha256": "a66d940df35fcc7ab6edbf7f17a3359a903f13865ba9f535be8d3d6e57ba5464",
+      "redactions": {}
+    },
+    {
+      "run": "013911-preview",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 653,
+      "truncated": false,
+      "sha256": "2380ba8d6f581fcf34e69bc4f3baeff941937fdfa9e05102e0162bad0c755b36",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

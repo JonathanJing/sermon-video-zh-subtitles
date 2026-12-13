@@ -1,0 +1,17 @@
+{
+  "revision": "907825ca86a8a520aad093cd6bdc53f8adb67493",
+  "action": "test",
+  "evidence": "4ee2d9d7a3359840d391e53edb2ae529ffc4cb3355f08209bfe4bdc1a022936b",
+  "note": "Verify selected timestamp on the first and second captions, independent English visibility, seek and undo, follow and legacy fallback.",
+  "tests": [
+    "TongxingUITests/ListeningFlowUITests/testDuoLandscapeContextSeeksUndoesAndTogglesEnglish",
+    "TongxingUITests/ListeningFlowUITests/testDuoLandscapeContextKeepsPlayingDuringFreeReading",
+    "TongxingUITests/WeeklyGuidePreviewUITests/testLandscapeUnavailableGuideKeepsListeningVisible"
+  ],
+  "passedTests": 3,
+  "skippedTests": 0,
+  "failedTests": 0,
+  "totalTestCount": 3,
+  "expectedFailures": 0,
+  "runtimeWarningCount": 0
+}

@@ -1,0 +1,18 @@
+{
+  "revision": "tree 1f86edfb50507cd47dd0ed6523b684e878a7f70c",
+  "action": "test",
+  "evidence": "2d1a90b57c301eebdae98bb47eccf4db4eb1a868d873d5292482516ec518b23b",
+  "note": "Verify left-column bilingual rows, independent English visibility, reading away from playback, return, seek, undo and the legacy path.",
+  "tests": [
+    "TongxingUITests/ListeningFlowUITests/testDuoLandscapeContextSeeksUndoesAndTogglesEnglish",
+    "TongxingUITests/ListeningFlowUITests/testDuoLandscapeContextReturnsWithoutSeeking",
+    "TongxingUITests/ListeningFlowUITests/testDuoLandscapeContextKeepsPlayingDuringFreeReading",
+    "TongxingUITests/WeeklyGuidePreviewUITests/testLandscapeUnavailableGuideKeepsListeningVisible"
+  ],
+  "passedTests": 4,
+  "skippedTests": 0,
+  "failedTests": 0,
+  "totalTestCount": 4,
+  "expectedFailures": 0,
+  "runtimeWarningCount": 0
+}

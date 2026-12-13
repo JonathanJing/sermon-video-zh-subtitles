@@ -1,0 +1,6 @@
+{
+  "revision": "tree 1f86edfb50507cd47dd0ed6523b684e878a7f70c",
+  "action": "build",
+  "evidence": "14bc3d2f9ec60d7323a30f7af92a988254d6716a2b1689ce8117b682dfd38e0e",
+  "note": "Generic simulator build. Reuse the regular transcript in the Duo column."
+}
