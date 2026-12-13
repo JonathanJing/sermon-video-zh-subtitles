@@ -1,0 +1,12 @@
+{"at": "2026-12-13T16:03:11+00:00", "stage": "baseline", "event": "started", "hostId": "host-08e0326e8a22", "pid": 60504}
+{"at": "2026-12-13T16:04:18+00:00", "stage": "baseline", "event": "finished", "hostId": "host-08e0326e8a22", "pid": 61455}
+{"at": "2026-12-13T16:05:42+00:00", "stage": "bind", "event": "started", "hostId": "host-08e0326e8a22", "pid": 63061}
+{"at": "2026-12-13T16:05:43+00:00", "stage": "bind", "event": "finished", "hostId": "host-08e0326e8a22", "pid": 63073}
+{"at": "2026-12-13T16:05:43+00:00", "stage": "stage", "event": "started", "hostId": "host-08e0326e8a22", "pid": 63074}
+{"at": "2026-12-13T16:05:48+00:00", "stage": "stage", "event": "finished", "hostId": "host-08e0326e8a22", "pid": 63198}
+{"at": "2026-12-13T16:05:48+00:00", "stage": "check", "event": "started", "hostId": "host-08e0326e8a22", "pid": 63202}
+{"at": "2026-12-13T16:05:48+00:00", "stage": "check", "event": "finished", "hostId": "host-08e0326e8a22", "pid": 63208}
+{"at": "2026-12-13T16:06:10+00:00", "stage": "publish", "event": "started", "hostId": "host-08e0326e8a22", "pid": 63592}
+{"at": "2026-12-13T16:08:11+00:00", "stage": "publish", "event": "finished", "hostId": "host-08e0326e8a22", "pid": 64965}
+{"at": "2026-12-13T16:08:14+00:00", "stage": "readback", "event": "started", "hostId": "host-08e0326e8a22", "pid": 64992}
+{"at": "2026-12-13T16:08:16+00:00", "stage": "readback", "event": "finished", "hostId": "host-08e0326e8a22", "pid": 65088}

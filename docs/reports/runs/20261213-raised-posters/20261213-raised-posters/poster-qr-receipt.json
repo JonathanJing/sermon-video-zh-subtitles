@@ -1,0 +1,44 @@
+{
+  "pageId": "shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213",
+  "checks": [
+    {
+      "name": "zh-Hans/poster.png",
+      "sha256": "63366f4503692dd50bebdc221856788ae2bd3d6bd420de9e5aab74b0c8066cf6",
+      "size": [
+        1200,
+        1800
+      ],
+      "footerPixelIdentical": true,
+      "decodedLeftToRight": [
+        "https://apps.apple.com/app/id6809255441",
+        "https://ai-for-god-sermon-audio.web.app/?week=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213&contentLang=zh-Hans&lang=zh"
+      ]
+    },
+    {
+      "name": "ko/poster.png",
+      "sha256": "139920de306fffdd02d5b2c94c02149ab39a617269ecf35c3fa694746db45276",
+      "size": [
+        1200,
+        1800
+      ],
+      "footerPixelIdentical": true,
+      "decodedLeftToRight": [
+        "https://apps.apple.com/app/id6809255441",
+        "https://ai-for-god-sermon-audio.web.app/?week=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213&contentLang=ko&lang=ko"
+      ]
+    },
+    {
+      "name": "es/poster.png",
+      "sha256": "5379b3d5f37bde6e0fcfbb69046ba0cd67bfb89150022e7812aff6b2d229e7e6",
+      "size": [
+        1200,
+        1800
+      ],
+      "footerPixelIdentical": true,
+      "decodedLeftToRight": [
+        "https://apps.apple.com/app/id6809255441",
+        "https://ai-for-god-sermon-audio.web.app/?week=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213&contentLang=es&lang=es"
+      ]
+    }
+  ]
+}

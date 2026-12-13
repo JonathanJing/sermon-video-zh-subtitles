@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "pass": true,
+  "checks": {
+    "/announcement-binding-receipts/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213-es.json": true,
+    "/announcement-binding-receipts/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213-ko.json": true,
+    "/announcement-binding-receipts/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213-zh-Hans.json": true,
+    "/posters/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/es-5379b3d5f37bde6e0fcfbb69046ba0cd67bfb89150022e7812aff6b2d229e7e6.png": true,
+    "/posters/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/ko-139920de306fffdd02d5b2c94c02149ab39a617269ecf35c3fa694746db45276.png": true,
+    "/posters/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/zh-Hans-63366f4503692dd50bebdc221856788ae2bd3d6bd420de9e5aab74b0c8066cf6.png": true,
+    "/weekly-announcements-v1.json": true
+  }
+}

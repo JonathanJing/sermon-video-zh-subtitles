@@ -1,0 +1,82 @@
+{
+  "status": "deployed_verified",
+  "pageID": "shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213",
+  "locales": [
+    "es",
+    "ko",
+    "zh-Hans"
+  ],
+  "catalogV5Sha256": "b57597e1c45e9778475bc1afee40c60bb6939a53b77b4d5ece8fa51910a1251e",
+  "changedPaths": [
+    "/announcement-binding-receipts/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213-es.json",
+    "/announcement-binding-receipts/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213-ko.json",
+    "/announcement-binding-receipts/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213-zh-Hans.json",
+    "/posters/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/es-5379b3d5f37bde6e0fcfbb69046ba0cd67bfb89150022e7812aff6b2d229e7e6.png",
+    "/posters/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/ko-139920de306fffdd02d5b2c94c02149ab39a617269ecf35c3fa694746db45276.png",
+    "/posters/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/zh-Hans-63366f4503692dd50bebdc221856788ae2bd3d6bd420de9e5aab74b0c8066cf6.png",
+    "/weekly-announcements-v1.json"
+  ],
+  "wallSeconds": 305.0,
+  "stages": {
+    "baseline": {
+      "starts": 1,
+      "computeSeconds": 67.0,
+      "waitingSeconds": 0.0,
+      "reworkSeconds": 0.0,
+      "costMicrousd": 0,
+      "waitingOn": [],
+      "status": "finished",
+      "rework": 0
+    },
+    "bind": {
+      "starts": 1,
+      "computeSeconds": 1.0,
+      "waitingSeconds": 0.0,
+      "reworkSeconds": 0.0,
+      "costMicrousd": 0,
+      "waitingOn": [],
+      "status": "finished",
+      "rework": 0
+    },
+    "stage": {
+      "starts": 1,
+      "computeSeconds": 5.0,
+      "waitingSeconds": 0.0,
+      "reworkSeconds": 0.0,
+      "costMicrousd": 0,
+      "waitingOn": [],
+      "status": "finished",
+      "rework": 0
+    },
+    "check": {
+      "starts": 1,
+      "computeSeconds": 0.0,
+      "waitingSeconds": 0.0,
+      "reworkSeconds": 0.0,
+      "costMicrousd": 0,
+      "waitingOn": [],
+      "status": "finished",
+      "rework": 0
+    },
+    "publish": {
+      "starts": 1,
+      "computeSeconds": 121.0,
+      "waitingSeconds": 0.0,
+      "reworkSeconds": 0.0,
+      "costMicrousd": 0,
+      "waitingOn": [],
+      "status": "finished",
+      "rework": 0
+    },
+    "readback": {
+      "starts": 1,
+      "computeSeconds": 2.0,
+      "waitingSeconds": 0.0,
+      "reworkSeconds": 0.0,
+      "costMicrousd": 0,
+      "waitingOn": [],
+      "status": "finished",
+      "rework": 0
+    }
+  }
+}

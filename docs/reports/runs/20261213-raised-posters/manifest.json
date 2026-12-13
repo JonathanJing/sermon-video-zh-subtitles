@@ -1,0 +1,143 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261213-raised-posters",
+  "runs": [
+    {
+      "label": "20261213-raised-posters",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/sermon-poster/2026-12-13/raised/publish/20261213-raised-posters",
+      "skipped": {
+        "(none)": 1,
+        ".md": 1
+      },
+      "stageTimes": [
+        {
+          "stage": "baseline",
+          "round": 1,
+          "startedAt": "2026-12-13T16:03:11+00:00",
+          "finishedAt": "2026-12-13T16:04:18+00:00",
+          "seconds": 67.0,
+          "status": "finished"
+        },
+        {
+          "stage": "bind",
+          "round": 1,
+          "startedAt": "2026-12-13T16:05:42+00:00",
+          "finishedAt": "2026-12-13T16:05:43+00:00",
+          "seconds": 1.0,
+          "status": "finished"
+        },
+        {
+          "stage": "stage",
+          "round": 1,
+          "startedAt": "2026-12-13T16:05:43+00:00",
+          "finishedAt": "2026-12-13T16:05:48+00:00",
+          "seconds": 5.0,
+          "status": "finished"
+        },
+        {
+          "stage": "check",
+          "round": 1,
+          "startedAt": "2026-12-13T16:05:48+00:00",
+          "finishedAt": "2026-12-13T16:05:48+00:00",
+          "seconds": 0.0,
+          "status": "finished"
+        },
+        {
+          "stage": "publish",
+          "round": 1,
+          "startedAt": "2026-12-13T16:06:10+00:00",
+          "finishedAt": "2026-12-13T16:08:11+00:00",
+          "seconds": 121.0,
+          "status": "finished"
+        },
+        {
+          "stage": "readback",
+          "round": 1,
+          "startedAt": "2026-12-13T16:08:14+00:00",
+          "finishedAt": "2026-12-13T16:08:16+00:00",
+          "seconds": 2.0,
+          "status": "finished"
+        }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "run": "20261213-raised-posters",
+      "path": "decisions.ndjson",
+      "kind": "whole",
+      "bytes": 849,
+      "truncated": false,
+      "sha256": "2dc2b393bda8623d089aa2e85330f11cd9b4718f7b6a016ff1d1e54835104417",
+      "redactions": {}
+    },
+    {
+      "run": "20261213-raised-posters",
+      "path": "http-verification.json",
+      "kind": "whole",
+      "bytes": 958,
+      "truncated": false,
+      "sha256": "19998ff7f3a32bbe8badbd0934d5de6f1474b7e365eeeac9714ae2ff96b4fc7c",
+      "redactions": {}
+    },
+    {
+      "run": "20261213-raised-posters",
+      "path": "journal.ndjson",
+      "kind": "whole",
+      "bytes": 1448,
+      "truncated": false,
+      "sha256": "cc476f2640ea2895f0cd860ddf6d330e26fc0022cf19f64547ba6c3c74f4a9df",
+      "redactions": {}
+    },
+    {
+      "run": "20261213-raised-posters",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 139,
+      "truncated": false,
+      "sha256": "b171d29c9e0fd85cfec3dd097f9cfc28f3abdde44cc17be5fb719a0bbd11e6db",
+      "redactions": {}
+    },
+    {
+      "run": "20261213-raised-posters",
+      "path": "poster-qr-receipt.json",
+      "kind": "whole",
+      "bytes": 1502,
+      "truncated": false,
+      "sha256": "5c876f7fba7898e97e6bcb5e044908f3292806d812a5b61847af94da6c9921b9",
+      "redactions": {}
+    },
+    {
+      "run": "20261213-raised-posters",
+      "path": "poster-release-receipt.json",
+      "kind": "whole",
+      "bytes": 503,
+      "truncated": false,
+      "sha256": "615d36b6ad96e37255d2e35a3b4e55a1a0e58b0693c32503a26eeece072d74a5",
+      "redactions": {}
+    },
+    {
+      "run": "20261213-raised-posters",
+      "path": "publish-gate.json",
+      "kind": "whole",
+      "bytes": 552,
+      "truncated": false,
+      "sha256": "262b0a26db23432bbd393aaae467358eca5e49248708b4aeb0e0578f7949798f",
+      "redactions": {}
+    },
+    {
+      "run": "20261213-raised-posters",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 2577,
+      "truncated": false,
+      "sha256": "573fa5e7c287066ba34d6ee8fc44010017db132354529fa66adc63a00a3d0abc",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}
