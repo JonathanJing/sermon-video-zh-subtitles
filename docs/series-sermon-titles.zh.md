@@ -55,3 +55,6 @@
 | 周次 | 日期 | 英文原标题 | 经文 | 讲员 | 中文 | 韩文 | 西班牙语 |
 |---|---|---|---|---|---|---|---|
 | 1 | 2026-12-06 | Our loving God wants the unwanted | 路 2:8–12 | 待核 | 爱我们的神看重被轻看的人 | 사랑의 하나님은 아무도 원하지 않는 사람들을 원하십니다 | Nuestro Dios de amor quiere a quienes nadie quiere |
+| 2 | 2026-12-13 | Our perfect God does the miraculous with imperfect people | 路 1:26–38 | Doug Fields | 我们完美的神借着不完美的人行神迹 | 완전하신 우리 하나님은 불완전한 사람들을 통해 기적을 행하십니다 | Nuestro Dios perfecto hace milagros con personas imperfectas |
+
+2026-12-12：第 2 周按当晚 17:30 场的 Drive 来源开工（Saturday_530pm_Live__1080.mp4，1847.14 秒）。用户在同一次对话确认讲员是 Doug Fields、英文本篇标题为 Our perfect God does the miraculous with imperfect people；经文范围取转录里直接读经的路加福音 1:26–38（天使加百列向马利亚报信，读到「因为，出于神的话，没有一句不带能力的」）。三语标题由助手拟出、用户 2026-12-12 同意：中文「我们完美的神借着不完美的人行神迹」、韩语「완전하신 우리 하나님은 불완전한 사람들을 통해 기적을 행하십니다」、西语「Nuestro Dios perfecto hace milagros con personas imperfectas」。
