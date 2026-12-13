@@ -144,8 +144,9 @@ def test_window_dates_and_daylight_saving():
     assert window.week_start == pt("2026-10-25T00:00")
     assert window.prefix == "20261101"
     after_dst = watch.next_window(pt("2026-11-01T09:00"))
-    assert after_dst.end == pt("2026-11-07T22:00") and after_dst.end.utcoffset() == dt.timedelta(hours=-8)
-    assert watch.next_window(pt("2026-10-31T22:30")).day == dt.date(2026, 11, 7)
+    assert after_dst.end == pt("2026-11-07T23:30") and after_dst.end.utcoffset() == dt.timedelta(hours=-8)
+    assert watch.next_window(pt("2026-10-31T22:30")).day == dt.date(2026, 10, 31)
+    assert watch.next_window(pt("2026-10-31T23:45")).day == dt.date(2026, 11, 7)
     assert watch.window_on(pt("2026-10-31T12:00")).day == dt.date(2026, 10, 31)
     assert watch.window_on(pt("2026-10-30T19:00")) is None
 
@@ -157,7 +158,7 @@ def test_new_file_is_pushed_once_whatever_its_name_and_old_file_stays_silent(tmp
     watcher, bark, local_calls = make(tmp_path, clock, fetch)
 
     assert watcher.run() == 0
-    assert clock.now >= pt("2026-10-31T22:00")
+    assert clock.now >= pt("2026-10-31T23:30")
     assert bark.titles() == ["开始监控证道视频上传", "证道视频已上传"]
     assert bark.titles("MACKEY") == bark.titles()
     found = [p for _, p in bark.calls if p["title"] == "证道视频已上传" and p["device_key"] == "IPHONEKEY"][0]
@@ -303,15 +304,15 @@ def test_empty_window_sends_one_summary_and_a_catch_up_run_does_not_repeat_it(tm
     watcher.run()
     summary = [p for _, p in bark.calls if p["title"] == "本周未见新证道视频"]
     assert len(summary) == 2 and summary[0]["level"] == "active"
-    assert summary[0]["body"] == "18:00–22:00 未见新文件。文件夹现有：Saturday_400pm_Live__1080.mp4"
-    again, bark2, _ = make(tmp_path, Clock("2026-10-31T23:10"), lambda: [OLD])
+    assert summary[0]["body"] == "18:00–23:30 未见新文件。文件夹现有：Saturday_400pm_Live__1080.mp4"
+    again, bark2, _ = make(tmp_path, Clock("2026-10-31T23:45"), lambda: [OLD])
     again.run()
     assert bark2.calls == []
 
 
 def test_woken_after_the_window_reads_once_then_summarises(tmp_path):
     new = drive_file("new", "x.mp4", "2026-10-31T19:00")
-    watcher, bark, _ = make(tmp_path, Clock("2026-10-31T22:40"), lambda: [OLD, new])
+    watcher, bark, _ = make(tmp_path, Clock("2026-10-31T23:45"), lambda: [OLD, new])
     watcher.run()
     assert bark.titles() == ["证道视频已上传"]
 
