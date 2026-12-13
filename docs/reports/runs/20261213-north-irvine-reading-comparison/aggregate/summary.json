@@ -1,0 +1,91 @@
+{
+  "status": "completed",
+  "sourceLines": 490,
+  "sourceSegments": 96,
+  "readingBlocks": 84,
+  "pages": 38,
+  "pdfBytes": 514096,
+  "pdfSha256": "cebf564dedf53511af036d726ddd4a86594163b9c6804e88fdadf9958bef51a4",
+  "sourceSha256": "fb9834e9e704a4a8c75046efddfb9dfa9146b1a8fa019401a0224b1f6aa801b1",
+  "windowSha256": "67b3317303f80a887fd31908f3a9a2c4e66ae0f68a4638f20020d6379c4abf12",
+  "quality": "pass",
+  "allPagesChecked": true,
+  "pdfFailures": 0,
+  "machineReadingCorrections": 19,
+  "comparison": {
+    "target": "layer2",
+    "seed": 20261213,
+    "semanticUnits": 84,
+    "humanRatingsReceived": 0,
+    "liveCharacters": 9431,
+    "candidateCharacters": 9407,
+    "notes": 41,
+    "examples": 16
+  },
+  "blindSample": 30,
+  "alignment": "semantic, machine only",
+  "timeOnlyDiagnostic": {
+    "english_lines": 871,
+    "pastors_lines": 52,
+    "ours_rows": 96,
+    "units": 89,
+    "high": 16,
+    "medium": 14,
+    "low": 59,
+    "eligible": 16,
+    "sampled": 16
+  },
+  "reportSha256": "571fe23e5e6b0a453d9a4234d7f7ebed4a683109ce61ff15d939d78efdf3f4db",
+  "accounting": {
+    "inputTokens": 546449,
+    "outputTokens": 119534,
+    "reasoningTokens": 83215,
+    "cachedInputTokens": 0,
+    "apiCalls": 313,
+    "estimatedUSD": 2.56146,
+    "invoiceVerified": false,
+    "rateUSDPerMillion": {
+      "input": 2.5,
+      "output": 10
+    },
+    "pricing": "list estimate before discounts",
+    "model": "gpt-6.1-sol",
+    "effort": "high",
+    "stages": [
+      {
+        "stage": "correction",
+        "calls": 49,
+        "latencySumSeconds": 359.71,
+        "inputTokens": 86253,
+        "outputTokens": 18233,
+        "reasoningTokens": 10192
+      },
+      {
+        "stage": "translation",
+        "calls": 96,
+        "latencySumSeconds": 836.59,
+        "inputTokens": 162920,
+        "outputTokens": 38210,
+        "reasoningTokens": 28962
+      },
+      {
+        "stage": "edit",
+        "calls": 84,
+        "latencySumSeconds": 686.84,
+        "inputTokens": 154580,
+        "outputTokens": 35108,
+        "reasoningTokens": 25600
+      },
+      {
+        "stage": "proofread",
+        "calls": 84,
+        "latencySumSeconds": 575.12,
+        "inputTokens": 142696,
+        "outputTokens": 27983,
+        "reasoningTokens": 18461
+      }
+    ]
+  },
+  "readingInputLimitRecovery": "30s correction windows and shortened neighbor excerpts only for over-bound reading calls",
+  "nonPublishing": true
+}
