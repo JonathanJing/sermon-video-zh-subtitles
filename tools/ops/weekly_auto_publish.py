@@ -38,7 +38,7 @@ FIXED_META = {
                 "note": "AI 合成配音，与原视频同步。本项目与 Mariners Church 无隶属关系。"},
     "ko": {"badge": "주일 설교 · AI 합성 음성 · 검토 완료", "source": "영어 원본 / English source",
            "note": "AI 합성 음성 더빙으로 원본 영상과 동기화됩니다. 이 프로젝트는 Mariners Church와 관련이 없습니다."},
-    "es": {"badge": "Sermón del domingo · Voz sintetizada por IA · Revisado", "source": "Fuente en inglés / English source",
+    "es": {"badge": "Sermón del domingo · Voz sintetizada por IA · Revisión de escucha", "source": "Fuente en inglés / English source",
            "note": "Doblaje con voz sintetizada por IA, sincronizado con el video original. Este proyecto no está afiliado con Mariners Church."},
 }
 INDEPENDENT_NOTE = {"zh-Hans": "AI 合成配音，独立音轨，不与原视频同步。本项目与 Mariners Church 无隶属关系。",
