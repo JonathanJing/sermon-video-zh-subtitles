@@ -129,6 +129,10 @@ runbook 的 handoff 表原有五个 stage。`l0.decisions` 和 `l4.device-confir
 | `stage.failed` | timeSensitive | 发 | 发 | 总览页 | [同行] 失败 · {stageName} | {errorClass}：{message}。已停在这一步，不会自动重试。 |
 | `stage.stalled` | timeSensitive | 发 | 发 | 总览页 | [同行] 可能卡住 · {stageName} | 最后一次进展是 {age} 前。先查进程，不要重启整条流程。 |
 | `resource.blocked` | timeSensitive | 发 | 发 | 总览页 | [同行] 配音没有开始 · 内存不够 | 可用 {available} GiB，需要 {required} GiB。关掉占内存的应用后会自动再试。 |
+| `title.pending` | passive | 发 | 不发 | 总览页 | [同行] 讲题待补 · {sunday} | 还缺：{missing}。转写、翻译和配音照常进行；整轨听审结束前补上就行，用 weekly_auto.py title set。 |
+| `title.needed` | active | 发 | 发 | 总览页 | [同行] 只差讲题 · {sunday} | 整轨都有结论了，页面还缺：{missing}。{problem}补上之后页面会自动接着准备，不用重跑；补之前不会发布。 |
+| `title.changed` | active | 发 | 发 | 总览页 | [同行] 标题改了，页面重新准备 · {sunday} | 页面准备好之后标题记录有改动。页面已按新标题重新准备，发布授权会重新请你确认；之前的授权页作废。 |
+| `title.too_late` | active | 发 | 发 | 总览页 | [同行] 标题改动没有采用 · {pageId} | 发布已经授权，这次标题改动没有用到页面上。要改已发布的标题，需要另做一次发布。 |
 | `publish.gate_failed` | timeSensitive | 发 | 发 | 总览页 | [同行] 发布门禁没过 · {pageId} | {failed} 项不一致。已停止收尾，这一期不记为已发布。 |
 | `poster.failed` | active | 发 | 发 | 总览页 | [同行] 海报没有做成 · {pageId} | {reason}。页面的发布不受影响；海报可以之后按手工流程补。 |
 | `production.completed` | active | 发 | 发 | 总览页 | [同行] 完成 · {title} | 三种语言已发布，并经你在设备上确认。全程 {wall}，其中等你 {waiting}。现场验收没有做。 |

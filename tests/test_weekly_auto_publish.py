@@ -380,7 +380,10 @@ def test_the_dev_site_gets_no_report_or_reading_pdf_export(make, tmp_path):
     assert driver.run_command.env["readback"] == {"SFA_RUN_REPORT": "0", "SFA_READING_PDF": "0"}
 
 
-def test_a_week_the_title_table_does_not_know_stops_at_the_page_configuration(make, tmp_path):
+def test_a_sermon_no_title_source_knows_waits_at_the_page_configuration_instead_of_failing(make, tmp_path):
+    """The kickoff named an English title that the title table does not have, and nobody has filled in the
+    week's title record: the series and the passage are unknown. The page waits for them (tests/test_weekly_auto_title.py
+    covers filling them in); it used to fail here and need a commit to the title table and a retry."""
     driver = make()
     start(driver)
     payload = kickoff_payload(driver, NAME)
@@ -392,7 +395,9 @@ def test_a_week_the_title_table_does_not_know_stops_at_the_page_configuration(ma
         approve_track(driver, locale)
     record = driver.advance(NAME)
     stage = record["stages"]["l4.config"]
-    assert stage["state"] == "failed" and stage["errorClass"] == "unsupported" and "标题表" in stage["message"]
+    assert stage["state"] == "waiting" and record["state"] == "running"
+    assert record["worker"]["detail"] == "页面还缺：经文、系列键、中文系列名、韩语系列名、西班牙语系列名"
+    assert driver.run_command.order == [] and not (tmp_path / "artifacts" / "sentence-first-agent" / f"{NAME}-publish" / "page-config.json").exists()
 
 
 @pytest.mark.parametrize("short, expected", [

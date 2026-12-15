@@ -43,9 +43,12 @@ function renderChoices() {
 
 function renderTitles() {
   const title = data.title, missing = t("未识别", "Not detected");
+  // A title is not needed to start: translation and dubbing do not use it, and the page waits for it
+  // later. So a week without one is a note here, not something to fix before submitting.
   $("title-basis").textContent = title.basis === "title_table" ? t(`标题表第 ${title.week} 周`, `Title table, week ${title.week}`)
-    : t("标题表里没有，请填写", "Not in the title table — please fill in");
-  $("title-basis").className = `flag ${title.basis === "title_table" ? "" : "bad"}`;
+    : title.basis === "title_slot" ? t("本期标题记录", "This week's title record")
+    : t("还没有，可以稍后补", "Not known yet — can be filled in later");
+  $("title-basis").className = `flag ${title.basis === "missing" ? "warn" : ""}`;
   $("title-facts").replaceChildren(
     h("dt", { text: t("英文原标题", "Original English title") }), h("dd", { lang: "en", text: title.english || missing }),
     h("dt", { text: t("经文", "Scripture") }), h("dd", { text: title.scripture || missing }),
@@ -111,7 +114,6 @@ function collect(verdict) {
   else if (picked.some(l => !(option.locales || []).includes(l))) blocked = t(`${option.label} 的声音不支持所选的某种语言；请换一位讲员，或去掉那种语言`,
     `${option.label}'s voice does not support one of the selected languages. Choose another speaker, or remove that language`);
   else if (!option.checkpointReady) blocked = t(`${option.label} 的声音文件还没有放到制作系统上`, `${option.label}'s voice file is not on the production system yet`);
-  else if (publishing && picked.some(l => !(state.titles[l] || "").trim())) blocked = t("每种要发布的语言都需要填写讲题", "Every language being published needs a title");
   else if (!(start >= 0 && end > start && end <= data.window.mediaDuration + 0.01)) blocked = t("翻译范围的起止时间不对，请检查", "The start and end of the range do not look right — please check");
   else if (state.deliverables.some(d => !d.deliver && !(d.reason || "").trim())) blocked = t("这一轮不交付的项目，请写明原因", "Please give a reason for each item left out this round");
   const read = declared();
@@ -139,6 +141,9 @@ function collect(verdict) {
         : t("暂不开工，先处理备注里提到的问题", "Hold the start until the issue in the note is sorted out"),
       `${label("form")} · ${label("locales")} · ${label("sync")} · ${label("publish")}`,
       t(`讲员 ${label("speakerId")} · 讲题「${state.titles[picked[0]] || "未填"}」`, `Speaker ${label("speakerId")} · title “${state.titles[picked[0]] || "not filled in"}”`),
+      publishing && picked.some(l => !(state.titles[l] || "").trim())
+        ? t("讲题没有填全：现在可以开工，翻译和配音不受影响；页面要等讲题补上才会准备，发布前补好即可",
+          "Not every title is filled in: production can start now and translation and dubbing are unaffected; the page is prepared once the titles are in, any time before publishing") : null,
       t(`范围 ${fmtClock(start)}–${fmtClock(end)} · 七项中交付 ${delivered} 项`, `Range ${fmtClock(start)}–${fmtClock(end)} · delivering ${delivered} of the 7 items`),
       read ? (read.understood.length ? t(`本期经文：${read.understood.join("；")}`, `This week's passage: ${read.understood.join("; ")}`)
         : t("本期经文：没有填写，只识别讲员说出出处的读经", "This week's passage: none entered; only readings the speaker names aloud are recognized")) : null,
