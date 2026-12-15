@@ -1476,6 +1476,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 if (self.config.get("automation") or {}).get("poster"):     # posters come after the page is live and before the last wait
                     at = stages.index("wait.confirm")
                     stages[at:at] = list(weekly_auto_publish.POSTER_STAGES)
+                    # their concept and artwork are made ahead, once every track is voiced and waits for its reviewer
+                    at = stages.index("wait.tracks")
+                    stages[at:at] = list(weekly_auto_publish.POSTER_EARLY_STAGES)
         return stages + ["handoff"]
 
     def run_stage(self, record: dict, stage: str) -> str:

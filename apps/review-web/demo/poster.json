@@ -53,10 +53,12 @@
      {
       "textGroupId": "g0040",
       "quote": "这是第二句示例原文。",
-      "tier": "teaching"
+      "tier": "teaching",
+      "draftedQuote": "这是第二句示例原文在听审改字之前的样子。"
      }
     ]
    },
+   "draftedBeforePublication": true,
    "others": [
     {
      "id": "c2",

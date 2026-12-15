@@ -29,6 +29,7 @@ const STAGE_LABELS = {
   "l4.assets": t("页面资产", "Page assets"), "l4.fingerprint": t("声音指纹", "Audio fingerprint"),
   "l4.stage1": t("第一次部署", "First deployment"), "l4.stage2": t("第二次部署", "Second deployment"),
   "gate.publish": t("发布授权", "Publish authorization"), "wait.publish": t("等发布授权", "Waiting for publish authorization"),
+  "poster.early_design": t("海报概念（提前起草）", "Poster concept (drafted ahead)"), "poster.early_artwork": t("海报主视觉（提前绘制）", "Poster key art (drawn ahead)"),
   "poster.design": t("海报概念", "Poster concept"), "poster.artwork": t("海报主视觉", "Poster key art"),
   "poster.compose": t("海报合成", "Composing the posters"), "gate.poster": t("海报挑选", "Poster choice"),
   "wait.poster": t("等海报结论", "Waiting for the poster decision"), "poster.publish": t("上传海报", "Uploading the posters"),
