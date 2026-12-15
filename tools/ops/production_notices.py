@@ -79,9 +79,9 @@ GATES = {
 # gate.opened takes its title and body from GATES.
 EVENTS = {
     # Saturday Drive watcher (its own process; wording lives in drive_upload_watch.py)
-    "watch.started": ("watcher", "passive", "none", "开始监控证道视频上传", "18:00–23:30 每 60s 查一次 Broadcast Message Files"),
+    "watch.started": ("watcher", "passive", "none", "开始监控证道视频上传", "18:00–23:00 每 60s 查一次 Broadcast Message Files"),
     "watch.found": ("watcher", "critical", "drive", "证道视频已上传", "文件名 · 大小 · 上传时间 · 名称标签"),
-    "watch.none": ("watcher", "active", "none", "本周未见新证道视频", "18:00–23:30 未见新文件，并列出文件夹现有文件"),
+    "watch.none": ("watcher", "active", "none", "本周未见新证道视频", "18:00–23:00 未见新文件，并列出文件夹现有文件"),
     "watch.error": ("watcher", "timeSensitive", "none", "证道视频检查失败", "连续 3 次读不到文件夹"),
     "watch.recovered": ("watcher", "passive", "none", "证道视频检查已恢复", "文件夹又能读取了"),
     # Automatic start
