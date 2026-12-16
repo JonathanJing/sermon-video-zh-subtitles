@@ -101,5 +101,25 @@ class DraftTests(unittest.TestCase):
             self.assemble(output)
 
 
+    def test_a_draft_from_text_that_is_not_published_yet_is_marked_as_a_candidate(self):
+        early = dict(CONTEXT, basis=design.CANDIDATE_BASIS, contentSha256=design.cue_text_sha(CONTEXT['cues']))
+        normalized, prompt = draft_design.assemble(model_output(), early, TEMPLATE, 'docs/prompts/template.txt')
+        self.assertEqual(normalized['contentBasis'], design.CANDIDATE_BASIS)
+        self.assertEqual(normalized['contentSha256'], early['contentSha256'])
+        published, published_prompt = self.assemble()
+        self.assertNotIn('contentBasis', published)
+        self.assertEqual(prompt, published_prompt, 'the picture is drawn from the same prompt either way')
+        asked = draft_design.build_prompt(early, TEMPLATE, '(no history)')
+        self.assertIn('PRE-PUBLICATION CONTENT', asked)
+        self.assertNotIn('PUBLISHED CONTENT', asked)
+        self.assertIn('PUBLISHED CONTENT', draft_design.build_prompt(CONTEXT, TEMPLATE, '(no history)'))
+
+    def test_the_drafter_takes_a_release_or_a_context_never_both(self):
+        for release, context in ((None, None), ('release', 'context.json')):
+            with self.assertRaisesRegex(draft_design.DraftError, 'not both'):
+                draft_design.run(release, 'page', 'zh-Hans', 'unused', draft_design.TEMPLATE_PATH, 'missing-history.md',
+                                 'model', 'medium', 5, dry_run=True, context_path=context)
+
+
 if __name__ == '__main__':
     unittest.main()

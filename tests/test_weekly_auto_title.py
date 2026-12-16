@@ -110,6 +110,18 @@ def test_a_week_without_a_title_runs_to_the_tracks_and_the_page_waits_for_the_ti
     assert set(granted["titlesApprovedHere"]) == set(weekly_title.PAGE_FIELDS) and granted["authorizedBy"]["name"] == REVIEWER["name"]
 
 
+def test_a_poster_concept_is_not_drafted_ahead_without_a_title_and_that_holds_nothing(make, tmp_path):
+    """The poster's head start reads the titles the page will carry. A week whose title is not in yet has
+    none: the head start is set aside without a notice, as when it cannot be drafted, and the tracks go on."""
+    driver = unknown_week(make(poster=True), tmp_path)
+    record = to_the_page(driver)
+    early = record["poster"]["early"]
+    assert early["state"] == "failed" and "页面还缺" in early["message"] and "title set" in early["message"]
+    assert record["stages"]["l4.config"]["state"] == "waiting" and record["state"] == "running"
+    assert not any(name.startswith("poster:") for name in driver.run_command.order)
+    assert not any("海报" in title for title in driver.notifier().titles())
+
+
 def test_a_title_a_person_approved_needs_no_second_look_on_the_authorization_page(make, tmp_path):
     driver = unknown_week(make(), tmp_path)
     to_the_page(driver)
