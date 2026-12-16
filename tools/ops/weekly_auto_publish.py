@@ -226,14 +226,15 @@ class PublishStages:
         return value
 
     # ---- before anything is deployed
-    def stage_l4_config(self, record: dict) -> str:
-        folder = self.publish_dir(record)
-        if (folder / "page-config.json").is_file():
-            return "done"
+    def planned_page_config(self, record: dict, title: dict | None = None) -> dict:
+        """The page configuration as the kickoff decisions, the week's title and the English package give it.
+        Nothing is written: the poster concept drafted during the track reviews reads the same identity
+        and titles the page will be published with. Without a complete title there is no page to plan
+        yet: the page configuration stage waits for it, and anything earlier goes on without the page."""
         kickoff = self.kickoff(record)
-        title = self.resolved_title(record)
-        if title["missing"]:                                 # the first thing that needs the title: wait for it, nothing has failed
-            return self.wait_for_title(record, title)
+        title = title or self.resolved_title(record)
+        if title["missing"]:
+            raise self.Error("unsupported", f"页面还缺：{'、'.join(weekly_title.names(title['missing']))}。用 weekly_auto.py title set 补上这一周", stageName="页面配置")
         section = {"key": title["seriesKey"], "zhName": title["seriesZh"], "week": title["week"] or 1, "scripture": title["scripture"]}
         package = _read(self.source_run(record) / "layer1" / "english-source.json")
         decided = kickoff.get("decidedBy") or {}
@@ -251,11 +252,22 @@ class PublishStages:
             raise self.Error("unsupported", str(exc), stageName="页面配置") from exc
         if not title["fromTable"]:
             # The publish driver checks a page's titles against a title table. This week's is its own record,
-            # written here in the table's form; who filled it and who approved it is in the publish intent.
-            table = folder / "title-table.md"
+            # which the page configuration stage writes in the table's form next to the page configuration.
+            config["titleCheck"]["table"] = str((self.publish_dir(record) / "title-table.md").relative_to(self.work_root))
+        return config
+
+    def stage_l4_config(self, record: dict) -> str:
+        folder = self.publish_dir(record)
+        if (folder / "page-config.json").is_file():
+            return "done"
+        title = self.resolved_title(record)
+        if title["missing"]:                                 # the first stage that needs the title: wait for it, nothing has failed
+            return self.wait_for_title(record, title)
+        config = self.planned_page_config(record, title)
+        if not title["fromTable"]:                           # who filled the record and who approved it is in the publish intent
             folder.mkdir(parents=True, exist_ok=True)
-            table.write_text(weekly_title.one_row_table({**title, "week": section["week"], "speaker": speaker}), encoding="utf-8")
-            config["titleCheck"]["table"] = str(table.relative_to(self.work_root))
+            (folder / "title-table.md").write_text(weekly_title.one_row_table(
+                {**title, "week": title["week"] or 1, "speaker": self.speaker(record)["name"]}), encoding="utf-8")
         _write(folder / "page-config.json", config)
         self.intent(record, schemaVersion="weekly-auto-publish-intent-v1", id=f"{record['production']}-publish-1", pageId=config["pageId"],
                     environment=config["environment"], production=record["production"],
@@ -694,9 +706,13 @@ class PublishStages:
         return _sha(path), T("完成", "done")
 
 
-# ---------------------------------------------------------------- posters, after the page is live
+# ---------------------------------------------------------------- posters
 
+# While the tracks wait for their reviewers the machine has nothing else to do: the concept is drafted and the
+# artwork drawn then, from the translation the tracks were voiced from. Everything else waits for the live page.
+POSTER_EARLY_STAGES = ("poster.early_design", "poster.early_artwork")
 POSTER_STAGES = ("poster.design", "poster.artwork", "poster.compose", "gate.poster", "wait.poster", "poster.publish")
+POSTER_DRAFT_LOCALE = "zh-Hans"                              # the language the concept is drafted from
 POSTER_ROUNDS = 3                                            # each round is new image generations: stop and say so after this many
 NO_PLACEMENT = T("构图检查没有结论", "The composition check gave no result")
 PLACEMENT = {"ok": (True, T("构图检查通过", "Composition check passed")),
@@ -707,7 +723,14 @@ class PosterStages:
     """Mixed into weekly_auto.Driver, after the publish stages. A week's posters are drafted, drawn and
     composed without anyone, then stop at the poster page: approving one there is the instruction to
     upload it (user decision 2026-11-26), and nothing is uploaded before. Posters never hold the page:
-    a failure here is recorded and announced, and the production goes on to its confirmation."""
+    a failure here is recorded and announced, and the production goes on to its confirmation.
+
+    The concept and the artwork get a head start (user decision 2026-12-15): they are made while the
+    tracks wait for review, from the translation that is not published yet. Once the page is live the
+    concept is checked against the published transcript, sentence by sentence; only then are the
+    posters composed, because their titles, review labels and QR codes come from the live release. A
+    head start that fails or no longer fits is dropped without a notice and the poster is made from the
+    published page as before."""
 
     def poster_dir(self, record: dict) -> Path:
         return self.work_root / "artifacts" / "sentence-first-agent" / f"{record['production']}-poster"
@@ -739,15 +762,121 @@ class PosterStages:
             self.notice(record, "poster.failed", once=f"poster.failed:{name}:{state['round']}", pageId=self.page(record)["pageId"], reason=f"{name}：{message}")
             return "done"
 
+    # ---- the head start, while the tracks are reviewed
+    def poster_early_try(self, record: dict, name: str, work) -> str:
+        """Run one head-start stage. It only saves time: when it cannot be done, the poster is made after
+        the page is live, as if there had been no head start."""
+        state = self.poster_state(record)
+        early = state.setdefault("early", {"state": "running"})
+        # a production that was already past its track reviews when this was installed has no use for it
+        if (state["state"] != "running" or state["round"] != 1 or early["state"] != "running"
+                or record["stages"].get("l3.verdict", {}).get("state") == "done"):
+            return "done"
+        try:
+            return work(early)
+        except (self.Error, OSError, KeyError, ValueError, StopIteration) as exc:
+            message = getattr(exc, "message", None) or f"{type(exc).__name__}: {exc}"[:200]
+            early.update(state="failed", stage=name, message=str(message))
+            self.log(record["production"], "poster.early_failed", stage=name, message=str(message))
+            return "done"
+
+    def poster_early_context(self, record: dict) -> dict:
+        """What the concept is drafted from before the page exists: the titles the page will carry and the
+        sentences of the translation as they stand now, under the ids the published page gives them."""
+        if POSTER_DRAFT_LOCALE not in self.kickoff(record)["decisions"]["locales"]:
+            raise self.Error("unsupported", "本期不做中文，海报概念等页面上线后再起草")
+        config = self.planned_page_config(record)
+        meta, run = config["meta"][POSTER_DRAFT_LOCALE], self.work_root / config["runsRoot"] / config["runs"][POSTER_DRAFT_LOCALE]
+        rows = lambda name: [json.loads(line) for line in (run / name).read_text(encoding="utf-8").splitlines() if line.strip()]
+        target = {row["id"]: row["target"] for row in rows("translations.jsonl")}
+        cues = {"translation-" + row["sourceUnitId"]: target[row["id"]] for row in rows("sentences.jsonl") if (target.get(row["id"]) or "").strip()}
+        english = _read(self.work_root / config["source"]["englishSource"])
+        # the same canonical hash sfa_publish.py writes into the catalog as the page's source identity
+        identity = hashlib.sha256(json.dumps(english, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        text = hashlib.sha256(json.dumps(cues, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        return {"schemaVersion": "tongxing-poster-design-context-v1", "basis": "pre_publication_candidate", "pageId": config["pageId"],
+                "locale": POSTER_DRAFT_LOCALE, "title": meta["title"], "series": meta["series"], "scripture": meta["scripture"],
+                "speaker": config["speakers"], "date": config["source"]["date"], "sourceIdentitySha256": identity,
+                "contentSha256": text, "cues": cues}
+
+    def stage_poster_early_design(self, record: dict) -> str:
+        def work(early):
+            folder = self.poster_round(record) / "early"
+            if (folder / "design" / "poster-design.json").is_file():
+                return "done"
+            for name in ("draft", "design"):
+                shutil.rmtree(folder / name, ignore_errors=True)
+            context = self.poster_early_context(record)
+            _write(folder / "context.json", context)
+            self.worker(record, T("海报设计", "Poster design"), T("趁听审的时候，先按还没发布的译文起草主视觉的概念",
+                                                                 "while the tracks are reviewed, drafting the artwork concept from the translation that is not published yet"))
+            with self.heartbeat(record, T("海报设计", "Poster design"), lambda: T("起草中", "drafting")):
+                self.poster_module(record, "海报概念草稿（提前）", "draft_design", "--context", folder / "context.json",
+                                   "--page-id", context["pageId"], "--out", folder / "draft")
+                self.poster_module(record, "海报设计校验（提前）", "design", "--design", folder / "draft" / "poster-design.draft.json",
+                                   "--context", folder / "context.json", "--page-id", context["pageId"], "--out", folder / "design")
+            early.update(pageId=context["pageId"], contextSha256=_sha(folder / "context.json"), draftedAt=self.now())
+            return "done"
+        return self.poster_early_try(record, "海报设计（提前）", work)
+
+    def stage_poster_early_artwork(self, record: dict) -> str:
+        def work(early):
+            prompt = self.poster_round(record) / "early" / "design" / "art-prompt.txt"
+            if prompt.is_file():
+                self.poster_draw(record, prompt)
+            return "done"
+        return self.poster_early_try(record, "海报主视觉（提前）", work)
+
+    def poster_set_aside_art(self, record: dict) -> None:
+        """Artwork drawn from a concept that is not used is kept as evidence, out of the candidates' way.
+        A generation without a recorded answer stays where it is: it still stops the next one."""
+        folder = self.poster_round(record)
+        for candidate in self.poster_candidates(record):
+            art = folder / candidate / "art"
+            if (art / "art-receipt.json").is_file():
+                kept = folder / "early" / "unused-art" / candidate
+                shutil.rmtree(kept, ignore_errors=True)
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                art.rename(kept)
+
+    def poster_use_early_design(self, record: dict, release: Path) -> bool:
+        """Check the concept drafted during the track reviews against the published transcript. True when
+        it stands: same page, source and titles, and every sentence it rests on is published under the
+        same id (a sentence reworded in review is shown on the poster page with both wordings)."""
+        state, folder, page = self.poster_state(record), self.poster_round(record), self.page(record)
+        early, drafted = state.get("early") or {}, folder / "early" / "design"
+        if state["round"] != 1 or early.get("state") == "discarded" or not (drafted / "poster-design.json").is_file():
+            return False
+        shutil.rmtree(folder / "design", ignore_errors=True)
+        self.worker(record, T("海报设计", "Poster design"), T("把提前起草的概念和已发布的文稿逐句核对", "checking the concept drafted earlier against the published transcript, sentence by sentence"))
+        try:
+            self.poster_module(record, "海报设计核对", "design", "--design", drafted / "poster-design.json", "--rebind",
+                               "--release", release, "--page-id", page["pageId"], "--out", folder / "design")
+            if (folder / "design" / "art-prompt.txt").read_bytes() != (drafted / "art-prompt.txt").read_bytes():
+                raise self.Error("identity", "核对后的画面提示词与提前画图时用的不同")
+        except (self.Error, OSError) as exc:
+            message = getattr(exc, "message", None) or f"{type(exc).__name__}: {exc}"[:200]
+            shutil.rmtree(folder / "design", ignore_errors=True)
+            self.poster_set_aside_art(record)
+            early.update(state="discarded", message=str(message))
+            self.log(record["production"], "poster.early_discarded", message=str(message))
+            return False
+        changed = ((_read(folder / "design" / "poster-design.json") or {}).get("draftedBeforePublication") or {}).get("changedEvidence") or []
+        early.update(state="used", changedEvidence=[row["textGroupId"] for row in changed])
+        return True
+
+    # ---- after the page is live
     def stage_poster_design(self, record: dict) -> str:
         def work():
             folder, page = self.poster_round(record), self.page(record)
             if (folder / "design" / "poster-design.json").is_file():
                 return "done"
+            release = self.publish_dir(record) / "stage2"
+            if self.poster_use_early_design(record, release):
+                return "done"
             for name in ("draft", "design"):
                 shutil.rmtree(folder / name, ignore_errors=True)
             self.worker(record, T("海报设计", "Poster design"), T("根据已发布的文稿起草主视觉的概念", "drafting the artwork concept from the published transcript"))
-            release = self.publish_dir(record) / "stage2"
             with self.heartbeat(record, T("海报设计", "Poster design"), lambda: T("起草中", "drafting")):
                 self.poster_module(record, "海报概念草稿", "draft_design", "--release", release, "--page-id", page["pageId"], "--out", folder / "draft")
                 self.poster_module(record, "海报设计校验", "design", "--design", folder / "draft" / "poster-design.draft.json", "--release", release,
@@ -755,19 +884,23 @@ class PosterStages:
             return "done"
         return self.poster_try(record, "海报设计", work)
 
+    def poster_draw(self, record: dict, prompt: Path) -> None:
+        """One artwork per candidate from this prompt. A candidate that already has one is left alone."""
+        folder = self.poster_round(record)
+        for index, candidate in enumerate(self.poster_candidates(record)):
+            out = folder / candidate / "art"
+            if (out / "art-receipt.json").is_file():
+                continue
+            if (out / "started.json").is_file():        # a generation without a recorded answer: never sent again by itself
+                raise self.Error("unknown_outcome", f"{candidate} 的图像生成没有确认结果，不会自动重发")
+            shutil.rmtree(out, ignore_errors=True)
+            self.worker(record, T("海报主视觉", "Poster artwork"), T(f"第 {index + 1} / {len(self.poster_candidates(record))} 张", f"{index + 1} of {len(self.poster_candidates(record))}"))
+            with self.heartbeat(record, T("海报主视觉", "Poster artwork"), lambda: T("图像生成中", "generating the image")):
+                self.poster_module(record, f"海报主视觉 {candidate}", "artwork", "--prompt", prompt, "--out", out, "--retry-on-low")
+
     def stage_poster_artwork(self, record: dict) -> str:
         def work():
-            folder = self.poster_round(record)
-            for index, candidate in enumerate(self.poster_candidates(record)):
-                out = folder / candidate / "art"
-                if (out / "art-receipt.json").is_file():
-                    continue
-                if (out / "started.json").is_file():        # a generation without a recorded answer: never sent again by itself
-                    raise self.Error("unknown_outcome", f"{candidate} 的图像生成没有确认结果，不会自动重发")
-                shutil.rmtree(out, ignore_errors=True)
-                self.worker(record, T("海报主视觉", "Poster artwork"), T(f"第 {index + 1} / {len(self.poster_candidates(record))} 张", f"{index + 1} of {len(self.poster_candidates(record))}"))
-                with self.heartbeat(record, T("海报主视觉", "Poster artwork"), lambda: T("图像生成中", "generating the image")):
-                    self.poster_module(record, f"海报主视觉 {candidate}", "artwork", "--prompt", folder / "design" / "art-prompt.txt", "--out", out, "--retry-on-low")
+            self.poster_draw(record, self.poster_round(record) / "design" / "art-prompt.txt")
             return "done"
         return self.poster_try(record, "海报主视觉", work)
 
@@ -813,8 +946,12 @@ class PosterStages:
                                  "poster": f"round-{state['round']}/{candidate}/render/{locale}/poster.png",
                                  "sha256": _sha(folder / candidate / "render" / locale / "poster.png")} for locale in page["locales"]]})
             pid = page["pageId"]
+            # a concept drafted during the track reviews: which of the chosen concept's sentences were reworded before publication
+            reworded = {row["textGroupId"]: row["draftedQuote"] for row in (design.get("draftedBeforePublication") or {}).get("changedEvidence") or []}
+            evidence = [{**row, **({"draftedQuote": reworded[row["textGroupId"]]} if row["textGroupId"] in reworded else {})} for row in chosen["evidence"]]
             data = {"pageId": pid, "title": page["title"], "origin": _read(self.publish_dir(record) / "preflight.json")["origin"], "round": state["round"],
-                    "design": {"why": design["choice"].get("why") or "", "chosen": {**pick(chosen), "evidence": chosen["evidence"]},
+                    "design": {"why": design["choice"].get("why") or "", "chosen": {**pick(chosen), "evidence": evidence},
+                               "draftedBeforePublication": "draftedBeforePublication" in design,
                                "others": [{**pick(item), "rejected": rejected.get(item["id"])} for item in design["candidates"] if item["id"] != chosen["id"]]},
                     "candidates": candidates,
                     "upload": {"note": T("批准后，选中那一张的各语言海报会上传到站点，并写进 App 读取的公告清单。不会发到聊天或邮件。",

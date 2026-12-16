@@ -76,8 +76,17 @@ async function main() {
     h("dt", { text: t("为什么选它", "Why this one") }), h("dd", { text: data.design.why }),
     h("dt", { text: t("机器打分", "Machine score") }), h("dd", { text: t(`${concept.total} 分（由起草模型自行打分，不是审核结论）`,
       `${concept.total} (scored by the drafting model itself; not a review conclusion)`) }));
+  // The concept may have been drafted while the tracks were reviewed, before the page was published.
+  // The quotes below are always the published sentences; one that was reworded in between says so.
+  const origin = $("concept-origin");
+  origin.hidden = !data.design.draftedBeforePublication;
+  if (data.design.draftedBeforePublication) {
+    origin.textContent = t("这个概念和主视觉是在音轨等听审的时候做的，当时用的是还没发布的译文。页面上线后已经和发布的文稿逐句核对，下面列的都是已发布的句子。",
+      "This concept and its artwork were made while the tracks were waiting for review, from the translation before it was published. After the page went live they were checked against the published transcript sentence by sentence; the sentences below are the published ones.");
+  }
   $("evidence").replaceChildren(...concept.evidence.map(row => h("li", {},
-    h("span", { class: "mark", text: "·" }), h("span", {}, row.quote, h("small", { text: `${TIER[row.tier] || row.tier} · ${row.textGroupId}` })))));
+    h("span", { class: "mark", text: "·" }), h("span", {}, row.quote, h("small", { text: `${TIER[row.tier] || row.tier} · ${row.textGroupId}` }),
+      row.draftedQuote ? h("small", { text: t(`这一句在听审时改过字。起草概念时是：${row.draftedQuote}`, `This sentence was reworded in review. When the concept was drafted it read: ${row.draftedQuote}`) }) : null))));
   $("other-concepts").replaceChildren(...data.design.others.map(item => h("li", {},
     h("span", { class: "mark", text: "·" }), h("span", {}, item.concept, h("small", { text: t(`${item.total} 分${item.rejected ? ` · 没有选用的原因：${item.rejected}` : ""}`, `${item.total}${item.rejected ? ` · not chosen because: ${item.rejected}` : ""}`) })))));
   $("round").textContent = t(`第 ${data.round} 轮`, `Round ${data.round}`);

@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Draft a weekly poster design (v2) from the published content, before any image.
 
+With ``--context`` instead of ``--release`` the draft is made before the page is published, from
+the producer's own sentence table; it is marked as a candidate and ``design --rebind`` checks it
+against the published content afterwards.
+
 The design stage is the slowest manual step: read the sermon, list candidate
 objects with evidence and scores, then expand the poster prompt. This entry
 uses the existing no-tool Codex text transport to produce that draft. The model
@@ -113,9 +117,11 @@ def sha(raw):
 def build_prompt(context, template_text, history_text):
     cue_lines = '\n'.join('[' + group + '] ' + text for group, text in context['cues'].items())
     fixed = template_text[template_text.index('FIXED POSTER STYLE'):]
-    return f'''You are drafting this week's Tongxing sermon poster design (Chinese). Read the published
+    # Before publication the text is the reviewed translation whose tracks are still being listened to.
+    status = 'pre-publication' if context.get('basis') == design.CANDIDATE_BASIS else 'published'
+    return f'''You are drafting this week's Tongxing sermon poster design (Chinese). Read the {status}
 content below, choose 2-4 candidate visual concepts, score them, and pick one. The tool will fill
-every evidence quote from the published cue text and expand the poster prompt template itself, so:
+every evidence quote from the {status} cue text and expand the poster prompt template itself, so:
 
 - cite evidence as {{"textGroupId": "...", "tier": "title|keyverse|passage|illustration"}};
 - do not invent quotes, scripture, or facts outside the text;
@@ -126,7 +132,7 @@ every evidence quote from the published cue text and expand the poster prompt te
 - the primary subject should sit around 40-66% of image height with the lower third quiet
   (a solid ivory footer will cover the bottom third).
 
-PUBLISHED CONTENT
+{status.upper()} CONTENT
 Title: {context['title']}
 Series: {context['series']}
 Scripture: {context['scripture']}
@@ -200,18 +206,23 @@ def assemble(output, context, template_text, template_path, history_sha=None):
                  userChoice=dict(status='pending', source='auto draft; human review required'),
                  artPrompt=prompt,
                  template=dict(path=template_path, sha256=sha(template_text.encode('utf-8'))))
+    if context.get('basis') == design.CANDIDATE_BASIS:
+        draft['contentBasis'] = design.CANDIDATE_BASIS
     if history_sha:
         draft['conceptHistorySha256'] = history_sha
     return design.validate_design(draft, context), prompt
 
 
 def run(release, page_id, locale, out, template_path, history_path, model, reasoning,
-        timeout_seconds, dry_run=False):
+        timeout_seconds, dry_run=False, context_path=None):
     out = Path(out).resolve()
     template_path, history_path = Path(template_path), Path(history_path)
     template_text = template_path.read_text(encoding='utf-8')
     history_text = history_path.read_text(encoding='utf-8') if history_path.is_file() else '(no history)'
-    context = design.load_context(release, page_id, locale)
+    if bool(release) == bool(context_path):
+        raise DraftError('give the published release or a pre-publication context, not both')
+    context = (design.load_candidate_context(context_path, page_id, locale) if context_path
+               else design.load_context(release, page_id, locale))
     prompt = build_prompt(context, template_text, history_text)
     prompt_sha = sha(prompt.encode('utf-8'))
     out.mkdir(parents=True, exist_ok=True)
@@ -257,7 +268,9 @@ def run(release, page_id, locale, out, template_path, history_path, model, reaso
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--release', required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--release', help='release snapshot of the published page')
+    source.add_argument('--context', help='pre-publication context file; the draft stays a candidate until design --rebind')
     parser.add_argument('--page-id', required=True)
     parser.add_argument('--locale', default='zh-Hans')
     parser.add_argument('--out', required=True, help='fresh directory for the draft, prompt and receipts')
@@ -271,7 +284,7 @@ def main(argv=None):
     try:
         result = run(args.release, args.page_id, args.locale, args.out, args.template,
                      args.concept_history, args.model, args.reasoning, args.timeout_seconds,
-                     args.dry_run)
+                     args.dry_run, context_path=args.context)
     except (DraftError, design.DesignError, OSError, ValueError, KeyError) as error:
         sys.exit(str(error))
     print(json.dumps(result, ensure_ascii=False))

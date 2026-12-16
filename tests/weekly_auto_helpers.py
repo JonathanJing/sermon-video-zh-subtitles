@@ -27,7 +27,7 @@ def install_voice(monkeypatch, folder: Path, backend: str = "mlx") -> Path:
 # titles, the sermon's text, references, what a reviewer typed, and notes a model wrote.
 CONTENT = {"title", "titles", "series", "speaker", "name", "english", "target", "spoken", "before", "after", "note", "asked", "did",
            "scripture", "displayRef", "unparsed", "value", "chapters", "books", "attribution", "category", "badge", "source",
-           "concept", "primarySubject", "anchorTerm", "quote", "rejected", "why", "fileName", "login", "tags"}
+           "concept", "primarySubject", "anchorTerm", "quote", "draftedQuote", "rejected", "why", "fileName", "login", "tags"}
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 
 
