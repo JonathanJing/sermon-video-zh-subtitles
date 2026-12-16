@@ -22,6 +22,18 @@ English index: [backlog.md](./backlog.md)
 
 状态枚举：`verified_baseline`、`in_progress`、`pending`、`waiting_evidence`、`blocked`、`complete`。`verified_baseline` 只说明列出的基线已验证，不代表该项所有未来周次完成；只有满足本页第 2 条维护规则和该项验收定义后才能标记 `complete`。
 
+<a id="backlog-title-late-fill-20261215"></a>
+
+## 2026-12-15：讲题不再挡住开工
+
+来源：每周要先到 Mariners 网站查到讲题、定好三语译名并提交进生产分支上的标题表，周六的生产才能顺利走到页面；讲题没登记时开工页拦住提交，或者流程在「页面配置」失败。讲题只有页面需要（页面编号、三语标题、系列名、经文），Layer 1 到 Layer 3 不用它。
+
+| ID | 优先级／状态 | 内容与完成条件 |
+|---|---|---|
+| `DEV-WK-009` | P1 / `in_progress` | 讲题在发布授权之前补即可：按主日日期的本期标题记录（`artifacts/weekly-auto/titles/<日期>.json`，`weekly_auto.py title show` 和 `title set`，不进 Git）；开工页缺讲题不再拦提交；「页面配置」缺讲题时等待并通知，补上后自动继续；别人或 agent 后补的值在发布授权页单列一项由人批准；授权前改标题则页面重新准备、授权页出新版本。代码与测试见本条的 PR（`tests/test_weekly_auto_title.py`，本机运行；这些测试不在 CI 里）。2026-12-16 已移植到生产分支（本分支的这个提交；生产分支的驱动没有 `waitingOn` 字段，其余行为相同）。**尚未生效**：生产机上的检出要更新到这个提交，托管审核站也要重新部署才有新的开工页，这两步都是单独的步骤。完成条件：部署之后，一次真实周产在没有预先登记讲题的情况下走到发布，运行报告记录讲题是何时由谁补的。[使用说明](weekly-auto-production.zh.md#讲题可以后补) |
+| `DEV-WK-010` | P2 / `pending` | 找讲题的 agent：每周定时从教会公开的系列页和播客简介找本周的英文讲题、经文和讲员，按[系列名称表](series-terminology.zh.md)和标题表的既有译法提出三语讲题，用 `title set --by <agent> --source <网址>` 写进本期标题记录，不加 `--approved-by`，由人在开工页或发布授权页批准。依赖 `DEV-WK-009` 部署。完成条件：连续两周的提议在来源文件到达前写入，且人只需确认或改字 |
+| `DEV-WK-011` | P2 / `pending` | 手机上补讲题：审核站加一页，显示本期标题记录、缺哪几项和 agent 的提议，人在手机上填或批准，效果等同 `title set --approved-by`。现在只能在生产机上用命令补，或者在开工页提交之前填。依赖 `DEV-WK-009` 部署 |
+
 <a id="backlog-l1-first-principles-order-20261208"></a>
 
 ## 2026-12-08：Layer 1 按第一性原理重排（识别准、断句对、时间轴对得上）

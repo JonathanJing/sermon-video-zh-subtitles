@@ -61,6 +61,7 @@ import review_gates  # noqa: E402
 from review_gates import T  # noqa: E402  (text a reviewer reads: Chinese that carries its English)
 from review_gate_server import tailnet_name  # noqa: E402
 import weekly_auto_publish  # noqa: E402
+import weekly_title  # noqa: E402
 sys.path.append(str(Path(__file__).resolve().parents[2] / "experiments" / "sentence-first-agent"))
 import l1_scripture  # noqa: E402
 import l1_review_rows  # noqa: E402
@@ -814,10 +815,12 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             os.replace(str(mp3) + ".tmp.mp3", mp3)
         return "done"
 
-    def title_row(self, sunday: str) -> dict | None:
-        table = ROOT / self.config["defaults"]["titleTable"]
+    def title_table(self) -> str:
+        return (ROOT / self.config["defaults"]["titleTable"]).read_text(encoding="utf-8")
+
+    def table_title_row(self, sunday: str) -> dict | None:
         series = None
-        for line in table.read_text(encoding="utf-8").splitlines():
+        for line in self.title_table().splitlines():
             heading = re.match(r"##\s+(.+?)（`", line)
             if heading:
                 series = heading.group(1).strip()
@@ -826,6 +829,87 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 return {"week": int(cells[0]), "english": cells[2], "scripture": cells[3], "speaker": cells[4],
                         "titles": {"zh-Hans": cells[5], "ko": cells[6], "es": cells[7]}, "series": series}
         return None
+
+    def title_slot(self, sunday: str) -> dict | None:
+        """This Sunday's title record (weekly_title), which can be filled before or after the kickoff."""
+        try:
+            return weekly_title.read_slot(self.store.root, sunday)
+        except (ValueError, OSError) as exc:
+            raise StageError("process", f"这一周的标题记录读不出来（{type(exc).__name__}）；用 weekly_auto.py title show 查看", stageName="标题记录") from exc
+
+    def title_row(self, sunday: str) -> dict | None:
+        """What is known about this Sunday's sermon before anyone decides: the title table's row with the
+        week's title record over it. A week without a record reads exactly as the table has it."""
+        row, values = self.table_title_row(sunday), (self.title_slot(sunday) or {}).get("values") or {}
+        if not values:
+            return row
+        english = values.get("english")
+        if english and (not row or row["english"].lower() != english.lower()):
+            # the record names another sermon than the table dated for this Sunday: the table's row for that sermon, if it has one
+            found = weekly_title.table_row(self.title_table(), english=english)
+            row = found and {"week": found["week"], "english": found["english"], "scripture": found["scripture"], "speaker": found["speaker"],
+                             "titles": dict(found["titles"]), "series": found["seriesZh"]}
+        merged = {**(row or {"week": None, "english": None, "scripture": None, "speaker": None, "series": None}),
+                  "titles": dict((row or {}).get("titles") or {})}
+        for name in ("english", "scripture", "speaker", "week"):
+            if values.get(name) not in (None, ""):
+                merged[name] = values[name]
+        merged["series"] = values.get("series.zh-Hans") or merged["series"]
+        for locale in weekly_title.LOCALES:
+            if values.get(f"title.{locale}"):
+                merged["titles"][locale] = values[f"title.{locale}"]
+        return merged if merged == row else {**merged, "basis": "title_slot"}
+
+    def resolved_title(self, record: dict) -> dict:
+        """This production's title from the kickoff decision, the week's title record and the title table,
+        with what a page still lacks (weekly_title.resolve). Nothing before the page configuration needs it complete."""
+        kickoff = self.kickoff(record)
+        chosen = ((kickoff or {}).get("decisions") or {}).get("locales") or self.config["defaults"]["locales"]
+        return weekly_title.resolve(sunday=record["sunday"], locales=[locale for locale in weekly_auto_publish.LOCALES if locale in chosen],
+                                    slot=self.title_slot(record["sunday"]), kickoff=kickoff, table_text=self.title_table(),
+                                    series_names=self.series_names, scripture_names=weekly_auto_publish.scripture_names)
+
+    def title_report(self, sunday: str) -> dict:
+        """The week's title as it stands: the record, and for each production of that Sunday what its page
+        would carry, what is still missing and what nobody has approved."""
+        slot, productions = self.title_slot(sunday), []
+        for name in self.store.productions():
+            record = self.store.production(name)
+            if record.get("sunday") != sunday:
+                continue
+            title, folder = self.resolved_title(record), self.publish_dir(record)
+            productions.append({"production": name, "state": record.get("state"), "rehearsal": bool(record.get("rehearsal")),
+                                **{key: title[key] for key in ("english", "scripture", "seriesKey", "series", "titles", "missing", "problems", "unapproved")},
+                                "pagePrepared": (folder / "page-config.json").is_file(),
+                                "publishAuthorized": (self.store.production_dir(name) / "publish-authorization.json").is_file()})
+        report = {"sunday": sunday, "path": str(weekly_title.slot_path(self.store.root, sunday).relative_to(self.work_root)),
+                  "record": slot and {key: slot.get(key) for key in ("values", "filled", "approval", "updatedAt", "updatedBy")},
+                  "approved": weekly_title.approved(slot), "productions": productions}
+        if not productions:                                  # before the source arrives: what a production would start from
+            preview = weekly_title.resolve(sunday=sunday, locales=list(self.config["defaults"]["locales"]), slot=slot, kickoff=None,
+                                           table_text=self.title_table(), series_names=self.series_names,
+                                           scripture_names=weekly_auto_publish.scripture_names)
+            report["preview"] = {key: preview[key] for key in ("english", "scripture", "seriesKey", "series", "titles", "missing", "problems")}
+        return report
+
+    def set_title(self, sunday: str, values: dict, *, by: str, source: str | None = None, approved_by: str | None = None,
+                  note: str | None = None) -> dict:
+        """Fill this Sunday's title record. Allowed from before the source arrives until a production of
+        that Sunday has its publish authorization; a production waiting for the title goes on at the
+        driver's next pass, and a page already prepared is prepared again from the new values."""
+        if values.get("scripture"):
+            try:
+                weekly_auto_publish.scripture_names(values["scripture"])
+            except weekly_auto_publish.PageError as exc:
+                raise weekly_title.TitleError(f"经文「{values['scripture']}」认不出书卷；写成标题表的简称形式，例如「路 2:1–7」「启 19:11–21:8」") from exc
+        current = (self.title_slot(sunday) or {}).get("values") or {}
+        if any(current.get(name) != weekly_title._clean(name, value) for name, value in values.items()):
+            authorized = [name for name in self.store.productions() if self.store.production(name).get("sunday") == sunday
+                          and (self.store.production_dir(name) / "publish-authorization.json").is_file()]
+            if authorized:
+                raise weekly_title.TitleError(f"{'、'.join(authorized)} 的发布已经授权，标题不能再从这里改；改已发布的标题要另做一次发布")
+        weekly_title.fill(self.store.root, sunday, values, by=by, source=source, approved_by=approved_by, note=note)
+        return self.title_report(sunday)
 
     def available_voices(self, backend: str) -> tuple[list[dict], dict]:
         """Use the renderer's resolver, keeping model hashes out of the reviewer-facing options."""
@@ -904,7 +988,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 {"key": "speakerId", "label": T("讲员", "Speaker"), "multi": False, "value": speaker_id, "options": speakers,
                  "evidence": (T(f"标题表这一周登记的讲员是 {row['speaker']}。", f"The title table lists {row['speaker']} as this week's speaker.") if named
                               else T("标题表没有登记这一周的讲员，先按默认值；请听开头 15 秒确认。", "The title table has no speaker for this week, so the default is used; please listen to the first 15 seconds to confirm."))}],
-            "title": {"basis": "title_table" if row else "missing", "week": row["week"] if row else None,
+            "title": {"basis": row.get("basis", "title_table") if row else "missing", "week": row["week"] if row else None,
                       "english": row["english"] if row else None, "scripture": row["scripture"] if row else None,
                       "series": {"zh-Hans": row["series"]} if row and row["series"] else {}, "format": "title_only",
                       "titles": row["titles"] if row else {}},
@@ -920,14 +1004,15 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                                   f"about {minutes} minutes for a full track, about {max(10, minutes // 2)} minutes for the flagged sentences only")},
                      {"label": T("发布授权", "Publish authorization"), "when": T("每条音轨都有结论之后", "once every track has a decision"), "effort": T("约 5 分钟", "about 5 minutes")},
                      {"label": T("发布后确认", "After-publish check"), "when": T("发布之后", "after publishing"), "effort": T("约 10 分钟", "about 10 minutes")}]}
-        summary = T("整期 · 三语 · 同步 · 正式页" + ("" if row else " · 标题表里没有这一周"),
-                    "Full sermon · three languages · synced · public page" + ("" if row else " · this week is not in the title table"))
+        titled = bool(row) and all((row["titles"].get(locale) or "").strip() for locale in defaults["locales"])
+        summary = T("整期 · 三语 · 同步 · 正式页" + ("" if titled else " · 讲题待补"),
+                    "Full sermon · three languages · synced · public page" + ("" if titled else " · sermon title to be filled in"))
         gate = self.store.open_gate(record["production"], gate_id="l0.decisions", kind="decisions", title=T("开工确认", "Kickoff decisions"), summary=summary,
                                     bindings=self.kickoff_bindings(record), data=data, assets_root=assets)
         record["episode"].update(title=(row or {}).get("titles", {}).get("zh-Hans"),
                                  speaker=next((o["label"] for o in speakers if o["value"] == speaker_id), speaker_id))
         self.notice(record, "gate.opened", kind="decisions", gate_id="l0.decisions", revision=gate["revision"],     # each version is announced
-                    summary="默认值已填好：" + summary + ("，需要你填讲题" if not row else ""))
+                    summary="默认值已填好：" + summary + ("" if titled else "；讲题可以现在填，也可以在发布前补，不影响转写、翻译和配音"))
         return "done"
 
     def stage_l1_prompt(self, record: dict) -> str:
@@ -1628,7 +1713,8 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 return "done"
             if verify_only or existing.get("ok") is True:
                 raise StageError("identity", "三语运行与已批准的 Gemini 英文包不一致")
-        title = kickoff["title"]["titles"].get(locales[0]) or kickoff["title"].get("english") or record["production"]
+        known = self.resolved_title(record)                 # a line for run.md: the title if it is known by now, else the production's name
+        title = known["titles"].get(locales[0]) or known["english"] or record["production"]
         command = ["start", "--run", primary.name, "--locale", locales[0]]
         for locale in locales[1:]:
             command += ["--share-to", f"{locale}={self.locale_run(record, locale).name}"]
@@ -1654,10 +1740,13 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
 
     def stage_l2_brief(self, record: dict) -> str:
         folder, kickoff = self.store.production_dir(record["production"]), self.kickoff(record)
-        row = self.title_row(record["sunday"]) or {}
+        # The translators are told the title and the series when they are known by now. A title filled in
+        # later reaches the page only: the prompts fall back to the English title, or say there is none.
+        known = self.resolved_title(record)
         review_gates.write_json(folder / "episode.json", {
-            "speaker": self.speaker(record)["name"], "englishTitle": kickoff["title"].get("english") or row.get("english"),
-            "titles": kickoff["title"]["titles"], "series": self.series_names(row.get("series"))})
+            "speaker": self.speaker(record)["name"], "englishTitle": known["english"],
+            "titles": {locale: text for locale, text in known["titles"].items() if text},
+            "series": {locale: text for locale, text in known["series"].items() if text}})
         if not (folder / "episode-brief.json").is_file():
             self.worker(record, T("本篇用词约定", "Terminology for this sermon"), T("Opus 通读英文表", "Opus reads through the English transcript"))
             self.script(record, "本篇用词约定", "opus_tasks.py", "brief", "--run", self.locale_run(record, kickoff["decisions"]["locales"][0]),
@@ -2449,6 +2538,9 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             "decisionId": item["decisionId"], "authority": self.config["authorizations"]["pageDecisions"]})
         record["ttsIdentity"] = profiles[speaker["value"]]
         record["episode"].update(speaker=speaker["label"], title=payload["title"]["titles"].get("zh-Hans") or record["episode"].get("title"))
+        lacking = self.resolved_title(record)["missing"] if chosen.get("publish") in weekly_auto_publish.ENVIRONMENT else []
+        if lacking:
+            self.notice(record, "title.pending", once="title.pending", missing="、".join(weekly_title.names(lacking)), sunday=record["sunday"])
         following = {"rerun": T("按填写的经文段重做读经标记，英文表出新一版后再请批准", "the Scripture marks are redone for the passages entered, and a new version of the English transcript then comes for approval"),
                      "not_applied_english_already_approved": T("英文表已经批准，读经标记没有按新填的经文段重做", "the English transcript was already approved, so the Scripture marks were not redone for the newly entered passages"),
                      }.get(passages["detection"], T("英文表批准", "English transcript approval"))
@@ -2548,6 +2640,7 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             record = self.store.production(production)
             self.flush_outbox(record)
             while True:
+                self.page_sees_title_change(record)
                 self.apply_decisions(record)                        # decisions may arrive while a long stage runs
                 stage = next((name for name in self.stage_list(record) if record["stages"].get(name, {}).get("state") != "done"), None)
                 if stage is None:
@@ -2833,7 +2926,48 @@ def build_parser() -> argparse.ArgumentParser:
     agents.add_argument("action", choices=("print", "install", "uninstall", "status"))
     agents.add_argument("--port", type=int)
     commands.add_parser("url", help="print the address of the review pages")
+    title = commands.add_parser("title", help="this week's sermon title: show it, or fill it in at any time before the publish authorization")
+    title.add_argument("action", choices=("show", "set"))
+    week = title.add_mutually_exclusive_group(required=True)
+    week.add_argument("--sunday", metavar="YYYY-MM-DD", help="the Sunday the sermon belongs to (works before the source has arrived)")
+    week.add_argument("--production", help="a production; its Sunday is used")
+    title.add_argument("--english", help="the original English title, as the church writes it")
+    title.add_argument("--scripture", help="the passage in the title table's short form, e.g. 路 2:1–7")
+    title.add_argument("--speaker", help="the speaker's name as the voice registry shows it")
+    title.add_argument("--week", type=int, help="the week of the series")
+    title.add_argument("--series-key", help="the series key, e.g. shocking-christmas")
+    for locale, flag in (("zh-Hans", "zh"), ("ko", "ko"), ("es", "es")):
+        title.add_argument(f"--{flag}", dest=f"title.{locale}", help=f"the sermon title in {locale}")
+        title.add_argument(f"--series-{flag}", dest=f"series.{locale}", help=f"the series name in {locale}")
+    title.add_argument("--clear", action="append", default=[], choices=weekly_title.FIELDS, help="remove one value (repeatable)")
+    title.add_argument("--by", help="set: who is filling this in (a person or an agent's name)")
+    title.add_argument("--source", help="set: where the values come from, e.g. the church's series page address")
+    title.add_argument("--note")
+    title.add_argument("--approved-by", help="set: the person who approved the values as they now stand. Only a person's own approval; "
+                                             "leave it out for a proposal, which the publish authorization page then asks to confirm")
     return parser
+
+
+def cmd_title(driver: Driver, args) -> int:
+    try:
+        sunday = args.sunday or driver.store.production(args.production)["sunday"]
+        if args.action == "show":
+            report = driver.title_report(sunday)
+        else:
+            values = {name: getattr(args, attribute) for name, attribute in (
+                ("english", "english"), ("scripture", "scripture"), ("speaker", "speaker"), ("week", "week"), ("seriesKey", "series_key"),
+                *((f"{kind}.{locale}", f"{kind}.{locale}") for kind in ("title", "series") for locale in weekly_title.LOCALES))
+                if getattr(args, attribute) is not None}
+            values.update({name: None for name in args.clear})
+            if not values and args.approved_by is None:
+                raise SystemExit("title set 没有要填的内容：给出至少一个值，或用 --approved-by 记录批准")
+            if not args.by:
+                raise SystemExit("title set 要写明是谁填的（--by）")
+            report = driver.set_title(sunday, values, by=args.by, source=args.source, approved_by=args.approved_by, note=args.note)
+    except (weekly_title.TitleError, StageError, review_gates.GateError) as exc:
+        raise SystemExit(getattr(exc, "message", None) or str(exc)) from None
+    print(json.dumps(report, ensure_ascii=False, indent=1))
+    return 0
 
 
 def main(argv=None) -> int:
@@ -2855,6 +2989,8 @@ def main(argv=None) -> int:
         return 0
     if args.command == "pending":
         return cmd_pending(driver, args)
+    if args.command == "title":
+        return cmd_title(driver, args)
     if args.command == "agents":
         return cmd_agents(driver, args)
     if args.command == "url":
