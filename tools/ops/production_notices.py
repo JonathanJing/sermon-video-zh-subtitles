@@ -120,6 +120,15 @@ EVENTS = {
                            "正在向 {host} 查询原任务 {jobId}。连接恢复后，生产机会自动核对进度并取回音频。"),
     "tts.remote.fallback": ("driver", "active", "index", "该语种配音改由生产机执行",
                             "原渲染机 {host}（{reason}）。生产机将核验已有音频并继续配音。"),
+    # The sermon title, which may arrive after the kickoff (tools/ops/weekly_title.py)
+    "title.pending": ("driver", "passive", "index", "讲题待补 · {sunday}",
+                      "还缺：{missing}。转写、翻译和配音照常进行；整轨听审结束前补上就行，用 weekly_auto.py title set。"),
+    "title.needed": ("driver", "active", "index", "只差讲题 · {sunday}",
+                     "整轨都有结论了，页面还缺：{missing}。{problem}补上之后页面会自动接着准备，不用重跑；补之前不会发布。"),
+    "title.changed": ("driver", "active", "index", "标题改了，页面重新准备 · {sunday}",
+                      "页面准备好之后标题记录有改动。页面已按新标题重新准备，发布授权会重新请你确认；之前的授权页作废。"),
+    "title.too_late": ("driver", "active", "index", "标题改动没有采用 · {pageId}",
+                       "发布已经授权，这次标题改动没有用到页面上。要改已发布的标题，需要另做一次发布。"),
     # Publishing and the end
     "publish.gate_failed": ("driver", "timeSensitive", "index", "发布门禁没过 · {pageId}", "{failed} 项不一致。已停止收尾，这一期不记为已发布。"),
     "poster.failed": ("driver", "active", "index", "海报没有做成 · {pageId}", "{reason}。页面的发布不受影响；海报可以之后按手工流程补。"),

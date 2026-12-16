@@ -3,7 +3,8 @@
 experiments/sentence-first-agent/sfa_publish.py, and how the title table's scripture is written per language.
 
 Nothing here deploys or decides anything. The page configuration is built only from decisions the
-reviewer already made on the kickoff page (languages, title format, speaker) and from the title table.
+reviewer already made on the kickoff page (languages, title format, speaker) and from the week's title:
+the kickoff page's, the title record filled in later (weekly_title), or the title table's.
 """
 from __future__ import annotations
 
@@ -83,13 +84,14 @@ def title_section(table_text: str, english_title: str) -> dict | None:
 
 
 def page_config(*, production: str, environment: str, kickoff: dict, section: dict, series: dict, speaker: str, sunday: str,
-                source_url: str, window_end: float, sentences: int, reviewer: str, basis: str) -> dict:
-    """The page configuration sfa_publish.py reads. Paths are relative to the checkout, as that driver expects."""
+                source_url: str, window_end: float, sentences: int, reviewer: str, basis: str, titles_from: str | None = None) -> dict:
+    """The page configuration sfa_publish.py reads. Paths are relative to the checkout, as that driver expects.
+    `titles_from` says where the three titles come from when that is not the title table's row."""
     locales = [locale for locale in LOCALES if locale in kickoff["decisions"]["locales"]]
     titles, english = kickoff["title"]["titles"], kickoff["title"].get("english")
     missing = [locale for locale in locales if not (titles.get(locale) or "").strip() or not (series.get(locale) or "").strip()]
     if missing or not english:
-        raise PageError(f"页面缺标题或系列名：{'、'.join(missing) or '英文讲题'}。先在标题表登记这一周")
+        raise PageError(f"页面缺标题或系列名：{'、'.join(missing) or '英文讲题'}。用 weekly_auto.py title set 补上这一周")
     scripture = scripture_names(section.get("scripture"))
     series_first = kickoff["title"].get("format") == "series_dot_title"
     shown = {locale: f"{series[locale]} · {titles[locale]}" if series_first else titles[locale] for locale in locales}
@@ -97,9 +99,10 @@ def page_config(*, production: str, environment: str, kickoff: dict, section: di
     runs = "artifacts/sentence-first-agent"
     suffix = {"zh-Hans": "zh", "ko": "ko", "es": "es"}
     check = {"englishTitle": english, "seriesKey": section["key"], "mode": "table"}
+    source = titles_from or f"标题表第 {section['week']} 周"
     if not series_first:                                    # the table's rule is "series · title": showing the title alone is the reviewer's decision
         check.update(mode="approved_exception", publishedTitles=shown, approvedBy=reviewer,
-                     reason=f"开工确认页选择主标题只显示本篇讲题（决定 {kickoff['decisionId']}）；三语讲题取自标题表第 {section['week']} 周")
+                     reason=f"开工确认页选择主标题只显示本篇讲题（决定 {kickoff['decisionId']}）；三语讲题取自{source}")
     return {
         "schemaVersion": "sentence-first-page-config-v1", "pageId": page_id(section["key"], english, sunday), "environment": environment,
         "locales": locales, "defaultTargetLocale": locales[0], "runsRoot": runs,
@@ -131,6 +134,7 @@ import tempfile
 from pathlib import Path
 
 import review_events
+import weekly_title
 from review_gates import LOCALE_NAMES_EN, T, en  # text a reviewer reads: Chinese that carries its English
 from tongxing_production.delivery import snapshot_clone
 
@@ -232,39 +236,101 @@ class PublishStages:
         return value
 
     # ---- before anything is deployed
-    def planned_page_config(self, record: dict) -> dict:
-        """The page configuration as the kickoff decisions, the title table and the English package give it.
+    def planned_page_config(self, record: dict, title: dict | None = None) -> dict:
+        """The page configuration as the kickoff decisions, the week's title and the English package give it.
         Nothing is written: the poster concept drafted during the track reviews reads the same identity
-        and titles the page will be published with."""
+        and titles the page will be published with. Without a complete title there is no page to plan
+        yet: the page configuration stage waits for it, and anything earlier goes on without the page."""
         kickoff = self.kickoff(record)
-        table = (ROOT / self.config["defaults"]["titleTable"]).read_text(encoding="utf-8")
-        section = title_section(table, kickoff["title"].get("english") or "")
-        if section is None:
-            raise self.Error("unsupported", "标题表里找不到这一篇的英文讲题，页面的系列名和经文写不出来；先在标题表登记这一周", stageName="页面配置")
+        title = title or self.resolved_title(record)
+        if title["missing"]:
+            raise self.Error("unsupported", f"页面还缺：{'、'.join(weekly_title.names(title['missing']))}。用 weekly_auto.py title set 补上这一周", stageName="页面配置")
+        section = {"key": title["seriesKey"], "zhName": title["seriesZh"], "week": title["week"] or 1, "scripture": title["scripture"]}
         package = _read(self.source_run(record) / "layer1" / "english-source.json")
         decided = kickoff.get("decidedBy") or {}
+        speaker = self.speaker(record)["name"]
         try:
             config = page_config(
-                production=record["production"], environment=ENVIRONMENT[kickoff["decisions"]["publish"]], kickoff=kickoff, section=section,
-                series=self.series_names(section["zhName"]), speaker=self.speaker(record)["name"], sunday=record["sunday"],
+                production=record["production"], environment=ENVIRONMENT[kickoff["decisions"]["publish"]], section=section,
+                kickoff={**kickoff, "title": {**kickoff["title"], "english": title["english"], "titles": title["titles"]}},
+                series=title["series"], speaker=speaker, sunday=record["sunday"],
                 source_url=package["source"]["sourceUrl"], window_end=package["source"]["approvedWindow"]["end"], sentences=len(package["units"]),
                 reviewer=f"{decided.get('name') or decided.get('login')} (review page, {kickoff['decidedAt']})",
-                basis="Claude Code CLI Opus translation with an independent Opus audit; wording changes the track reviewer asked for are in review.json")
+                basis="Claude Code CLI Opus translation with an independent Opus audit; wording changes the track reviewer asked for are in review.json",
+                titles_from=None if title["fromTable"] else "本期标题记录（不在标题表里，或与表中不同）")
         except PageError as exc:
             raise self.Error("unsupported", str(exc), stageName="页面配置") from exc
+        if not title["fromTable"]:
+            # The publish driver checks a page's titles against a title table. This week's is its own record,
+            # which the page configuration stage writes in the table's form next to the page configuration.
+            config["titleCheck"]["table"] = str((self.publish_dir(record) / "title-table.md").relative_to(self.work_root))
         return config
 
     def stage_l4_config(self, record: dict) -> str:
         folder = self.publish_dir(record)
         if (folder / "page-config.json").is_file():
             return "done"
-        config = self.planned_page_config(record)
+        title = self.resolved_title(record)
+        if title["missing"]:                                 # the first stage that needs the title: wait for it, nothing has failed
+            return self.wait_for_title(record, title)
+        config = self.planned_page_config(record, title)
+        if not title["fromTable"]:                           # who filled the record and who approved it is in the publish intent
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "title-table.md").write_text(weekly_title.one_row_table(
+                {**title, "week": title["week"] or 1, "speaker": self.speaker(record)["name"]}), encoding="utf-8")
         _write(folder / "page-config.json", config)
         self.intent(record, schemaVersion="weekly-auto-publish-intent-v1", id=f"{record['production']}-publish-1", pageId=config["pageId"],
                     environment=config["environment"], production=record["production"],
-                    deliverables=self.deliverables(record), preparedBy="tools/ops/weekly_auto.py")
+                    deliverables=self.deliverables(record), preparedBy="tools/ops/weekly_auto.py",
+                    title={"sha256": weekly_title.resolved_sha(title), "basis": title["basis"], "fromTable": title["fromTable"],
+                           "unapproved": title["unapproved"], "record": title["slot"]})
         record.setdefault("page", {}).update(pageId=config["pageId"], environment=config["environment"])
+        record["episode"]["title"] = title["titles"].get("zh-Hans") or next(iter(title["titles"].values()))
         return "done"
+
+    def wait_for_title(self, record: dict, title: dict) -> str:
+        """The page cannot be configured without the title. Say once what is missing and wait: the
+        tracks and their reviews are done and stay done, and the driver goes on by itself once
+        `weekly_auto.py title set` has filled the record."""
+        missing = title["missing"]
+        names, names_en = "、".join(weekly_title.names(missing)), ", ".join(weekly_title.names(missing, english=True))
+        self.notice(record, "title.needed", once="title.needed:" + ",".join(sorted(missing)), missing=names, sunday=record["sunday"],
+                    problem="".join(f"{text}。" for text in title["problems"]))
+        self.worker(record, T("等讲题", "Waiting for the sermon title"), T(f"页面还缺：{names}", f"The page still needs: {names_en}"), state=T("等待", "Waiting"))
+        return "waiting"
+
+    def page_sees_title_change(self, record: dict) -> None:
+        """The title changed after the page was configured. Before the publish authorization, the page is
+        prepared again from the new title and the authorization is asked again; after it, the change
+        is not applied (a published title is changed by a new release, not here)."""
+        folder = self.publish_dir(record)
+        prepared = ((_read(folder / "publish-intent.json") or {}).get("title") or {}).get("sha256")
+        if not prepared or not (folder / "page-config.json").is_file():
+            return
+        try:
+            now = weekly_title.resolved_sha(self.resolved_title(record))
+        except self.Error:                                   # an unreadable title record stops the stage that needs it, not this check
+            return
+        if now == prepared:
+            return
+        if (self.store.production_dir(record["production"]) / "publish-authorization.json").is_file():
+            if record.get("titleChangeIgnored") != now:
+                record["titleChangeIgnored"] = now
+                self.log(record["production"], "title.change_ignored", reason="publish already authorized")
+                self.notice(record, "title.too_late", once=f"title.too_late:{now}", pageId=(record.get("page") or {}).get("pageId"))
+            return
+        for name in ("page-config.json", "preflight.json", "assets.json", "stage1.json", "title-table.md"):
+            (folder / name).unlink(missing_ok=True)
+        for name in ("assets", "baseline", "stage1"):
+            shutil.rmtree(folder / name, ignore_errors=True)
+        for path in (folder / "alignment").glob("index-*"):  # bound to the page id; the source landmarks do not depend on it
+            path.unlink()
+        for stage in PUBLISH_STAGES[:PUBLISH_STAGES.index("wait.publish") + 1]:
+            record["stages"].pop(stage, None)
+        record.pop("page", None)
+        self.log(record["production"], "title.changed", prepared=prepared, now=now)
+        self.notice(record, "title.changed", once=f"title.changed:{now}", sunday=record["sunday"])
+        self.save(record)
 
     def deliverables(self, record: dict) -> list[dict]:
         chosen = {item["n"]: item for item in self.kickoff(record).get("deliverables") or []}
@@ -392,6 +458,8 @@ class PublishStages:
             gate = self.store.gate(record["production"], "l4.publish.authorization")
         except Exception:                                    # no authorization step yet
             return
+        if not (self.publish_dir(record) / "stage1.json").is_file():
+            return                                           # the page is being prepared (again): its authorization step is built after that
         if gate["state"] == "open" and gate["bindings"] != self.publish_gate_bindings(record):
             for stage in ("gate.publish", "wait.publish"):
                 record["stages"].pop(stage, None)
@@ -426,7 +494,20 @@ class PublishStages:
         mode = {"whole_track": T("整轨", "full track"), "flagged_only": T("只听标记", "flagged only"), "partial": T("不完整", "incomplete")}
         names = self.LOCALE_NAMES
         heard = lambda locale: mode.get(reviews[locale]["reviewMode"], reviews[locale]["reviewMode"])
-        title = preflight["titleCheck"]
+        title, source = preflight["titleCheck"], intent.get("title") or {}
+        unapproved, by = source.get("unapproved") or [], (source.get("record") or {}).get("filledBy") or []
+        approval = (source.get("record") or {}).get("approval")
+        if source.get("fromTable", True):
+            detail = (T("三语标题与标题表一致", "The titles in all three languages match the title table") if title["mode"] == "table"
+                      else T("主标题只显示本篇讲题（开工确认时的选择）；三语讲题与标题表一致",
+                             "The main title shows only this sermon's title (chosen at kickoff); the sermon titles in all three languages match the title table"))
+        elif unapproved:
+            detail = T(f"标题取自本期标题记录，不在标题表里。其中 {'、'.join(weekly_title.names(unapproved))} 是{'、'.join(by) or '有人'}在开工确认之后填的，还没有人批准",
+                       f"The titles come from this week's title record, not from the title table. Of these, {', '.join(weekly_title.names(unapproved, english=True))} "
+                       f"were filled in by {', '.join(by) or 'someone'} after the kickoff decision, and nobody has approved them yet")
+        else:
+            detail = T("标题取自本期标题记录和开工确认，不在标题表里" + (f"；{approval['by']} 已批准" if approval else ""),
+                       "The titles come from this week's title record and the kickoff decision, not from the title table" + (f"; approved by {approval['by']}" if approval else ""))
         planned = self.deliverables_as_planned(record, intent["deliverables"])
         warnings = len(preflight.get("warnings") or [])
         data = {
@@ -434,10 +515,7 @@ class PublishStages:
                        "kindLabel": T("首次发布", "First release"), "preparedAt": self.now()},
             "page": {"date": page["source"]["date"], "speaker": page["speakers"],
                      "reviewLabel": T("AI 合成配音 · 已人工审核（human_reviewed）", "AI-synthesized dub · human reviewed (human_reviewed)"),
-                     "titleCheck": {"mode": title["mode"], "ok": True,
-                                    "detail": T("三语标题与标题表一致", "The titles in all three languages match the title table") if title["mode"] == "table"
-                                    else T("主标题只显示本篇讲题（开工确认时的选择）；三语讲题与标题表一致",
-                                           "The main title shows only this sermon's title (chosen at kickoff); the sermon titles in all three languages match the title table")},
+                     "titleCheck": {"mode": title["mode"], "ok": True, "detail": detail},
                      "locales": [{"locale": locale, "category": page["category"]["labels"].get(locale), **{key: page["meta"][locale][key] for key in ("title", "series", "scripture", "badge", "note")},
                                   "url": f"{preflight['origin']}/pages/{page['pageId']}/{locale}/index.html"} for locale in page["locales"]]},
             "preconditions": [
@@ -457,7 +535,12 @@ class PublishStages:
                              "Not done: the release integrity checks run on the target site after it goes live; if they fail, everything stops and a notice is sent")},
                 {"key": "concurrency", "label": T("同一页面没有其他代理在改", "No other agent is changing this page"), "ok": None,
                  "detail": T("没有机器核对；线上现状在取快照之后如果变了，部署会被拒绝",
-                             "No machine check; if the live site changes after the snapshot was taken, the deployment is refused")}],
+                             "No machine check; if the live site changes after the snapshot was taken, the deployment is refused")}]
+            # titles nobody has approved: the person authorizing is the one who approves them, and is told so
+            + ([{"key": "titles", "label": T("后补的标题由授权人确认", "Titles filled in later are confirmed by the person authorizing"), "ok": None,
+                 "detail": T("没有机器核对：授权发布就是批准上面显示的三语标题、系列名和经文；不对就选暂不发布，改好标题记录后页面会重新准备",
+                             "No machine check: authorizing the release approves the titles, series names and scripture shown above. If one is wrong, choose "
+                             "to hold; once the title record is corrected the page is prepared again")}] if unapproved else []),
             "lateOpinions": self.upstream_late_opinions(record),
             "deliverables": planned,
             "deployments": self.planned_deployments(record),
@@ -478,6 +561,9 @@ class PublishStages:
 
     def apply_publish(self, record: dict, item: dict) -> tuple[str, str]:
         decision, folder = item["decision"], self.publish_dir(record)
+        if not (folder / "stage1.json").is_file():           # the title changed and the page is being prepared again
+            raise self.Error("stale", T("页面在提交之后按新的标题重新准备了，这次授权没有生效",
+                                        "The page was prepared again from a new title after this was sent; the authorization did not take effect"))
         files, late = self.publish_bindings(record), self.upstream_late_opinions(record)
         if {name: decision["bindings"].get(name) for name in files} != files:
             raise self.Error("stale", T("准备好的快照、release 或听审结论在提交后变了", "The prepared snapshot, release or track decisions changed after the decision was submitted"))
@@ -505,6 +591,8 @@ class PublishStages:
                       "readingPdfPaths": approved_pdf_paths,
                       # opinions that arrived after an upstream approval: seen by the person authorizing, applied to nothing
                       "acknowledgedLateOpinions": [{name: entry[name] for name in ("gateId", "kind", "locale", "revision", "count", "by", "key")} for entry in late],
+                      # the title values nobody had approved before this page: approved by this authorization, which showed them
+                      "titlesApprovedHere": ((_read(folder / "publish-intent.json") or {}).get("title") or {}).get("unapproved") or [],
                       "humanApproval": True, "decisionId": item["decisionId"], "authorizedBy": item["reviewer"], "authorizedAt": item["receivedAt"],
                       "authority": self.config["authorizations"]["pageDecisions"]})
         self.intent(record, authorization={"decisionId": item["decisionId"], "by": item["reviewer"], "at": item["receivedAt"], "deployments": planned})
