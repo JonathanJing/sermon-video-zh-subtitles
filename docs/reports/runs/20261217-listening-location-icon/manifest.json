@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261217-listening-location-icon",
+  "runs": [
+    {
+      "label": "location-icon-20261217",
+      "source": "~/.codex/worktrees/promote-icons-20261217/artifacts/location-icon-20261217",
+      "skipped": {
+        ".png": 1
+      },
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "location-icon-20261217",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 915,
+      "truncated": false,
+      "sha256": "e8f1f27e3aab4bac4714e365db727630e53005b043bebf046db538ceac9154e4",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}
