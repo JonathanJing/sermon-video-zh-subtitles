@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "tongxing-poster-design-receipt-v1",
+  "pageId": "shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213",
+  "locale": "zh-Hans",
+  "designSha256": "9d295458562d2780be8b5ab7734dd66c9760d3e5eb06e973ad90beadfb8aed04",
+  "designPath": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/worktrees/weekly-auto/artifacts/sentence-first-agent/20261212-sermon-poster/bound-design-input.json",
+  "sourceIdentitySha256": "4e21d5716984f77a105636bf10861a49bf23c2efb89f6496dfae2878e94b6f67",
+  "contentSha256": "d5f39e68177c2b1599f07fadb7bd480a8ea2146a324012d678e76397cb61e8c8",
+  "chosenCandidate": "mary",
+  "chosenTotal": 12,
+  "candidateTotals": {
+    "mary": 12,
+    "village": 9,
+    "gift": 7
+  },
+  "promptSha256": "c1b6e3bc99f7dabbf97738e113f6258fff39c7d427c6a3978867661e13372e2d",
+  "promptBytes": 4635,
+  "userChoice": {
+    "status": "confirmed",
+    "candidateId": "mary",
+    "source": "design-selection.json / a1, design only"
+  },
+  "warnings": [],
+  "validatedAt": "2026-12-13T08:03:06.584706+00:00"
+}

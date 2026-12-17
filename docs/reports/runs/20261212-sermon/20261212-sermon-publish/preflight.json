@@ -1,0 +1,58 @@
+{
+  "ok": true,
+  "pageId": "shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213",
+  "environment": "production",
+  "origin": "https://ai-for-god-sermon-audio.web.app",
+  "locales": [
+    "zh-Hans",
+    "ko",
+    "es"
+  ],
+  "englishSourceJsonSha256": "4e21d5716984f77a105636bf10861a49bf23c2efb89f6496dfae2878e94b6f67",
+  "badgeCheck": {
+    "ok": true,
+    "problems": []
+  },
+  "sourceMediaSha256": "470315168515fee7b0cee6db3c86622bc54b4b4f559e31b378bdf3afd60372d8",
+  "verdict": {
+    "reviewedAt": "2026-12-13T07:55:18+00:00",
+    "reviewer": "Jonathan Jing (google, review page)"
+  },
+  "decisions": {
+    "zh-Hans": {
+      "form": "full",
+      "sync": true,
+      "publish": true,
+      "title": "我们完美的神借着不完美的人行神迹"
+    },
+    "ko": {
+      "form": "full",
+      "sync": true,
+      "publish": true,
+      "title": "我们完美的神借着不完美的人行神迹"
+    },
+    "es": {
+      "form": "full",
+      "sync": true,
+      "publish": true,
+      "title": "我们完美的神借着不完美的人行神迹"
+    }
+  },
+  "titleCheck": {
+    "mode": "approved_exception",
+    "series": "shocking-christmas",
+    "week": 2,
+    "expected": {
+      "zh-Hans": "我们完美的神借着不完美的人行神迹",
+      "ko": "완전하신 우리 하나님은 불완전한 사람들을 통해 기적을 행하십니다",
+      "es": "Nuestro Dios perfecto hace milagros con personas imperfectas"
+    },
+    "actual": {
+      "zh-Hans": "我们完美的神借着不完美的人行神迹",
+      "ko": "완전하신 우리 하나님은 불완전한 사람들을 통해 기적을 행하십니다",
+      "es": "Nuestro Dios perfecto hace milagros con personas imperfectas"
+    },
+    "skipped": null
+  },
+  "warnings": []
+}

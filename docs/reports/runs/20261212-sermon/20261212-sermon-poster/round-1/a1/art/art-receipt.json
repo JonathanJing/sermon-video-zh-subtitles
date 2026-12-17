@@ -1,0 +1,66 @@
+{
+  "production": "20261212-sermon",
+  "date": "2026-12-13",
+  "expectedPageId": "shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213",
+  "sourceMediaSha256": "470315168515fee7b0cee6db3c86622bc54b4b4f559e31b378bdf3afd60372d8",
+  "englishSourceSha256": "c875191c4d12f82fa0dc1037676f212d3144fbcf18050734f8945a54b00d0d25",
+  "origin": "https://ai-for-god-sermon-audio.web.app",
+  "scripture": {
+    "zh-Hans": "路加福音 1:26–38",
+    "ko": "누가복음 1:26-38",
+    "es": "Lucas 1:26-38"
+  },
+  "designBriefSha256": "f96ea42dbade7a90949e2a96640296fafcf05141f9bff22d7b499b54701af7b0",
+  "designReceiptSha256": "8b5ca9be31c5f0cc7777d6f54dceb3fbeee2df71af96e6183579c9907dcb2a8d",
+  "registeredAt": "2026-12-13T07:36:36.925680+00:00",
+  "schemaVersion": "tongxing-interactive-artwork-import-v1",
+  "status": "imported",
+  "method": "Built-in ImageGen in interactive Codex session",
+  "candidate": "a1",
+  "designSelected": true,
+  "review": "final_render_pending",
+  "humanApproval": false,
+  "artSha256": "83752ec32ccaa9c4533c752ca47ff91ef5f3c9b2f5977cc2a83df8f64433cacd",
+  "artBytes": 2336443,
+  "width": 1024,
+  "height": 1536,
+  "composition": {
+    "bandBottomRatio": 1,
+    "bandTopRatio": 0.486,
+    "centreRatio": 0.743,
+    "horizontalSpan": [
+      0.371,
+      0.989
+    ],
+    "method": "vision_objectness",
+    "objects": 1,
+    "placement": "low",
+    "safeArea": {
+      "bottom": 0.7,
+      "centre": [
+        0.38,
+        0.66
+      ]
+    },
+    "warnings": [
+      "subject_covered_by_footer"
+    ]
+  },
+  "warnings": [
+    "subject_covered_by_footer"
+  ],
+  "threadId": "01a26e3f-2e01-7e63-b8d6-288f95be163c",
+  "savedPath": "generated_images/01a26e3f-2e01-7e63-b8d6-288f95be163c/exec-819295a4-e9ca-4200-96dd-8ddff5c94294.png",
+  "c2pa": {
+    "chunkSha256": "062e3d60b12dd4780606a9c945fe19e18277569b663170b10e9aae0eb3e5a0c7",
+    "manifestUrn": "urn:c2pa:39317024-e554-44d6-b9cd-210c46766271",
+    "instanceId": "6dfed3ed-f657-483f-a809-d82d4fd9cf5e",
+    "softwareAgent": "ChatGPT",
+    "softwareAgentVersion": "gpt-image",
+    "createdAt": "2026-12-13T07:15:36.220266761Z"
+  },
+  "promptSha256": "ba98ff751d5b5e5b1b90e42bef7989e9ffe72db1c4bc60c867a90b39ceefbfff",
+  "originalPromptSha256": "c1b6e3bc99f7dabbf97738e113f6258fff39c7d427c6a3978867661e13372e2d",
+  "revisionPromptFileSha256": "f7473f3ccee46d7964b8ccb01cf8a55de84062a0a61db599d83a19ca1823c011",
+  "referenceImageSha256": "5a9ddaf3a3a71cb03b5f5a8a271b3a7132e7bcbfecf617f64b664149ce56b525"
+}
