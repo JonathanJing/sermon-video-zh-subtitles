@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "scope": "Local regression checks for the shared listening reader icon registry",
+  "base": "2495de29450c139b4f60638edf6ba1c390cdfcb7",
+  "candidate": "78a679291a64ac573323e8baf283bef2295a8f70",
+  "before": "Reproduced the missing location.fill drawing on dev and GitHub Actions job 154696232279 in PR #1750.",
+  "after": "Shared icon alignment passes with 49 native symbols and 58 SVG drawings. No fallback mappings in use.",
+  "checks": [
+    "python3 tools/development/check_tongxing_icon_alignment.py",
+    "python3 -m unittest tests.test_check_tongxing_icon_alignment (3 passed)",
+    "Node iconMarkup location.fill href and aria-hidden, unknown name rejected",
+    "librsvg local symbol render and visual inspection of the direction arrow",
+    "git diff --check"
+  ],
+  "limits": "Asset and registration checks only. No site deployment, iOS device validation or content release."
+}
