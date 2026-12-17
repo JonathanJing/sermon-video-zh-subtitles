@@ -173,16 +173,48 @@ def test_requests_from_another_site_or_in_another_format_are_refused(service):
     assert request("GET", "/api/gates", host="evil.example")[0].status == 403
 
 
-def test_only_listed_identities_may_decide_when_a_list_is_set(store, tmp_path):
-    server = server_module.make_server(tmp_path, port=0, allowed_logins={"me@example.com"})
+@pytest.fixture
+def event_batch(store):
+    gate = "l0.decisions"
+    store.open_gate(PRODUCTION, gate_id=gate, kind="decisions", title="开工确认", bindings=dict(BINDINGS),
+                    data={}, events={"enabled": True, "policy": {}})
+    event = {"schemaVersion": "sermon-review-event-v1", "eventId": "ev-test-000000000001", "production": PRODUCTION, "gateId": gate,
+             "subject": {"type": "gate", "key": "gate"}, "act": "declare", "declare": "done",
+             "client": {"device": "test", "at": "2026-11-29T04:00:00Z"}}
+    return {"production": PRODUCTION, "gate": gate, "events": [event]}
+
+
+def test_tailnet_without_identity_has_no_local_roles_and_cannot_write(service, store, event_batch):
+    request, called = service
+    host = "mac.tailnet.ts.net:8444"
+    response, payload = request("GET", f"/api/gate?production={PRODUCTION}&gate=l0.decisions", host=host)
+    gate = json.loads(payload)
+    assert response.status == 200 and gate["viewer"] == {"login": None, "name": None, "source": "tailscale"}
+    assert gate["events"]["viewer"] is None
+    for endpoint, body in (("/api/decisions", decision()), ("/api/events", event_batch)):
+        response, payload = request("POST", endpoint, body, host=host)
+        assert (response.status, json.loads(payload)["code"]) == (403, "reviewer_required")
+    assert called == [] and store.gate(PRODUCTION, "l1.english-review")["state"] == "open"
+    assert not (store.gate_dir(PRODUCTION, "l0.decisions") / "events.ndjson").exists()
+
+
+def test_only_listed_identities_may_submit_decisions_and_events(store, tmp_path, event_batch):
+    server = server_module.make_server(tmp_path, port=0, allowed_logins={"Me@example.com"}, allowed_hosts={"mac.tailnet.ts.net"})
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        def post(login):
+        def post(path, body, login):
             connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
             headers = {"Content-Type": "application/json", **({"Tailscale-User-Login": login} if login else {})}
-            connection.request("POST", "/api/decisions", body=json.dumps(decision()).encode(), headers=headers)
-            return connection.getresponse().status
-        assert post("someone@else.com") == 403 and post(None) == 403 and post("me@example.com") == 202
+            headers["Host"] = "mac.tailnet.ts.net:8444" if login else "127.0.0.1"
+            connection.request("POST", path, body=json.dumps(body).encode(), headers=headers)
+            response = connection.getresponse()
+            response.read()
+            connection.close()
+            return response.status
+        for path, body, accepted in (("/api/decisions", decision(), 202), ("/api/events", event_batch, 200)):
+            assert post(path, body, "someone@else.com") == 403
+            assert post(path, body, None) == 403
+            assert post(path, body, "ME@example.com") == accepted
     finally:
         server.shutdown()
         server.server_close()

@@ -422,11 +422,11 @@ def test_an_empty_or_missing_replacement_is_never_the_same_as_the_mac_state():
     sentence must be refused, never applied as the word "None"."""
     for value in (None, "", "   "):
         differences = []
-        review_events._english_differences({"edits": {"replace": {"u0002": value}, "mergeWithPrevious": [], "drop": []}},
+        review_events._english_differences({"scripture": {}, "edits": {"replace": {"u0002": value}, "mergeWithPrevious": [], "drop": []}},
                                            {"edits": {"replace": {"u0002": value}}}, differences)
         assert differences == [{"kind": "text", "id": "u0002", "expected": value, "got": value}], value
     differences = []
-    review_events._english_differences({"edits": {"replace": {"u0002": "The city had 12 gates."}, "mergeWithPrevious": [], "drop": []}},
+    review_events._english_differences({"scripture": {}, "edits": {"replace": {"u0002": "The city had 12 gates."}, "mergeWithPrevious": [], "drop": []}},
                                        {"edits": {"replace": {"u0002": "The city had 12 gates."}}}, differences)
     assert differences == []
 

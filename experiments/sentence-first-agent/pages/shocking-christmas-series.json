@@ -1,0 +1,26 @@
+{
+ "schemaVersion": "sentence-first-series-registration-v1",
+ "pageId": "shocking-christmas-series",
+ "environment": "production",
+ "registration": {
+  "seriesKey": "shocking-christmas",
+  "zhName": "意想不到的圣诞",
+  "approvedBy": "用户 2026-12-05 审定三语系列名；2026-12-12 开工确认沿用",
+  "purpose": "给每周自动流程的页面配置提供这个系列的三语系列名（weekly_auto.Driver.series_names 读 pages/*.json 的 meta.<locale>.series）；本文件不是一期的页面配置，不参与发布。",
+  "evidence": [
+   "docs/series-sermon-titles.zh.md#意想不到的圣诞shocking-christmas",
+   "https://www.marinerschurch.org/series/shocking-christmas/"
+  ]
+ },
+ "meta": {
+  "zh-Hans": {
+   "series": "意想不到的圣诞"
+  },
+  "ko": {
+   "series": "뜻밖의 크리스마스"
+  },
+  "es": {
+   "series": "Una Navidad sorprendente"
+  }
+ }
+}

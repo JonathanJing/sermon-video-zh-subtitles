@@ -29,7 +29,7 @@ def fake_entry(weights: bytes = b"converted") -> dict:
 def test_targets_cover_every_pinned_speaker():
     entries = bootstrap.targets()
     keys = {entry["speakerKey"] for entry in entries}
-    assert keys == {"eric_pilot", "steve_bang_lee", "john_thomas"}
+    assert keys == {"eric_pilot", "steve_bang_lee", "john_thomas", "doug_fields"}
     for entry in entries:
         assert entry["dirName"] == f"checkpoint-{entry['sourceSha256'][:8]}-mlx8bit"
         assert entry["expectedSha256"] == tts_identity.mlx_model_sha256(entry["sourceSha256"])
@@ -64,7 +64,7 @@ def test_dry_run_plans_without_touching_the_disk(tmp_path, capsys):
     plan = json.loads(capsys.readouterr().out)
     actions = [action["action"] for action in plan["actions"]]
     assert actions[:3] == ["python", "venv", "pip"]
-    assert sum(action == "weights" for action in actions) == 3
+    assert sum(action == "weights" for action in actions) == 4
     assert not (tmp_path / "env").exists() and not (tmp_path / "rt").exists()
 
 

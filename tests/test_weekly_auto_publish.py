@@ -502,6 +502,9 @@ def test_the_generated_page_configuration_is_what_was_written_by_hand_for_the_la
                          series={locale: old["meta"][locale]["series"] for locale in wp.LOCALES}, speaker="Eric Geiger", sunday="2026-11-22",
                          source_url=old["source"]["url"], window_end=old["source"]["window"]["end"], sentences=old["sentences"], reviewer="Jony",
                          basis="Claude Code CLI Opus 2.1.325 translation with an independent Opus audit")
+    # The current Spanish preflight requires an explicit listening-review label.
+    assert new["meta"]["es"]["badge"] == "Sermón del domingo · Voz sintetizada por IA · Revisión de escucha"
+    old["meta"]["es"]["badge"] = new["meta"]["es"]["badge"]
     assert {key for key in set(old) | set(new) if old.get(key) != new.get(key)} == {"titleCheck"}
     assert new["titleCheck"]["publishedTitles"] == old["titleCheck"]["publishedTitles"] and new["titleCheck"]["seriesKey"] == "revelation-comfort-and-hope"
     import jsonschema

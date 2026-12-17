@@ -1,5 +1,6 @@
 """tools/ops/drive_upload_watch.py: Saturday Drive folder watcher with Bark pushes and a Gmail backup (no network)."""
 import datetime as dt
+import hashlib
 import json
 from pathlib import Path
 import plistlib
@@ -101,14 +102,23 @@ class FakeSMTP:
         self.messages.append(message)
 
 
-def make(tmp_path, clock, fetch, *, bark=None, keys=KEYS, local=None, mail=None):
+def make(tmp_path, clock, fetch, *, bark=None, keys=KEYS, local=None, mail=None, intake_dir=None):
     bark = bark or Bark()
     local_calls = []
     notifier = watch.Notifier(dict(keys), post=bark, sleep=lambda s: None,
                               local=local or (lambda m: local_calls.append(m) or True), mail=mail or Email())
     watcher = watch.Watcher(state_path=tmp_path / "state.json", notifier=notifier, fetch=fetch,
-                            clock=clock, sleep=clock.sleep, jitter_seconds=0)
+                            clock=clock, sleep=clock.sleep, jitter_seconds=0, intake_dir=intake_dir)
     return watcher, bark, local_calls
+
+
+def intake_receipt(intake_dir, file_id, *, status="accepted", production="20261031-sermon", sunday="2026-11-01"):
+    """What weekly_auto's pending writes after its driver accepted (or refused) a trigger file."""
+    intake_dir.mkdir(parents=True, exist_ok=True)
+    name = hashlib.sha256(json.dumps(file_id, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    (intake_dir / f"{name}.json").write_text(json.dumps({
+        "schemaVersion": "weekly-drive-intake-v1", "fileId": file_id, "sunday": sunday,
+        "status": status, "production": production}), encoding="utf-8")
 
 
 OLD = drive_file("old", "Saturday_400pm_Live__1080.mp4", "2026-10-24T19:37:03", "2026-10-24T19:46:10")
@@ -144,8 +154,9 @@ def test_window_dates_and_daylight_saving():
     assert window.week_start == pt("2026-10-25T00:00")
     assert window.prefix == "20261101"
     after_dst = watch.next_window(pt("2026-11-01T09:00"))
-    assert after_dst.end == pt("2026-11-07T22:00") and after_dst.end.utcoffset() == dt.timedelta(hours=-8)
-    assert watch.next_window(pt("2026-10-31T22:30")).day == dt.date(2026, 11, 7)
+    assert after_dst.end == pt("2026-11-07T23:00") and after_dst.end.utcoffset() == dt.timedelta(hours=-8)
+    assert watch.next_window(pt("2026-10-31T22:30")).day == dt.date(2026, 10, 31)
+    assert watch.next_window(pt("2026-10-31T23:45")).day == dt.date(2026, 11, 7)
     assert watch.window_on(pt("2026-10-31T12:00")).day == dt.date(2026, 10, 31)
     assert watch.window_on(pt("2026-10-30T19:00")) is None
 
@@ -157,7 +168,7 @@ def test_new_file_is_pushed_once_whatever_its_name_and_old_file_stays_silent(tmp
     watcher, bark, local_calls = make(tmp_path, clock, fetch)
 
     assert watcher.run() == 0
-    assert clock.now >= pt("2026-10-31T22:00")
+    assert clock.now >= pt("2026-10-31T23:00")
     assert bark.titles() == ["开始监控证道视频上传", "证道视频已上传"]
     assert bark.titles("MACKEY") == bark.titles()
     found = [p for _, p in bark.calls if p["title"] == "证道视频已上传" and p["device_key"] == "IPHONEKEY"][0]
@@ -303,17 +314,141 @@ def test_empty_window_sends_one_summary_and_a_catch_up_run_does_not_repeat_it(tm
     watcher.run()
     summary = [p for _, p in bark.calls if p["title"] == "本周未见新证道视频"]
     assert len(summary) == 2 and summary[0]["level"] == "active"
-    assert summary[0]["body"] == "18:00–22:00 未见新文件。文件夹现有：Saturday_400pm_Live__1080.mp4"
-    again, bark2, _ = make(tmp_path, Clock("2026-10-31T23:10"), lambda: [OLD])
+    assert summary[0]["body"] == "18:00–23:00 未见新文件。文件夹现有：Saturday_400pm_Live__1080.mp4"
+    again, bark2, _ = make(tmp_path, Clock("2026-10-31T23:45"), lambda: [OLD])
     again.run()
     assert bark2.calls == []
 
 
 def test_woken_after_the_window_reads_once_then_summarises(tmp_path):
     new = drive_file("new", "x.mp4", "2026-10-31T19:00")
-    watcher, bark, _ = make(tmp_path, Clock("2026-10-31T22:40"), lambda: [OLD, new])
+    watcher, bark, _ = make(tmp_path, Clock("2026-10-31T23:45"), lambda: [OLD, new])
     watcher.run()
     assert bark.titles() == ["证道视频已上传"]
+
+
+@pytest.mark.parametrize("slow_read", [False, True])
+def test_closing_read_catches_the_final_seconds_even_if_the_last_request_ran_over(tmp_path, slow_read):
+    clock = Clock("2026-10-31T22:59:55")
+    reads = []
+    video = drive_file(REAL_ID, OLD.name, "2026-10-31T22:59:59.900")
+
+    def fetch():
+        reads.append(clock.now)
+        if len(reads) == 1:
+            if slow_read:
+                clock.sleep(6)
+            return [OLD]
+        return [OLD, video]
+
+    watcher, bark, _ = make(tmp_path, clock, fetch)
+    assert watcher.run() == 0
+    assert len(reads) == 2 and reads[-1] >= pt("2026-10-31T23:00")
+    assert bark.titles() == ["开始监控证道视频上传", "证道视频已上传"]
+    trigger = json.loads((watcher.triggers / f"{REAL_ID}.json").read_text())
+    assert trigger["window"] == "2026-10-31" and trigger["file"]["id"] == REAL_ID
+
+
+@pytest.mark.parametrize("start", ["2026-10-31T22:59:55", "2026-10-31T23:45"])
+def test_closing_and_catch_up_reads_exclude_late_and_unverified_uploads(tmp_path, start):
+    clock = Clock(start)
+    late = [
+        drive_file(REAL_ID, "boundary.mp4", "2026-10-31T23:00"),
+        drive_file(REAL_ID + "b", "later.mp4", "2026-10-31T23:00:01"),
+        drive_file(REAL_ID + "c", "unfinished.mp4", "2026-10-31T22:59", "2026-10-31T23:00:01"),
+        watch.DriveFile(REAL_ID + "d", "unknown.mp4", "video/mp4", 900_000_000, None, None),
+    ]
+    watcher, bark, _ = make(tmp_path, clock, lambda: late if clock.now >= pt("2026-10-31T23:00") else [OLD])
+    assert watcher.run() == 0
+    assert not watcher.triggers.exists()
+    assert "证道视频已上传" not in bark.titles()
+    assert bark.titles().count("本周未见新证道视频") == 1
+
+
+def test_acceptance_during_the_final_sleep_skips_the_closing_read(tmp_path):
+    clock = Clock("2026-10-31T22:59:55")
+    intake, reads = tmp_path / "intake", []
+    video = drive_file(REAL_ID, OLD.name, "2026-10-31T22:59:50")
+    watcher, _, _ = make(tmp_path, clock, lambda: reads.append(clock.now) or [video], intake_dir=intake)
+
+    def accept_during_sleep(seconds):
+        intake_receipt(intake, REAL_ID)
+        clock.sleep(seconds)
+
+    watcher.sleep = accept_during_sleep
+    assert watcher.run() == 0
+    assert len(reads) == 1
+    assert watcher.state["windows"]["2026-10-31"]["productionStarted"]["production"] == "20261031-sermon"
+
+
+def test_window_stops_once_weekly_auto_accepts_this_windows_trigger(tmp_path):
+    clock = Clock("2026-10-31T18:00")
+    new = drive_file(REAL_ID, "Saturday_530pm_Live__1080.mp4", "2026-10-31T19:19:10", "2026-10-31T19:29:31")
+    intake, accepted, reads = tmp_path / "intake", [], []
+
+    def fetch():
+        reads.append(clock.now)
+        if (tmp_path / "triggers" / f"{REAL_ID}.json").exists() and not accepted:
+            accepted.append(1)
+            intake_receipt(intake, REAL_ID)
+        return [OLD, new] if clock.now >= pt("2026-10-31T19:30") else [OLD]
+
+    watcher, bark, _ = make(tmp_path, clock, fetch, intake_dir=intake)
+    assert watcher.run() == 0
+    assert accepted and clock.now < pt("2026-10-31T23:00"), "the watcher stopped as soon as the driver accepted the trigger"
+    assert clock.now < pt("2026-10-31T19:35") and len(reads) < 100
+    assert bark.titles() == ["开始监控证道视频上传", "证道视频已上传"]
+    slot = json.loads((tmp_path / "state.json").read_text())["windows"]["2026-10-31"]
+    assert slot["productionStarted"]["production"] == "20261031-sermon" and slot["summarySent"] is True
+    events = [json.loads(line) for line in (tmp_path / "observations.ndjson").read_text().splitlines()]
+    assert [event["event"] for event in events] == ["found", "production_started", "window_closed"]
+    assert events[1]["production"] == "20261031-sermon"
+
+
+def test_a_refused_intake_receipt_keeps_the_window_until_2300(tmp_path):
+    clock = Clock("2026-10-31T18:00")
+    new = drive_file(REAL_ID, "Saturday_530pm_Live__1080.mp4", "2026-10-31T19:19:10", "2026-10-31T19:29:31")
+    intake, refused = tmp_path / "intake", []
+
+    def fetch():
+        if (tmp_path / "triggers" / f"{REAL_ID}.json").exists() and not refused:
+            refused.append(1)
+            intake_receipt(intake, REAL_ID, status="rejected", production="drive-intake")
+        return [OLD, new] if clock.now >= pt("2026-10-31T19:30") else [OLD]
+
+    watcher, bark, _ = make(tmp_path, clock, fetch, intake_dir=intake)
+    assert watcher.run() == 0
+    assert refused and clock.now >= pt("2026-10-31T23:00")
+    assert "本周未见新证道视频" not in bark.titles()
+    events = [json.loads(line)["event"] for line in (tmp_path / "observations.ndjson").read_text().splitlines()]
+    assert "production_started" not in events
+    assert "productionStarted" not in json.loads((tmp_path / "state.json").read_text())["windows"]["2026-10-31"]
+
+
+def test_restart_after_the_production_started_stops_after_one_read(tmp_path):
+    clock = Clock("2026-10-31T19:30")
+    new = drive_file(REAL_ID, "Saturday_530pm_Live__1080.mp4", "2026-10-31T19:19:10", "2026-10-31T19:29:31")
+    intake = tmp_path / "intake"
+    first, _, _ = make(tmp_path, clock, lambda: [OLD, new], intake_dir=intake)
+    first.poll(watch.Window(dt.date(2026, 10, 31)))
+    intake_receipt(intake, REAL_ID)
+    reads = []
+    again, bark, _ = make(tmp_path, Clock("2026-10-31T20:00"), lambda: reads.append(1) or [OLD, new], intake_dir=intake)
+    assert again.run() == 0
+    assert len(reads) == 1 and again.clock.now == pt("2026-10-31T20:00")
+    assert bark.titles() == ["开始监控证道视频上传"]
+
+
+def test_intake_dir_comes_from_weekly_autos_local_json_and_checks_the_receipt(tmp_path):
+    local = tmp_path / "local.json"
+    assert watch.weekly_auto_intake_dir(local) is None
+    local.write_text(json.dumps({"workRoot": str(tmp_path / "work")}), encoding="utf-8")
+    intake = watch.weekly_auto_intake_dir(local)
+    assert intake == tmp_path / "work" / "artifacts" / "weekly-auto" / "drive-intake"
+    intake_receipt(intake, REAL_ID)
+    assert watch.intake_production(intake, REAL_ID, "2026-11-01") == "20261031-sermon"
+    assert watch.intake_production(intake, REAL_ID, "2026-11-08") is None
+    assert watch.intake_production(intake, REAL_ID + "x", "2026-11-01") is None
 
 
 def test_outside_the_window_exits_without_reading(tmp_path):

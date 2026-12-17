@@ -7,11 +7,14 @@
     python3 tools/ops/drive_upload_watch.py status | uninstall
     python3 tools/ops/drive_upload_watch.py run          # what launchd starts
 
-`run` polls the folder page every 60 s from Saturday 18:00 to 22:00 Pacific and
-exits. A file is new when its ID has not been seen; the date prefix in its name
+`run` polls the folder page every 60 s from Saturday 18:00 to 23:00 Pacific and
+exits; it stops earlier once weekly_auto's driver has accepted this window's
+trigger (drive-intake receipt status "accepted"), so auto production has
+started. A file is new when its ID has not been seen; the date prefix in its name
 is only a label (the 2026-10-24 upload was named Saturday_400pm_Live__1080.mp4).
 Files whose earliest Drive timestamp falls before this week's Sunday 00:00 are
-recorded silently as the baseline. Pushes go to every Bark key stored in the
+recorded silently as the baseline. A closing read catches uploads between polls
+only if their last Drive timestamp is before 23:00. Pushes go to every Bark key stored in the
 login keychain (service org.sermonvideo.drive-upload-watch, accounts bark-iphone,
 bark-mac and optionally bark-mbp14); a macOS notification is shown when the Mac's Bark push did not
 arrive. Every non-passive notice also goes out by Gmail SMTP as an independent
@@ -33,6 +36,7 @@ from dataclasses import dataclass
 import datetime as dt
 from email.message import EmailMessage
 import fcntl
+import hashlib
 import http.client
 import json
 import os
@@ -55,7 +59,7 @@ FOLDER_URL = f"https://drive.google.com/drive/folders/{FOLDER_ID}"
 TZ = ZoneInfo("America/Los_Angeles")
 SATURDAY = 5  # datetime.weekday(); launchd counts Saturday as 6
 WINDOW_START = dt.time(18, 0)
-WINDOW_END = dt.time(22, 0)
+WINDOW_END = dt.time(23, 0)
 POLL_SECONDS = 60
 JITTER_SECONDS = 5
 ERROR_THRESHOLD = 3  # consecutive failed reads before one error push
@@ -78,6 +82,7 @@ SMTP_PORT = 465
 SUPPORT_DIR = Path.home() / "Library/Application Support" / LABEL
 LAUNCH_AGENT = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
 SYSTEM_PYTHON = "/usr/bin/python3"
+WEEKLY_AUTO_SUPPORT = Path.home() / "Library/Application Support" / "org.sermonvideo.weekly-auto"
 
 IVD = re.compile(r"window\['_DRIVE_ivd'\] = '(.*?)';", re.S)
 
@@ -182,6 +187,38 @@ def next_window(now: dt.datetime) -> Window:
     day = now.date() + dt.timedelta(days=(SATURDAY - now.weekday()) % 7)
     window = Window(day)
     return window if now < window.end else Window(day + dt.timedelta(days=7))
+
+
+# ------------------------------------------------------- auto production start
+
+def weekly_auto_intake_dir(local_path: Path = WEEKLY_AUTO_SUPPORT / "local.json") -> Optional[Path]:
+    """The weekly-auto driver's intake receipts from its own local.json; None when it is not set up."""
+    try:
+        local = json.loads(local_path.read_text(encoding="utf-8"))
+        work_root = Path(local["workRoot"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return work_root / "artifacts" / "weekly-auto" / "drive-intake"
+
+
+def intake_production(intake_dir: Path, file_id: str, sunday: str) -> Optional[str]:
+    """The production name once the weekly-auto driver accepted this file's trigger, else None.
+
+    weekly_auto.py writes the receipt after its start() returned: drive-intake/<json_sha(file id)>.json
+    with status "accepted" and the production name. rejected and week_claimed are not a start.
+    """
+    if not FILE_ID.fullmatch(file_id):
+        return None
+    digest = hashlib.sha256(json.dumps(file_id, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    try:
+        receipt = json.loads((intake_dir / f"{digest}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(receipt, dict) or receipt.get("fileId") != file_id
+            or receipt.get("sunday") != sunday or receipt.get("status") != "accepted"):
+        return None
+    production = receipt.get("production")
+    return production if isinstance(production, str) and production else None
 
 
 # ---------------------------------------------------------------- state
@@ -404,10 +441,12 @@ def size_text(size: Optional[int]) -> str:
 class Watcher:
     def __init__(self, *, state_path: Path, notifier: Notifier, fetch: Callable = fetch_listing,
                  clock: Callable = lambda: dt.datetime.now(TZ), sleep: Callable = time.sleep,
-                 poll_seconds: float = POLL_SECONDS, jitter_seconds: float = JITTER_SECONDS):
+                 poll_seconds: float = POLL_SECONDS, jitter_seconds: float = JITTER_SECONDS,
+                 intake_dir: Optional[Path] = None):
         self.state_path, self.notifier, self.fetch = state_path, notifier, fetch
         self.clock, self.sleep = clock, sleep
         self.poll_seconds, self.jitter_seconds = poll_seconds, jitter_seconds
+        self.intake_dir = intake_dir
         self.observations = state_path.with_name("observations.ndjson")
         self.triggers = state_path.with_name("triggers")
         self.state = load_state(state_path, window_on(self.clock()))
@@ -422,6 +461,35 @@ class Watcher:
     def save(self) -> None:
         save_state(self.state_path, self.state, self.clock().date())
 
+    def started_production(self, window: Window) -> Optional[str]:
+        """The production weekly_auto started from a trigger this window wrote; None until the driver accepts one."""
+        if self.intake_dir is None or not self.triggers.is_dir():
+            return None
+        for path in sorted(self.triggers.glob("*.json")):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(record, dict) or record.get("window") != window.day.isoformat():
+                continue
+            file = record.get("file")
+            file_id = file.get("id") if isinstance(file, dict) else None
+            if isinstance(file_id, str):
+                production = intake_production(self.intake_dir, file_id, window.sunday.isoformat())
+                if production:
+                    return production
+        return None
+
+    def record_production_started(self, window: Window, slot: dict, production: str) -> None:
+        if slot.get("productionStarted"):
+            return
+        at = _iso(self.clock())
+        slot["productionStarted"] = {"production": production, "atPT": at}
+        append_observation(self.observations, {"event": "production_started", "window": window.day.isoformat(),
+                                               "production": production, "atPT": at})
+        log(f"auto production {production} started; monitoring stops for this window")
+        self.save()
+
     def run(self) -> int:
         now = self.clock()
         window = window_on(now)
@@ -430,26 +498,36 @@ class Watcher:
             log(f"outside the window; next {next_window(now).start:%Y-%m-%d %H:%M %Z}")
             return 0
         slot = self.slot(window)
+        production = None
         if now >= window.end:
             if slot["summarySent"]:
                 self.retry_triggers()
                 log("window already closed and summarised")
                 return 0
             log("started after the window closed: one catch-up read, then the summary")
-            self.poll(window)
         else:
             self.start(window, slot)
-            while True:
+            while self.clock() < window.end:
                 started = time.monotonic()
                 self.poll(window)
+                production = self.started_production(window)
+                if production:
+                    break
                 interval = self.poll_seconds + random.uniform(0, self.jitter_seconds)
                 remaining = (window.end - self.clock()).total_seconds()
                 if remaining <= 0:
                     break
                 self.sleep(max(1.0, min(interval - (time.monotonic() - started), remaining)))
-                if self.clock() >= window.end:
-                    break
+        # A file may have arrived during the last sleep or a slow listing request.
+        # Use the same single closing read on a late start, never after midnight.
+        if not production and self.clock().date() == window.day:
+            production = self.started_production(window)
+            if not production:
+                self.poll(window)
+                production = self.started_production(window)
         self.retry_triggers()
+        if production:
+            self.record_production_started(window, slot, production)
         self.summarise(window, slot)
         return 0
 
@@ -490,6 +568,8 @@ class Watcher:
         for item in files:
             if item.id in self.state["notified"] or item.id in self.state["baseline"]:
                 continue
+            if (item.latest or now) >= window.end:
+                continue  # No evidence that the upload completed within this window.
             fresh = item.earliest >= window.week_start if item.earliest else slot["baselineDone"]
             if fresh:
                 new.append(item)
@@ -695,7 +775,7 @@ def cmd_run(args) -> int:
             lambda: dt.datetime.now(TZ))
         notifier = Notifier(keychain_keys(), push=not args.no_push)
         return Watcher(state_path=args.state, notifier=notifier, clock=clock,
-                       poll_seconds=args.interval).run()
+                       poll_seconds=args.interval, intake_dir=args.intake_dir).run()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -705,6 +785,8 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", help="poll during the Saturday window, then exit")
     run.add_argument("--state", type=Path, default=SUPPORT_DIR / "state.json")
     run.add_argument("--interval", type=float, default=POLL_SECONDS, help="seconds between reads")
+    run.add_argument("--intake-dir", type=Path, default=weekly_auto_intake_dir(),
+                     help="weekly-auto drive-intake receipts; stop once one accepts this window's trigger")
     run.add_argument("--now", help="pretend the run starts at this Pacific time (ISO), e.g. 2026-10-31T19:30")
     run.add_argument("--no-push", action="store_true", help="print notices instead of sending them")
     commands.add_parser("check", help="read the folder once and print JSON (no state, no notice)")
