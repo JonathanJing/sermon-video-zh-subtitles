@@ -33,6 +33,7 @@ const store = {
   async latestProduction() { return [...docs.productions.keys()].pop() || null; },
   async getProduction(name) { return copy(docs.productions.get(name)) || null; },
   async getGate(key) { return copy(docs.gates.get(key)) || null; },
+  async getDecision(id) { return copy(docs.decisions.get(id)) || null; },
   async getReceipt(key, id) { const doc = docs.decisions.get(`${key}~${id}`); return doc ? copy(doc.receipt) : null; },
   async listDecisions(key) { return decisionsOf(key); },
   async createEvents(list) {

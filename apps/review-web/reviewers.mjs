@@ -4,6 +4,7 @@
 import { $, h, t, count, fmtWhen, refreshGate } from "./gate.mjs";
 
 export function createPeople({ gate, review, shared, open, close, isClosed, words, onClosed }) {
+  const startedOpen = gate.state === "open";
   const myActor = () => (review.me ? review.me.actor : null);
 
   // A reviewer's name as the page shows it: the roster's name, else the name they signed in with.
@@ -57,9 +58,12 @@ export function createPeople({ gate, review, shared, open, close, isClosed, word
     } else if (status.revision !== gate.revision) {
       close();
       notice(t("有新版本", "A new version is ready"), words.newVersion(status.revision));
-    } else if (status.state !== "open" && gate.state === "open") {
+    } else if (startedOpen && status.state !== "open" && (gate.state === "open" || gate.state === "submitted")) {
+      // The status-only poll may learn about a peer submission before the event stream.
+      // Own submissions have already closed this editor via onSubmitted.
       close();
       try { await refreshGate(gate); } catch { gate.state = status.state; }
+      if (gate.state !== "submitted") { onClosed(); return; } // keep the newer applied/refused state
       const last = gate.lastDecision;
       notice(t("这一步已经提交", "This step has been submitted"), last
         ? t(`${last.reviewer || "另一位审核者"} 在 ${fmtWhen(last.submittedAt)} 提交了决定。之后的操作仍会保存，并标为「批准之后到达」。`,

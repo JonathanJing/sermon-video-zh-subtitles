@@ -327,6 +327,60 @@ def test_woken_after_the_window_reads_once_then_summarises(tmp_path):
     assert bark.titles() == ["证道视频已上传"]
 
 
+@pytest.mark.parametrize("slow_read", [False, True])
+def test_closing_read_catches_the_final_seconds_even_if_the_last_request_ran_over(tmp_path, slow_read):
+    clock = Clock("2026-10-31T22:59:55")
+    reads = []
+    video = drive_file(REAL_ID, OLD.name, "2026-10-31T22:59:59.900")
+
+    def fetch():
+        reads.append(clock.now)
+        if len(reads) == 1:
+            if slow_read:
+                clock.sleep(6)
+            return [OLD]
+        return [OLD, video]
+
+    watcher, bark, _ = make(tmp_path, clock, fetch)
+    assert watcher.run() == 0
+    assert len(reads) == 2 and reads[-1] >= pt("2026-10-31T23:00")
+    assert bark.titles() == ["开始监控证道视频上传", "证道视频已上传"]
+    trigger = json.loads((watcher.triggers / f"{REAL_ID}.json").read_text())
+    assert trigger["window"] == "2026-10-31" and trigger["file"]["id"] == REAL_ID
+
+
+@pytest.mark.parametrize("start", ["2026-10-31T22:59:55", "2026-10-31T23:45"])
+def test_closing_and_catch_up_reads_exclude_late_and_unverified_uploads(tmp_path, start):
+    clock = Clock(start)
+    late = [
+        drive_file(REAL_ID, "boundary.mp4", "2026-10-31T23:00"),
+        drive_file(REAL_ID + "b", "later.mp4", "2026-10-31T23:00:01"),
+        drive_file(REAL_ID + "c", "unfinished.mp4", "2026-10-31T22:59", "2026-10-31T23:00:01"),
+        watch.DriveFile(REAL_ID + "d", "unknown.mp4", "video/mp4", 900_000_000, None, None),
+    ]
+    watcher, bark, _ = make(tmp_path, clock, lambda: late if clock.now >= pt("2026-10-31T23:00") else [OLD])
+    assert watcher.run() == 0
+    assert not watcher.triggers.exists()
+    assert "证道视频已上传" not in bark.titles()
+    assert bark.titles().count("本周未见新证道视频") == 1
+
+
+def test_acceptance_during_the_final_sleep_skips_the_closing_read(tmp_path):
+    clock = Clock("2026-10-31T22:59:55")
+    intake, reads = tmp_path / "intake", []
+    video = drive_file(REAL_ID, OLD.name, "2026-10-31T22:59:50")
+    watcher, _, _ = make(tmp_path, clock, lambda: reads.append(clock.now) or [video], intake_dir=intake)
+
+    def accept_during_sleep(seconds):
+        intake_receipt(intake, REAL_ID)
+        clock.sleep(seconds)
+
+    watcher.sleep = accept_during_sleep
+    assert watcher.run() == 0
+    assert len(reads) == 1
+    assert watcher.state["windows"]["2026-10-31"]["productionStarted"]["production"] == "20261031-sermon"
+
+
 def test_window_stops_once_weekly_auto_accepts_this_windows_trigger(tmp_path):
     clock = Clock("2026-10-31T18:00")
     new = drive_file(REAL_ID, "Saturday_530pm_Live__1080.mp4", "2026-10-31T19:19:10", "2026-10-31T19:29:31")

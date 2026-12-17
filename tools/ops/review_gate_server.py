@@ -19,7 +19,7 @@ adds tailnet-only HTTPS and tells this service who is asking:
 A decision is accepted only for the open revision and only when it echoes that revision's
 hashes. Accepting it writes no receipt and approves nothing: the driver (weekly_auto.py) checks
 the hashes against the files and then acts. The reviewer is the Tailscale identity that Serve
-puts in the request headers; a request that did not come through Serve is recorded as local.
+puts in the request headers. Only a loopback Host can fall back to this Mac's local user.
 
 Review events (review_events.py) are refused only for who sent them or for their shape: a step
 that has since closed or moved to a new version still keeps what a reviewer did. A decision on a
@@ -50,6 +50,7 @@ from review_gates import GateError  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 WEB_ROOT = ROOT / "apps" / "review-web"
 MAX_BODY = 2 * 1024 * 1024
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                 ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8"}
 MEDIA_TYPES = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".mp4": "video/mp4", ".png": "image/png"}
@@ -116,15 +117,20 @@ class Handler(BaseHTTPRequestHandler):
         self._json(error.status, {"code": error.code, "message": error.message,
                                   **({"details": error.details} if getattr(error, "details", None) else {})})
 
+    def _host(self) -> str:
+        return re.sub(r":\d+$", "", self.headers.get("Host") or "").strip("[]").lower()
+
     def _host_allowed(self) -> bool:
-        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
-        return host in self.server.allowed_hosts
+        return self._host() in self.server.allowed_hosts
 
     def viewer(self) -> dict:
-        login = self.headers.get("Tailscale-User-Login")
+        login = (self.headers.get("Tailscale-User-Login") or "").strip()
         if login:
             return {"login": login, "name": self.headers.get("Tailscale-User-Name") or login, "source": "tailscale"}
-        return {"login": f"local:{self.server.local_user}", "name": self.server.local_user, "source": "local"}
+        if self._host() in LOOPBACK_HOSTS:
+            return {"login": f"local:{self.server.local_user}", "name": self.server.local_user, "source": "local"}
+        # Serve can omit the user identity for a tagged node. Never give it the local owner's roles.
+        return {"login": None, "name": None, "source": "tailscale"}
 
     def _file(self, path: Path, content_type: str) -> None:
         size = path.stat().st_size
@@ -220,9 +226,11 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, UnicodeDecodeError) as exc:
                 raise GateError(400, "invalid_json", "不是合法的 JSON") from exc
             viewer = self.viewer()
+            if not viewer["login"]:
+                raise GateError(403, "reviewer_required", "没有识别到审核人身份，不能提交审核操作")
             allowed = self.server.allowed_logins
-            if allowed and viewer["login"] not in allowed:
-                raise GateError(403, "not_a_reviewer", "这个身份不能提交决定")
+            if allowed and viewer["login"].lower() not in allowed:
+                raise GateError(403, "not_a_reviewer", "这个身份不能提交审核操作")
             if not isinstance(decision, dict):
                 raise GateError(400, "invalid_decision", "决定必须是一个 JSON 对象")
             if route == "/api/events":
@@ -256,8 +264,8 @@ def make_server(work_root: Path, *, port: int, bind: str = "127.0.0.1", web_root
     server.daemon_threads = True
     server.store = review_gates.Store(work_root)
     server.web_root = Path(web_root).resolve()
-    server.allowed_hosts = {"127.0.0.1", "localhost", "::1"} | {host.lower() for host in (allowed_hosts or set())}
-    server.allowed_logins = set(allowed_logins or ())
+    server.allowed_hosts = LOOPBACK_HOSTS | {host.lower() for host in (allowed_hosts or set())}
+    server.allowed_logins = {login.lower() for login in (allowed_logins or ())}
     server.local_user = getpass.getuser()
     server.on_decision = on_decision
     return server
@@ -299,7 +307,7 @@ def main(argv=None) -> int:
     forwarded = installed_cli(__file__, args.work_root, argv)
     if forwarded is not None:
         return forwarded
-    if args.bind not in ("127.0.0.1", "::1", "localhost") and not args.allow_non_loopback:
+    if args.bind not in LOOPBACK_HOSTS and not args.allow_non_loopback:
         raise SystemExit("refusing to listen beyond the loopback address; put Tailscale Serve in front instead")
     hosts = set(args.allow_host)
     name = tailnet_name()

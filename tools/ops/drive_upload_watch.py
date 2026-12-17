@@ -13,7 +13,8 @@ trigger (drive-intake receipt status "accepted"), so auto production has
 started. A file is new when its ID has not been seen; the date prefix in its name
 is only a label (the 2026-10-24 upload was named Saturday_400pm_Live__1080.mp4).
 Files whose earliest Drive timestamp falls before this week's Sunday 00:00 are
-recorded silently as the baseline. Pushes go to every Bark key stored in the
+recorded silently as the baseline. A closing read catches uploads between polls
+only if their last Drive timestamp is before 23:00. Pushes go to every Bark key stored in the
 login keychain (service org.sermonvideo.drive-upload-watch, accounts bark-iphone,
 bark-mac and optionally bark-mbp14); a macOS notification is shown when the Mac's Bark push did not
 arrive. Every non-passive notice also goes out by Gmail SMTP as an independent
@@ -504,10 +505,9 @@ class Watcher:
                 log("window already closed and summarised")
                 return 0
             log("started after the window closed: one catch-up read, then the summary")
-            self.poll(window)
         else:
             self.start(window, slot)
-            while True:
+            while self.clock() < window.end:
                 started = time.monotonic()
                 self.poll(window)
                 production = self.started_production(window)
@@ -518,8 +518,13 @@ class Watcher:
                 if remaining <= 0:
                     break
                 self.sleep(max(1.0, min(interval - (time.monotonic() - started), remaining)))
-                if self.clock() >= window.end:
-                    break
+        # A file may have arrived during the last sleep or a slow listing request.
+        # Use the same single closing read on a late start, never after midnight.
+        if not production and self.clock().date() == window.day:
+            production = self.started_production(window)
+            if not production:
+                self.poll(window)
+                production = self.started_production(window)
         self.retry_triggers()
         if production:
             self.record_production_started(window, slot, production)
@@ -563,6 +568,8 @@ class Watcher:
         for item in files:
             if item.id in self.state["notified"] or item.id in self.state["baseline"]:
                 continue
+            if (item.latest or now) >= window.end:
+                continue  # No evidence that the upload completed within this window.
             fresh = item.earliest >= window.week_start if item.earliest else slot["baselineDone"]
             if fresh:
                 new.append(item)
