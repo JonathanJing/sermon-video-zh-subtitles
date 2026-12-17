@@ -1,0 +1,108 @@
+{
+  "status": "passed_scoped_checks",
+  "commit": "d99ed3bded79666386a24949b5a1e6ef79ad9a40",
+  "previousRuntime": "d29dcb487",
+  "productionDate": "2026-12-19",
+  "timezone": "America/Los_Angeles",
+  "watchWindow": "18:00-23:00",
+  "watcherSha256": "6ce111c7f0b84b2b978e27c14a7adb1d0f80517aa663d4b6e948dddc660b8349",
+  "driverIntervalSeconds": 300,
+  "syncIntervalSeconds": 15,
+  "driveRead": true,
+  "route": "gemini-transcribe-1",
+  "routeUnfrozen": true,
+  "budgetAvailableAtCheck": true,
+  "paidDispatch": false,
+  "formalProductionStarted": false,
+  "readiness": {
+    "pinnedMLXVoices": 4,
+    "offlineKickoffDefaultVoiceReady": true,
+    "physicalRemoteOnline": false,
+    "physicalRemoteDeliveryTested": false,
+    "crossBorderNetworkTested": false,
+    "localMLXTest": {
+      "local": 1,
+      "workerSameMac": 3,
+      "verified": 4,
+      "resumeReused": true,
+      "wavSha256": {
+        "s0001": "f74667e1650c282fbc49d8dee2ad0771632d0718b1e8bd0ca225f919e908198c",
+        "s0002": "5ae3873a79a95557383a76f8b8c06bb120021ed22b94a7e2a1017f690e6c8748",
+        "s0003": "fa00416eeaf6cda2816737156e81297ff63c357fa5fe556953b9f647c4789f44",
+        "s0004": "b2b9e4cfaf8679ab3731f9d1575b84c2c6939536fcdc8b63e8ffdcad284bb8dc"
+      },
+      "modelSha256": "a5dc8be7874851406a357ba8b57cc5ed9bcc2e44345170ecca57623eb180bf28",
+      "speechSha256": "3f878d0c51a8fd77034e21f19cf926a6dba549b47b67b6d7243b4d03c791b27b",
+      "localRenderCalls": 1
+    }
+  },
+  "web": {
+    "roots": [
+      "loopback",
+      "tailnet-from-production-machine",
+      "hosted"
+    ],
+    "perRootFiles": 26,
+    "fileDigests": {
+      "confirm.html": "9e25a60969239e45a351b50093728df8b4c21d59bbbc0d6eebe535df884d7e7b",
+      "confirm.mjs": "b21994e53d4513990fe188cc84dc6ce244e61ead98bb2d53f11e1ea4a269ee7c",
+      "decisions.html": "24004f6d6ca15567efef90bf3701170ed905a90b6ad48e6f62ece8c04873c040",
+      "decisions.mjs": "65571587536e8804105ef3fc835fde14700902fd58d47c03330baa91196454b7",
+      "draft.mjs": "64d8a1407b7b19b001984aaef8da81d46d943bc0b0ac9ed4d225283ec478fa3b",
+      "english.html": "ef3a4a972c94ba65c121a0c29944845fb119b11b9d621b87e0d456f9008f7962",
+      "english.mjs": "8eb5fdfd4554c142c06fcfcb22daecaf8a22cbafe169df77f909d7413d9073bb",
+      "events.mjs": "e639c9a1f3a5cb6e84f08bd9e8e89a83ddfebb9e2af419bf17f20e760c820e8c",
+      "fold.mjs": "4ff48904ff8443d23a7d38d59cb88d87b707be4dc9321d61753828c35155051e",
+      "gate.mjs": "cbffb402855c9a530d81aabceab1dfd49ab363650c89acaab73c316604a0c096",
+      "i18n.mjs": "c9869743e52d5e60239f7669651ee18b45e9ed2cc7680ffcfce422ee30f86f91",
+      "index.html": "c47105c783d52d22004be3f6c42d2acf21d0d7d99d57d4783b42c67f4775224f",
+      "index.mjs": "8bfc1bc8883fa03dde70db25921b1dcfecfadb8844e98a58f5ec3746ba85acca",
+      "listening.mjs": "08b0deae05fe665d523805c4f6a9149e07e3b6c7abff8f21a874c00e336cbcbc",
+      "passages.mjs": "49e7428dfe7f4d587ef70305aebc2dfd64c4280e0ff9dd20dad514af62a9d7c7",
+      "poster.html": "9599cfa69d65b18bcbbdc5efca0940f0898485e4ff08fc6bb8cc11f780f85dad",
+      "poster.mjs": "e56f375267ff0d8f04ebed15c4d35e325f2631631f3cc0932b9f0f18a6a3e9c9",
+      "publish.html": "8b898e1d6ed9dae9c8373c1d262b433eb25c794b711bb95d6e88d11d5acf08c7",
+      "publish.mjs": "25c4f629e9b934cd5b64a0b5bdaf5b5048637baa966a295dfd963c9ea673ae2c",
+      "review.css": "05d032fe59efa6add3d377e21881680bd347e902d2cb0f11086137d9d9e9daff",
+      "reviewers.mjs": "38938975a4381bc5e90375ca8988b3e7c902e21315c328dc4cbbc4212cbe1af8",
+      "speakers.html": "bf0b532d425c5992bb04b24d9b64bfe8dfcfaccb5b4acd7a49eacea9ab7c8c6d",
+      "speakers.mjs": "dce2ed115eca04dea8a4e6f5488adc105a7b0de6d335a3df35fad8e70dae378e",
+      "theme.js": "5638ef61b7ce5390b0c2af3172cb5963d5d3402f36c507fa61edcc462ae80034",
+      "track.html": "fce6e1e1d59fcd2061fa078245c2585acf9e13ff85d6bee92569efe0de2680a3",
+      "track.mjs": "463b278caf104651adbc900dc9c24f404f9f0ceee3d80b254f6b67ecc866cd4d"
+    },
+    "mismatches": 0,
+    "unauthenticatedCloudApiStatus": 401,
+    "cloudLoginRedirect": 302,
+    "authenticatedCloudUI": false,
+    "tailnetIdentityVerified": true,
+    "historicReceiptMatches": true,
+    "sameMediaPrefixBytes": 64,
+    "rangeStatus": 206,
+    "cloudHeartbeatAfterRestart": true,
+    "reviewEventTTL": "ACTIVE"
+  },
+  "regressions": {
+    "browser": 4,
+    "node": 150,
+    "initialFailures": [
+      "incomplete test fixtures for Scripture, Spanish label and fourth voice",
+      "missing decision lookup in the hosted test double",
+      "peer submission race between two review page polls"
+    ],
+    "targetedRerunsPassed": true
+  },
+  "evidenceHashes": {
+    "js2": "4dc99e378693c87dc45ecc21ff2d27026f20e89bf63bac6cc2a9ad40d286354e",
+    "browser2": "686e07b86d5834c1bd0d1e4ee87fdd566788ae6855e343ac5bb4651df5594edb",
+    "event-fix": "62dc8f6b86374161edf42663c3ebdf173deb98c027fb2d286d3cb418f2b65be4",
+    "last-remote": "ca6631bfb00773124e30c38f1914b40ff2e8f361c4f4e6a4ad43c7d9c33b0a7f",
+    "entry": "37fb47491bb6a8401c0ca2b51441cef18efe148adc780e362bc9490bef391ab2",
+    "hosted": "3ccdc188386e6b28c57dd424613423bd6954b859fc90d5fb6682a0ed9fc6b640",
+    "weekly": "0825a2102ffea954adaaf8b8cb1a69bc2b1126119a66d21054efa831a5429c5a",
+    "review": "0a229dd9d3568012d0625d13b8c239f9ff74446f59808ec5b4cdd08092e8fb7d",
+    "tts": "27b603259edfd60fdcf34fc3bdd9379571075e72f09e702876d7d3ae1dba6f75",
+    "after": "57e83e68d776b6472bc98cb9b64380fe6e4dfdfa3153edaef90281faa868494b",
+    "live": "c5c538512ec7be9a90d6d1823467a3c07dc43987cbd33b41c34debbdcbdafe82"
+  }
+}
