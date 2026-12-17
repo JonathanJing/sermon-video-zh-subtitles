@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261209-weekly-review-reliability",
+  "runs": [
+    {
+      "label": "verification",
+      "source": "~/.codex/worktrees/weekly-review-reliability-20261209/sermon-video-zh-subtitles/artifacts/weekly-reliability-validation/verification",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "verification",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 260,
+      "truncated": false,
+      "sha256": "fef10a441b0537eef7e3f78562b8e4afc135d701da8e7391ddf4a37b1475edd4",
+      "redactions": {}
+    },
+    {
+      "run": "verification",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1542,
+      "truncated": false,
+      "sha256": "fc07a93f005da0a297a226f33991486e48ebf16f5139887c342a128a93e912aa",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

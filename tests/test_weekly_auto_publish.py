@@ -4,6 +4,7 @@ the two guarded deployments, the gate and the confirmation.
 sfa_publish.py, the fingerprint tool, the alignment tools and the publish gate are replaced; the driver,
 the gate store and the page configuration run for real. Nothing here touches a network.
 """
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -17,7 +18,7 @@ import weekly_auto  # noqa: E402
 import weekly_auto_publish as wp  # noqa: E402
 from test_weekly_auto import BASE, REVIEWER, Notifier, Opener, kickoff_payload, start, submit, trigger  # noqa: E402
 from test_weekly_auto_tracks import NAME, TrackRun, approve_track, mark  # noqa: E402
-from weekly_auto_helpers import missing_english  # noqa: E402
+from weekly_auto_helpers import install_voice, missing_english  # noqa: E402
 
 PAGE = "revelation-jesus-will-return-20261122"
 ORIGIN = "https://example.invalid"
@@ -41,7 +42,10 @@ class PublishRun(TrackRun):
             self.order.append(action)
             self.commands[action] = [str(part) for part in command]
             self.env[action] = {key: value for key, value in (kwargs.get("env") or {}).items() if key in ("SFA_RUN_REPORT", "SFA_READING_PDF")}
-            if action in self.fail:
+            pdf_candidate = action == "publish-check" and arg("--snapshot").parent.name.startswith(".stage2-pdf-")
+            second_publish = action == "publish" and arg("--snapshot").name.startswith("stage2")
+            if (action in self.fail or (pdf_candidate and "reading-pdf-snapshot" in self.fail)
+                    or (second_publish and "second-publish" in self.fail)):
                 if action == "publish":
                     (arg("--snapshot") / "deployment-attempt-v2.json").write_text(json.dumps({"status": "started"}))
                 return done(1, line({"ok": False, "error": "refused"}), f"sfa_publish: {action} refused")
@@ -63,6 +67,7 @@ class PublishRun(TrackRun):
                 (out / "public" / "multilingual-v5.json").write_text(json.dumps({"pages": [], "snapshot": out.name}))
                 (out / "seal-report.json").write_text(json.dumps({"snapshot": out.name, "sealed": action}))
                 if action == "stage2":                       # what the reading PDF is built from
+                    (out / "publish-config.json").write_text(json.dumps({"snapshot": str(out)}))
                     for relative in (f"public/content/{PAGE}/zh-Hans.json", f"public/english-reference/{PAGE}.json"):
                         path = out / relative
                         path.parent.mkdir(parents=True, exist_ok=True)
@@ -75,22 +80,36 @@ class PublishRun(TrackRun):
             if action == "stage-posters":
                 files = sorted(str(p.relative_to(arg("--overlay"))) for p in arg("--overlay").rglob("*") if p.is_file())
                 return done(out=line({"staged": str(arg("--out")), "changed": ["/" + name for name in files], "posters": 3}))
+            if action == "readback":
+                files = wp.reading_pdf_paths(config["pageId"])
+                if all((arg("--stage2") / "public" / path.lstrip("/")).is_file() for path in files):
+                    return done(out=line({"ok": True, "readingPdf": {"status": "verified"}}))
             return done(out=line({"ok": True, "action": action}))
         if script == "run.py" and str(command[2]) == "workflows.dual_pdf.content_json_pdf":
             self.order.append("reading-pdf")
             self.commands.setdefault("reading-pdf", []).append([str(part) for part in command])
+            if "reading-pdf" in self.fail:
+                return done(1, err="synthetic PDF QA failure")
             out = arg("--out")
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(b"%PDF-1.4 reading copy")
             qa = out.with_suffix(".qa.json")
-            qa.write_text(json.dumps({"status": "pass", "pageCount": 3, "contentSha256": "ee" * 32,
-                                      "englishReferenceSha256": "ff" * 32}))
-            return done(out=line({"status": "ok", "qaStatus": "pass", "out": str(out), "qa": str(qa)}))
+            qa.write_text(json.dumps({"status": "pass", "pageCount": 3,
+                                      "contentSha256": hashlib.sha256(arg("--content").read_bytes()).hexdigest(),
+                                      "englishReferenceSha256": hashlib.sha256(arg("--english-reference").read_bytes()).hexdigest(),
+                                      "pdfSha256": hashlib.sha256(out.read_bytes()).hexdigest()}))
+            # the real producer prints one indented JSON document, not one line per object (2026-12-06 regression)
+            return done(out=json.dumps({"status": "ok", "qaStatus": "pass", "out": str(out), "qa": str(qa)}, indent=2) + "\n")
         if script == "run.py" and str(command[2]).startswith("delivery.posters."):
             module = str(command[2]).split(".")[-1]
             self.order.append(f"poster:{module}")
             self.commands.setdefault(f"poster:{module}", []).append([str(part) for part in command])
-            if f"poster:{module}" in self.fail:
+            # a head start reads a context file; after the page is live the same tools read the release
+            early, rebind = "--context" in command, "--rebind" in command
+            if (f"poster:{module}" in self.fail or (early and "poster:early" in self.fail) or (rebind and "poster:rebind" in self.fail)
+                    or (module == "artwork" and "poster:first-artwork" in self.fail and not self.count.get("art-refused"))):
+                if module == "artwork":
+                    self.count["art-refused"] = 1
                 return done(1, err=f"{module}: the image model did not answer")
             if module == "announcement_sidecar":
                 out, locale, pid = arg("--out"), command[command.index("--locale") + 1], command[command.index("--page-id") + 1]
@@ -109,9 +128,13 @@ class PublishRun(TrackRun):
             if module == "design":
                 row = lambda cid, concept, total: {"id": cid, "concept": concept, "primarySubject": "一座城", "anchorTier": "title", "anchorTerm": "再来",
                                                    "total": total, "evidence": [{"textGroupId": "g1", "quote": "一句原文", "tier": "scripture"}]}
-                (out / "poster-design.json").write_text(json.dumps({"candidates": [row("c1", "清晨的城门", 11), row("c2", "一条路", 9)],
-                                                                    "choice": {"candidateId": "c1", "why": "立足标题", "rejected": {"c2": "只在例子里"}}}, ensure_ascii=False))
-                (out / "art-prompt.txt").write_text("draw a gate")
+                value = {"candidates": [row("c1", "清晨的城门", 11), row("c2", "一条路", 9)],
+                         "choice": {"candidateId": "c1", "why": "立足标题", "rejected": {"c2": "只在例子里"}}}
+                if rebind:
+                    value["draftedBeforePublication"] = {"candidateTextSha256": "ee" * 32, "changedEvidence": [
+                        {"textGroupId": "g1", "draftedQuote": "改字之前的一句", "publishedQuote": "一句原文"}] if "reworded" in self.fail else []}
+                (out / "poster-design.json").write_text(json.dumps(value, ensure_ascii=False))
+                (out / "art-prompt.txt").write_text("draw another gate" if rebind and "poster:other-prompt" in self.fail else "draw a gate")
                 return done(out=line({"status": "validated"}))
             if module == "artwork":
                 self.count.setdefault("art", 0)
@@ -136,7 +159,6 @@ class PublishRun(TrackRun):
             mode = command[command.index("--mode") + 1]
             out.write_text(json.dumps({"mode": mode, "argv": [str(part) for part in command[2:]]}))
             self.order.append(f"fingerprint:{mode}")
-            import hashlib
             return done(out=line({"path": str(out), "sha256": hashlib.sha256(out.read_bytes()).hexdigest(), "bytes": 10, "landmarks": 5, "mode": mode}))
         if script == "build_alignment_sidecar.py":
             self.order.append("sidecar")
@@ -166,6 +188,9 @@ def make(tmp_path, monkeypatch):
     monkeypatch.setenv("SFA_CLAUDE_BIN", str(ROOT / "tests" / "fake_claude.py"))
     monkeypatch.setenv("FAKE_CLAUDE_LOG", str(tmp_path / "calls.ndjson"))
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "ok")
+    # Cohere is the default timeline backend since #1685; the fake run answers its command, and the
+    # environment variable keeps the test from depending on what the machine has set
+    monkeypatch.setenv("COHERE_PYTHON", sys.executable)
 
     def build(through="publish", poster=False, **run_options):
         config = json.loads((ROOT / "config" / "weekly-sermon-auto.json").read_text(encoding="utf-8"))
@@ -173,8 +198,10 @@ def make(tmp_path, monkeypatch):
         config["automation"].update(through=through, poster=poster)
         path = tmp_path / "config.json"
         path.write_text(json.dumps(config))
-        (tmp_path / "ckpt" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
-        driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": BASE, "ttsPython": "tts-python", "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable},
+        install_voice(monkeypatch, tmp_path / "ckpt")
+        # the kickoff asks whether the voice is on this machine: answer from the test's own folder, not from the home of whoever runs it
+        (tmp_path / "artifacts" / "model-routing" / "macbook-tts" / "checkpoint-75d28").mkdir(parents=True, exist_ok=True)
+        driver = weekly_auto.Driver(tmp_path, config_path=path, local={"reviewBaseUrl": BASE, "ttsPython": "tts-python", "ttsMlxPython": "tts-mlx-python", "ttsRuntime": str(tmp_path / "ckpt"), "whisperxPython": sys.executable, "coherePython": sys.executable},
                                     run=PublishRun(**run_options), opener=Opener(), notifier=Notifier(), python=sys.executable,
                                     sleep=lambda seconds: None)
         driver.code_root = tmp_path
@@ -240,11 +267,14 @@ def test_after_the_track_reviews_the_page_is_prepared_and_nothing_is_deployed_be
     assert "还没有接到自动流程" in intent["deliverables"][5]["reason"] and "赞踩和收听统计不可用" in intent["deliverables"][6]["reason"]
     gate = driver.store.descriptor(NAME, "l4.publish.authorization", REVIEWER)
     assert gate["state"] == "open" and gate["kind"] == "publish"
-    assert set(gate["bindings"]) == {"publishIntentId", "stage1SealSha256", "release.zh-Hans", "release.ko", "release.es", "humanReviewVerdictSha256"}
+    assert set(gate["bindings"]) == {"publishIntentId", "stage1SealSha256", "release.zh-Hans", "release.ko", "release.es", "humanReviewVerdictSha256",
+                                     "upstreamLateOpinionsSha256"}
+    assert gate["data"]["lateOpinions"] == [], "nothing reached an approved step after its approval"
     data = gate["data"]
     assert data["intent"]["pageId"] == PAGE and data["intent"]["origin"] == ORIGIN and [d["n"] for d in data["deployments"]] == [1, 2]
     assert not data["deployments"][0]["touchesOtherPages"] and data["deployments"][1]["touchesOtherPages"]
     assert f"/alignment/{PAGE}.json" in data["deployments"][1]["changes"] and f"/english-reference/{PAGE}.json" in data["deployments"][1]["changes"]
+    assert set(wp.reading_pdf_paths(PAGE)) <= set(data["deployments"][1]["changes"])
     assert [item["key"] for item in data["preconditions"]] == ["english", "reviews", "preflight", "publishCheck", "devGate", "concurrency"]
     assert [item["ok"] for item in data["preconditions"]] == [True, True, True, True, None, None], "what was not checked says so"
     assert data["page"]["locales"][2]["url"] == f"{ORIGIN}/pages/{PAGE}/es/index.html"
@@ -273,7 +303,12 @@ def test_an_authorization_makes_exactly_the_two_deployments_then_the_gate_then_t
     granted = json.loads((tmp_path / "artifacts" / "weekly-auto" / NAME / "publish-authorization.json").read_text())
     assert granted["humanApproval"] is True and granted["authorizedDeployments"] == [1, 2] and granted["authorizedBy"] == REVIEWER
     intent = json.loads((pub / "publish-intent.json").read_text())
-    assert intent["deployments"]["1"]["newVersion"] == "v-stage1" and intent["deployments"]["2"]["snapshot"] == "stage2" and intent["gate"]["path"] == "publish-gate.json"
+    assert granted["readingPdfPaths"] == list(wp.reading_pdf_paths(PAGE))
+    assert intent["deployments"]["1"]["newVersion"] == "v-stage1" and intent["deployments"]["2"]["snapshot"] == "stage2-with-reading-pdf"
+    assert intent["gate"]["path"] == "publish-gate.json"
+    for path in wp.reading_pdf_paths(PAGE):
+        assert not (pub / "stage2" / "public" / path.lstrip("/")).exists()
+        assert (pub / "stage2-with-reading-pdf" / "public" / path.lstrip("/")).is_file()
     assert record["stages"]["gate.confirm"]["state"] == "done" and record["stages"]["wait.confirm"]["state"] == "waiting"
     confirm = driver.store.descriptor(NAME, "l4.device-confirm", REVIEWER)
     assert confirm["state"] == "open" and confirm["data"]["pageId"] == PAGE and len(confirm["data"]["locales"]) == 3
@@ -298,6 +333,47 @@ def test_not_now_deploys_nothing(make, tmp_path):
     record = driver.advance(NAME)
     assert publish_calls(driver) == [] and record["stages"]["wait.publish"]["state"] == "waiting"
     assert not (tmp_path / "artifacts" / "weekly-auto" / NAME / "publish-authorization.json").exists()
+
+
+@pytest.mark.parametrize("failure", ["reading-pdf", "reading-pdf-snapshot"])
+def test_pdf_failure_publishes_the_core_page_and_keeps_a_local_retry(make, tmp_path, monkeypatch, failure):
+    driver = make(fail={failure})
+    to_authorization(driver)
+    authorize(driver)
+    record = driver.advance(NAME)
+    folder = driver.publish_dir(record)
+    assert record["stages"]["l4.deploy2"]["state"] == "done"
+    assert record["stages"]["wait.confirm"]["state"] == "waiting"
+    assert json.loads((folder / wp.READING_PDF_RESULT).read_text())["status"] == "failed"
+    selection = (folder / wp.SECOND_DEPLOYMENT).read_bytes()
+    assert json.loads(selection)["snapshot"] == "stage2"
+    assert "阅读版 PDF" in driver.store.descriptor(NAME, "l4.device-confirm", REVIEWER)["data"]["notDelivered"][-1]
+
+    driver.run_command.fail.clear()
+    monkeypatch.setattr(weekly_auto, "SUPPORT", tmp_path / "support")
+    monkeypatch.setattr(weekly_auto, "Driver", lambda *args, **kwargs: driver)
+    assert weekly_auto.main(["--work-root", str(tmp_path), "retry-reading-pdf", "--production", NAME]) == 0
+    assert json.loads((folder / wp.READING_PDF_RESULT).read_text())["status"] == "ready"
+    assert (folder / wp.SECOND_DEPLOYMENT).read_bytes() == selection
+    for path in wp.reading_pdf_paths(PAGE):
+        assert (folder / "reading-pdf" / "overlay" / path.lstrip("/")).is_file()
+        assert not (folder / "stage2" / "public" / path.lstrip("/")).exists()
+    assert publish_calls(driver) == ["publish", "publish"]
+
+
+def test_unknown_second_deployment_with_pdf_does_not_fall_back_and_publish_again(make):
+    driver = make(fail={"second-publish"})
+    to_authorization(driver)
+    authorize(driver)
+    first = driver.advance(NAME)
+    assert first["stages"]["l4.deploy2"]["state"] == "failed"
+    driver.run_command.fail.clear()
+    folder = driver.publish_dir(first)
+    (folder / wp.SECOND_DEPLOYMENT).unlink()
+    (folder / wp.READING_PDF_RESULT).unlink()
+    result = driver.advance(NAME, retry=True)
+    assert result["stages"]["l4.deploy2"]["errorClass"] == "unknown_outcome"
+    assert publish_calls(driver) == ["publish", "publish"]
 
 
 def test_an_authorization_for_files_that_changed_since_is_thrown_out_and_asked_again(make, tmp_path):
@@ -376,7 +452,10 @@ def test_the_dev_site_gets_no_report_or_reading_pdf_export(make, tmp_path):
     assert driver.run_command.env["readback"] == {"SFA_RUN_REPORT": "0", "SFA_READING_PDF": "0"}
 
 
-def test_a_week_the_title_table_does_not_know_stops_at_the_page_configuration(make, tmp_path):
+def test_a_sermon_no_title_source_knows_waits_at_the_page_configuration_instead_of_failing(make, tmp_path):
+    """The kickoff named an English title that the title table does not have, and nobody has filled in the
+    week's title record: the series and the passage are unknown. The page waits for them (tests/test_weekly_auto_title.py
+    covers filling them in); it used to fail here and need a commit to the title table and a retry."""
     driver = make()
     start(driver)
     payload = kickoff_payload(driver, NAME)
@@ -388,7 +467,9 @@ def test_a_week_the_title_table_does_not_know_stops_at_the_page_configuration(ma
         approve_track(driver, locale)
     record = driver.advance(NAME)
     stage = record["stages"]["l4.config"]
-    assert stage["state"] == "failed" and stage["errorClass"] == "unsupported" and "标题表" in stage["message"]
+    assert stage["state"] == "waiting" and stage["waitingOn"] == "sermon title" and record["state"] == "running"
+    assert record["worker"]["detail"] == "页面还缺：经文、系列键、中文系列名、韩语系列名、西班牙语系列名"
+    assert driver.run_command.order == [] and not (tmp_path / "artifacts" / "sentence-first-agent" / f"{NAME}-publish" / "page-config.json").exists()
 
 
 @pytest.mark.parametrize("short, expected", [
@@ -421,6 +502,9 @@ def test_the_generated_page_configuration_is_what_was_written_by_hand_for_the_la
                          series={locale: old["meta"][locale]["series"] for locale in wp.LOCALES}, speaker="Eric Geiger", sunday="2026-11-22",
                          source_url=old["source"]["url"], window_end=old["source"]["window"]["end"], sentences=old["sentences"], reviewer="Jony",
                          basis="Claude Code CLI Opus 2.1.325 translation with an independent Opus audit")
+    # The current Spanish preflight requires an explicit listening-review label.
+    assert new["meta"]["es"]["badge"] == "Sermón del domingo · Voz sintetizada por IA · Revisión de escucha"
+    old["meta"]["es"]["badge"] = new["meta"]["es"]["badge"]
     assert {key for key in set(old) | set(new) if old.get(key) != new.get(key)} == {"titleCheck"}
     assert new["titleCheck"]["publishedTitles"] == old["titleCheck"]["publishedTitles"] and new["titleCheck"]["seriesKey"] == "revelation-comfort-and-hope"
     import jsonschema
@@ -450,12 +534,32 @@ def poster_calls(driver):
     return [name for name in driver.run_command.order if name.startswith("poster:")]
 
 
-def test_after_the_page_is_live_the_posters_are_made_and_wait_for_a_choice(make, tmp_path):
+def test_the_concept_and_artwork_are_made_while_the_tracks_wait_and_composed_once_the_page_is_live(make, tmp_path):
     driver, record = to_poster_review(make)
     stages = {name: s["state"] for name, s in record["stages"].items()}
     assert stages["gate.confirm"] == "done" and stages["gate.poster"] == "done" and stages["wait.poster"] == "waiting" and "poster.publish" not in stages
-    order = driver.run_command.order
-    assert order[order.index("gate") + 1:] == ["poster:draft_design", "poster:design", "poster:artwork", "poster:artwork", "poster:build", "poster:build"]
+    order, listed = driver.run_command.order, driver.stage_list(record)
+    # the head start sits in the one place the machine is idle: every track voiced, waiting for its reviewers
+    assert listed[listed.index("wait.tracks") - 2:listed.index("wait.tracks")] == ["poster.early_design", "poster.early_artwork"]
+    assert listed.index("gate.track.es") < listed.index("poster.early_design") and stages["poster.early_artwork"] == "done"
+    ahead = ["poster:draft_design", "poster:design", "poster:artwork", "poster:artwork"]
+    assert order[order.index("poster:draft_design"):order.index("poster:draft_design") + 4] == ahead
+    assert order.index("poster:artwork") < order.index("validate"), "drawn before anything of the page is prepared"
+    # once the page is live the concept is only checked against the published transcript; nothing is drafted or drawn again
+    assert order[order.index("gate") + 1:] == ["poster:design", "poster:build", "poster:build"]
+    drafted, checked = driver.run_command.commands["poster:draft_design"], driver.run_command.commands["poster:design"]
+    assert len(drafted) == 1 and "--context" in drafted[0] and "--release" not in drafted[0]
+    assert "--context" in checked[0] and "--rebind" in checked[1] and checked[1][checked[1].index("--release") + 1].endswith("-publish/stage2")
+    early = tmp_path / "artifacts" / "sentence-first-agent" / f"{NAME}-poster" / "round-1" / "early"
+    context = json.loads((early / "context.json").read_text())
+    assert context["basis"] == "pre_publication_candidate" and context["pageId"] == PAGE and context["locale"] == "zh-Hans"
+    assert context["title"] == driver.page(record)["meta"]["zh-Hans"]["title"] and context["scripture"] == driver.page(record)["meta"]["zh-Hans"]["scripture"]
+    run = tmp_path / "artifacts" / "sentence-first-agent" / f"{NAME}-zh"
+    sentences = [json.loads(line) for line in (run / "sentences.jsonl").read_text().splitlines()]
+    assert list(context["cues"]) == ["translation-" + row["sourceUnitId"] for row in sentences] and all(context["cues"].values())
+    english = json.loads((tmp_path / "artifacts" / "sentence-first-agent" / f"{NAME}-source" / "layer1" / "english-source.json").read_text())
+    assert context["sourceIdentitySha256"] == weekly_auto.json_sha(english), "the identity the catalog will carry for this page"
+    assert record["poster"]["early"]["state"] == "used" and record["poster"]["early"]["changedEvidence"] == []
     assert publish_calls(driver) == ["publish", "publish"], "the posters are not uploaded yet"
     assert driver.notifier().titles()[-2:] == ["[同行] 已发布 · 请在手机上确认", "[同行] 待选 · 海报"]
     gate = driver.store.descriptor(NAME, "l4.poster", REVIEWER)
@@ -463,6 +567,7 @@ def test_after_the_page_is_live_the_posters_are_made_and_wait_for_a_choice(make,
     assert missing_english(gate) == [] and data["candidates"][0]["labelEn"] == "No. 1" and "<hash>" in data["upload"]["filesEn"][0]
     assert gate["kind"] == "poster" and set(gate["bindings"]) == {"pageId", "catalogSha256", "candidate.a1", "candidate.a2"}
     assert data["round"] == 1 and data["design"]["chosen"]["concept"] == "清晨的城门" and data["design"]["others"][0]["rejected"] == "只在例子里"
+    assert data["design"]["draftedBeforePublication"] is True and "draftedQuote" not in data["design"]["chosen"]["evidence"][0]
     assert [c["id"] for c in data["candidates"]] == ["a1", "a2"] and data["candidates"][0]["lint"]["ok"] and not data["candidates"][1]["lint"]["ok"]
     assert all(c["qrOk"] for c in data["candidates"]) and data["candidates"][1]["locales"][2]["preview"] == "round-1/a2/render/es/poster-preview.png"
     assert driver.store.asset(NAME, "l4.poster", "round-1/a1/render/ko/poster-preview.png").read_bytes() == b"preview"
@@ -497,12 +602,14 @@ def test_none_of_them_draws_again_with_the_same_design_and_asks_again(make, tmp_
     poster_decision(driver, verdict="changes_requested", next="redraw")
     record = driver.advance(NAME)
     assert record["poster"]["round"] == 2 and poster_calls(driver).count("poster:draft_design") == 1 and poster_calls(driver).count("poster:artwork") == 4
+    assert poster_calls(driver).count("poster:design") == 2, "a redraw keeps the checked concept"
     gate = driver.store.descriptor(NAME, "l4.poster", REVIEWER)
     assert gate["revision"] == 2 and gate["data"]["round"] == 2 and gate["data"]["candidates"][0]["locales"][0]["poster"].startswith("round-2/a1/")
     assert publish_calls(driver) == ["publish", "publish"]
     poster_decision(driver, verdict="changes_requested", next="redesign", key="s" * 20)
     record = driver.advance(NAME)
     assert record["poster"]["round"] == 3 and poster_calls(driver).count("poster:draft_design") == 2
+    assert "--release" in driver.run_command.commands["poster:draft_design"][1], "a new concept after the page is live is drafted from the published transcript"
     poster_decision(driver, verdict="changes_requested", next="redraw", key="t" * 20)
     record = driver.advance(NAME)
     assert record["poster"]["state"] == "failed" and "3 轮" in record["poster"]["message"] and record["stages"]["wait.confirm"]["state"] == "waiting"
@@ -524,6 +631,62 @@ def test_a_poster_that_cannot_be_drawn_is_announced_and_does_not_hold_the_page(m
     assert driver.notifier().titles()[-1] == f"[同行] 海报没有做成 · {PAGE}" and publish_calls(driver) == ["publish", "publish"]
     decide(driver, "l4.device-confirm", {"pageId": PAGE, "locales": {}}, key="q" * 20, checks=("thisDevice",))
     assert driver.advance(NAME)["state"] == "published"
+
+
+def test_a_sentence_reworded_in_review_is_shown_with_both_wordings(make, tmp_path):
+    driver, record = to_poster_review(make, fail={"reworded"})
+    design = driver.store.descriptor(NAME, "l4.poster", REVIEWER)["data"]["design"]
+    assert design["draftedBeforePublication"] is True and design["chosen"]["evidence"][0] == {
+        "textGroupId": "g1", "quote": "一句原文", "tier": "scripture", "draftedQuote": "改字之前的一句"}
+    assert record["poster"]["early"] == {**record["poster"]["early"], "state": "used", "changedEvidence": ["g1"]}
+
+
+def test_a_head_start_that_cannot_be_drafted_says_nothing_and_the_poster_is_made_from_the_live_page(make, tmp_path):
+    driver, record = to_poster_review(make, fail={"poster:early"})
+    assert record["poster"]["state"] == "running" and record["poster"]["early"]["state"] == "failed" and record["poster"]["early"]["stage"] == "海报设计（提前）"
+    assert not any("海报" in title and "没有做成" in title for title in driver.notifier().titles())
+    order = driver.run_command.order
+    assert order[order.index("gate") + 1:] == ["poster:draft_design", "poster:design", "poster:artwork", "poster:artwork", "poster:build", "poster:build"]
+    assert "--release" in driver.run_command.commands["poster:draft_design"][-1]
+    design = driver.store.descriptor(NAME, "l4.poster", REVIEWER)["data"]["design"]
+    assert design["draftedBeforePublication"] is False and record["stages"]["wait.poster"]["state"] == "waiting"
+    events = [json.loads(line)["event"] for line in (tmp_path / "artifacts" / "weekly-auto" / NAME / "events.ndjson").read_text().splitlines()]
+    assert events.count("poster.early_failed") == 1
+
+
+@pytest.mark.parametrize("why", ["poster:rebind", "poster:other-prompt"])
+def test_a_head_start_that_no_longer_fits_the_published_page_is_set_aside_and_made_again(make, tmp_path, why):
+    driver, record = to_poster_review(make, fail={why})
+    assert record["poster"]["state"] == "running" and record["poster"]["early"]["state"] == "discarded"
+    order = driver.run_command.order
+    assert order[order.index("gate") + 1:] == ["poster:design", "poster:draft_design", "poster:design", "poster:artwork", "poster:artwork", "poster:build", "poster:build"]
+    folder = tmp_path / "artifacts" / "sentence-first-agent" / f"{NAME}-poster" / "round-1"
+    # what was drawn from the dropped concept is kept as evidence and is not a candidate
+    assert sorted(path.name for path in (folder / "early" / "unused-art").iterdir()) == ["a1", "a2"]
+    assert (folder / "early" / "unused-art" / "a1" / "art.png").read_bytes() == b"art 1" and (folder / "a1" / "art" / "art.png").read_bytes() == b"art 3"
+    data = driver.store.descriptor(NAME, "l4.poster", REVIEWER)["data"]
+    assert data["design"]["draftedBeforePublication"] is False and [c["id"] for c in data["candidates"]] == ["a1", "a2"]
+    assert not any("没有做成" in title for title in driver.notifier().titles())
+
+
+def test_artwork_that_failed_ahead_is_tried_once_more_with_the_checked_concept(make, tmp_path):
+    driver, record = to_poster_review(make, fail={"poster:first-artwork"})
+    assert record["poster"]["early"]["state"] == "used" and record["poster"]["state"] == "running"
+    order = driver.run_command.order
+    assert order[order.index("gate") + 1:] == ["poster:design", "poster:artwork", "poster:artwork", "poster:build", "poster:build"]
+    assert poster_calls(driver).count("poster:draft_design") == 1 and record["stages"]["wait.poster"]["state"] == "waiting"
+
+
+def test_a_production_already_past_its_track_reviews_gets_no_head_start(make, tmp_path):
+    driver = make()
+    to_authorization(driver)
+    driver.config["automation"]["poster"] = True              # posters are turned on (or this code installed) after the tracks were approved
+    authorize(driver)
+    record = driver.advance(NAME)
+    assert record["stages"]["poster.early_design"]["state"] == "done" and record["poster"]["early"] == {"state": "running"}
+    order = driver.run_command.order
+    assert order[order.index("gate") + 1:] == ["poster:draft_design", "poster:design", "poster:artwork", "poster:artwork", "poster:build", "poster:build"]
+    assert "--release" in driver.run_command.commands["poster:draft_design"][0] and record["stages"]["wait.poster"]["state"] == "waiting"
 
 
 def test_posters_are_off_unless_the_configuration_turns_them_on(make, tmp_path):

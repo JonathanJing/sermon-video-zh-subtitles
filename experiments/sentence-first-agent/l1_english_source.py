@@ -12,9 +12,10 @@ from the decision record. With --rehearsal the same files are written but marked
 humanApproval is false, the package is not eligible for translation, and nothing downstream
 will accept it.
 
-Agent-built source: there is no MFA alignment, so the transcript artifact is the whisper-1 word
-stream. The package and the receipt say so (the field name mfaSegmentsSha256 is kept because
-the consumers read it).
+Agent-built source: there is no MFA alignment, so the transcript artifact is the word stream the
+timeline backend produced (Cohere or WhisperX forced alignment of the approved text, or the older
+whisper-1 word times). The package and the receipt say so (the field name mfaSegmentsSha256 is
+kept because the consumers read it).
 
 This is the 2026-11-21 week-11 builder with the episode-specific values turned into arguments.
 """
@@ -26,6 +27,12 @@ import json
 from pathlib import Path
 
 CHECKS = ("sourceIdentity", "transcriptCompleteness", "wordAlignment", "sentenceAndPauseBoundaries")
+TIMING = {"whisperx": "WhisperX wav2vec2 强制对齐", "cohere": "Cohere Transcribe 2（本地）", "whisper-1": "whisper-1"}
+
+
+def default_timing_note(timing_model: str, text_model: str) -> str:
+    timing = next((label for key, label in TIMING.items() if key in timing_model.lower()), timing_model)
+    return f"{timing} 提供词级时间，{text_model} 提供文本；不是 MFA 音素对齐。"
 
 
 def sha_bytes(data: bytes) -> str:
@@ -33,7 +40,8 @@ def sha_bytes(data: bytes) -> str:
 
 
 def sha(path: Path) -> str:
-    return sha_bytes(path.read_bytes())
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def json_sha(value) -> str:
@@ -65,10 +73,7 @@ def build(args) -> dict:
     if missing:
         raise SystemExit(f"the decision does not confirm: {', '.join(missing)}")
     human = not args.rehearsal
-    timing_note = args.timing_note or (
-        "WhisperX wav2vec2 强制对齐提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。"
-        if "whisperx" in args.timing_model.lower()
-        else "whisper-1 提供词级时间，gpt-4o-transcribe 提供文本；不是 MFA 音素对齐。")
+    timing_note = args.timing_note or default_timing_note(args.timing_model, args.text_model)
     who = f"{reviewer.get('name') or reviewer['login']} ({reviewer['source']}, review page)"
     if args.rehearsal:
         who = f"rehearsal, not a human review ({who})"
@@ -77,6 +82,36 @@ def build(args) -> dict:
               "pauseAfterSeconds": u["boundary"]["pauseAfterSeconds"]} for u in anchors["sourceUnits"]]
     unit_ids = [u["sourceUnitId"] for u in units]
     media_sha, duration = anchors["input"]["mediaSha256"], anchors["input"]["mediaDurationSeconds"]
+    gemini = anchors["input"].get("gemini")
+    if gemini is not None or "gemini-transcribe-1" in (args.timing_model, args.text_model):
+        from l1_anchor import revise_manifest
+        from tongxing_production.source.gemini_layer1 import MODEL, validate_response_binding
+
+        if not gemini or args.timing_model != MODEL or args.text_model != MODEL:
+            raise SystemExit("Gemini must supply both the transcript and word times")
+        proof_path = out_dir / "gemini.receipt.json"
+        proof = json.loads(proof_path.read_text(encoding="utf-8"))
+        candidate = json.loads((out_dir / "candidate" / "anchor-manifest.json").read_text(encoding="utf-8"))
+        raw = validate_response_binding(anchors, out_dir / "gemini.raw.json")
+        words = [{k: word[k] for k in ("text", "start", "end")}
+                 for unit in anchors["sourceUnits"] for word in unit["words"]]
+        expected, _ = revise_manifest(candidate, decision["payload"].get("edits") or {})
+        if (proof["schemaVersion"] != "gemini-transcribe-receipt-v1"
+                or proof["model"] != MODEL or proof["modelVersion"] != MODEL or gemini.get("replay") is not False
+                or proof["source"]["sourceId"] != anchors["input"]["sourceId"]
+                or proof["source"]["date"] != anchors["input"]["date"]
+                or proof["source"]["sourceUrlHash"] != sha_bytes(anchors["input"]["sourceUrl"].encode())
+                or proof["source"]["mediaSha256"] != media_sha or sha(args.media) != media_sha
+                or proof["source"]["windowStart"] != 0 or proof["source"]["windowEnd"] != duration
+                or gemini["receiptSha256"] != sha(proof_path)
+                or any(gemini[k] != proof[k] for k in ("model", "modelVersion", "requestSha256", "responseSha256", "audioSha256"))
+                or gemini["audioSha256"] != sha(args.upload)
+                or args.raw_text.read_bytes() != (raw + "\n").encode()
+                or json.loads(args.words.read_bytes()) != words
+                or decision["bindings"]["anchorManifestJsonSha256"] != json_sha(candidate)
+                or decision["bindings"]["sourceMediaSha256"] != media_sha
+                or expected != anchors):
+            raise SystemExit("the Gemini transcript does not match this source and decision")
 
     aligned = out_dir / "aligned-words.json"
     aligned.write_bytes(args.words.read_bytes())
@@ -120,6 +155,21 @@ def build(args) -> dict:
                         + "被批准的是应用这些修改之后的句表。" + timing_note + " 单讲员，未跑说话人区分。"
                         + (f" 审核者备注：{decision['note']}" if decision.get("note") else "")
                         + (" 这是演练，不是人工审核，不能用于翻译或发布。" if args.rehearsal else ""))}
+    if args.review_evidence:
+        # Several reviewers worked on this table through review events. The evidence file says, per
+        # sentence, what was settled and which reviewers stand behind it; it is evidence for this
+        # receipt and approves nothing by itself.
+        found = json.loads(args.review_evidence.read_text(encoding="utf-8"))
+        if found.get("decisionId") != record["decisionId"] or found.get("bindings") != decision["bindings"]:
+            raise SystemExit("the review evidence is about another decision")
+        counts = found["counts"]
+        receipt["reviewEvidence"] = {"file": rel(args.review_evidence), "sha256": sha(args.review_evidence),
+                                     "eventSetSha256": found["eventSetSha256"], "eventCount": found["eventCount"]}
+        receipt["reviewScope"].update(mode="review_events", reviewers=counts["reviewers"], agreedUnits=counts["agreed"],
+                                      resolvedUnits=counts["resolved"], derivedUnits=counts["derived"],
+                                      approvedByDefaultUnits=counts["defaultPassed"])
+        receipt["note"] += (f" 这张表由 {counts['reviewers']} 位审核人通过审核事件共同审核：一致 {counts['agreed']} 句、裁决 {counts['resolved']} 句，"
+                            f"没有人动过、按默认通过 {counts['defaultPassed']} 句。提交批准的是其中一位；每句由谁认可见审核证据文件。")
     receipt_path = out_dir / "english-approval-receipt.json"
     write(receipt_path, receipt)
 
@@ -143,6 +193,12 @@ def build(args) -> dict:
         "evidence": [evidence(args.anchor, anchors), evidence(aligned), evidence(window_path, window),
                      evidence(receipt_path, receipt), evidence(args.review_csv), evidence(decision_copy, record)],
     }
+    if gemini:
+        package["anchors"]["input"] = {"timingKind": "gemini_native_word_offsets", "alignedWordsSha256": sha(aligned),
+                                        "responseSha256": gemini["responseSha256"], "requestSha256": gemini["requestSha256"]}
+        package["evidence"].extend(evidence(path) for path in
+                                   (proof_path, out_dir / "gemini.raw.json", args.upload, args.raw_text,
+                                    out_dir / "english-edits-applied.json"))
     write(args.out, package)
     summary = {"out": str(args.out), "units": len(units), "jsonSha256": json_sha(package), "status": package["status"],
                "humanApproval": human, "receiptSha256": sha(receipt_path)}
@@ -153,18 +209,19 @@ def build(args) -> dict:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--anchor", type=Path, required=True, help="the revised anchor-manifest.json")
-    parser.add_argument("--words", type=Path, required=True, help="words.json from the timing pass")
-    parser.add_argument("--raw-text", type=Path, required=True, help="raw-gpt-4o-transcribe.txt")
+    parser.add_argument("--words", type=Path, required=True, help="words.json: the approved table's timed words")
+    parser.add_argument("--raw-text", type=Path, required=True, help="raw-gpt-transcribe.txt (the text pass as returned)")
     parser.add_argument("--upload", type=Path, required=True, help="the audio that was sent for transcription")
     parser.add_argument("--media", type=Path, required=True, help="the source media file")
     parser.add_argument("--review-csv", type=Path, required=True)
     parser.add_argument("--decision", type=Path, required=True, help="the decision record the review service stored")
+    parser.add_argument("--review-evidence", type=Path, help="review-evidence-<decisionId>.json, when reviewers worked through review events")
     parser.add_argument("--authority", required=True, help="where the rule that a page decision is a formal conclusion is recorded")
     parser.add_argument("--root", type=Path, required=True, help="base for the relative evidence paths (the checkout root)")
     parser.add_argument("--out", type=Path, required=True, help="english-source.json; the receipts are written next to it")
     parser.add_argument("--timing-model", default="whisper-1")
     parser.add_argument("--timing-note", help="policy text for how word-level timing was produced")
-    parser.add_argument("--text-model", default="gpt-4o-transcribe")
+    parser.add_argument("--text-model", default="gpt-transcribe")
     parser.add_argument("--rehearsal", action="store_true", help="write everything, approve nothing")
     return parser
 

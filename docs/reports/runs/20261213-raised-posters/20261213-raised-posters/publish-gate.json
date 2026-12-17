@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "pageId": "shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213",
+  "environment": "production",
+  "problems": [],
+  "warnings": [],
+  "staleReferences": [],
+  "checked": {
+    "catalog": "multilingual-v3.json",
+    "locales": [
+      "zh-Hans",
+      "ko",
+      "es"
+    ],
+    "englishReference": {
+      "present": true,
+      "locales": [
+        "zh-Hans",
+        "ko",
+        "es"
+      ]
+    },
+    "announcements": {
+      "present": true,
+      "entries": 3
+    },
+    "baselineScanned": true
+  }
+}

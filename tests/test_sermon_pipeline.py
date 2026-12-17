@@ -266,7 +266,7 @@ class SermonPipelineTest(unittest.TestCase):
 
     def test_reasoning_effort_is_sent_for_correction_and_translation(self):
         segments = [{"id": 0, "start": 0.0, "end": 2.0, "text": "God loves us."}]
-        gpt4o_chunks = [{"start": 0.0, "end": 2.0, "text": "God loves us."}]
+        reference_chunks = [{"start": 0.0, "end": 2.0, "text": "God loves us."}]
         glossary = {"terms": [], "zh_term_map": {}}
 
         with tempfile.TemporaryDirectory() as tempdir:
@@ -282,7 +282,7 @@ class SermonPipelineTest(unittest.TestCase):
                 corrected = mod.correct_english(
                     "key",
                     segments,
-                    gpt4o_chunks,
+                    reference_chunks,
                     outdir,
                     "gpt-6.1-sol",
                     glossary,
@@ -305,7 +305,7 @@ class SermonPipelineTest(unittest.TestCase):
         self.assertIn("minimally correct", request.call_args_list[0].args[1]["messages"][0]["content"])
         self.assertIn("Previous and next English", request.call_args_list[1].args[1]["messages"][0]["content"])
 
-    def test_transcribe_gpt4o_chunks_reencodes_wav_after_unsupported_audio_error(self):
+    def test_transcribe_reference_chunks_reencodes_wav_after_unsupported_audio_error(self):
         with tempfile.TemporaryDirectory() as tempdir:
             outdir = Path(tempdir)
             clip = outdir / "clip.m4a"
@@ -332,12 +332,12 @@ class SermonPipelineTest(unittest.TestCase):
                  patch_both("cut_chunk", side_effect=fake_cut_chunk), \
                  patch_both("reencode_transcription_fallback", side_effect=fake_reencode), \
                  patch_both("transcribe_openai_audio", side_effect=fake_transcribe):
-                chunks = mod.transcribe_gpt4o_chunks(
+                chunks = mod.transcribe_reference_chunks(
                     "key",
                     clip,
                     outdir,
                     45.0,
-                    "gpt-4o-transcribe",
+                    "gpt-transcribe",
                     {"terms": [], "zh_term_map": {}},
                 )
 

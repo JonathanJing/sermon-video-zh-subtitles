@@ -26,7 +26,8 @@ still written by prepare_clip.py only. The full preflight (which needs translati
 review and speech) still runs before TTS: this command journals l1.preflight.setup, the
 full gate keeps l1.preflight.
 
-WhisperX timeline default: pass --english-package with the parent Layer 1 package;
+Approved weekly Gemini --english-package already contains its native word timeline.
+Other parents use the WhisperX timeline default: pass --english-package;
 its sibling ``layer1-whisperx/english-source.approved.json`` is selected
 automatically. ``--allow-parent-timeline`` is the explicit rollback/legacy path.
 Examples:
@@ -55,8 +56,13 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import run_paths
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "packages" / "production" / "src"))
+from tongxing_production.source.legacy_timeline_guard import NATIVE, is_gemini  # noqa: E402
+
 LOCALES = ("zh-Hans", "ko", "es")
 REQUIRED_SCRIPTS = ("preflight.py", "prepare_clip.py", "slice_sentences.py", "assign_speakers.py")
 SHARE_FILES = ("clip.json", "sentences.jsonl")
@@ -138,17 +144,14 @@ def repo_relative(path: Path, repo: Path = ROOT) -> str:
 
 
 def resolve_run(value: str, repo: Path = ROOT) -> Path:
-    """Resolve a run name/path to an absolute directory under artifacts/sentence-first-agent/."""
-    artifact_root = repo / "artifacts" / "sentence-first-agent"
-    path = Path(value)
-    if path.is_absolute():
-        resolved = path.resolve()
-    else:
-        base = repo if path.parts and path.parts[0] == "artifacts" else artifact_root
-        resolved = (base / path).resolve()
-    if artifact_root.resolve() not in resolved.parents:
-        raise SetupError("env", f"run directory must live under {repo_relative(artifact_root, repo)}/, got {resolved}")
-    return resolved
+    """Resolve a run name/path to an absolute directory under artifacts/sentence-first-agent/.
+
+    The rule lives in run_paths.py so prepare_clip.py applies exactly the same one.
+    """
+    try:
+        return run_paths.resolve_run(value, repo)
+    except run_paths.RunPathError as exc:
+        raise SetupError("env", str(exc)) from exc
 
 
 def parse_units(text: str) -> tuple[int, int]:
@@ -189,7 +192,7 @@ def parse_shares(values: list[str] | None, primary_locale: str, primary_run: Pat
 def needs_prepare(run: Path, force: bool) -> bool:
     if force:
         return True
-    return not ((run / "clip.json").exists() and (run / "sentences.jsonl").exists())
+    return not all((run / name).is_file() for name in ("clip.json", "sentences.jsonl", "slices/slices.json"))
 
 
 def count_sentences(run: Path) -> int:
@@ -344,6 +347,36 @@ def do_assign(a, run: Path) -> dict:
     return _json_line(run_step(cmd, "speakers"))
 
 
+def review_skeleton(run: Path, *, registry: Path) -> dict:
+    """Write the review.json shell that build_speech.py needs, if it is not there yet.
+
+    On 2026-12-08 only the primary locale got a hand-written review.json, so the Korean and
+    Spanish audits failed on a missing file before doing any work. The shell is derived, not
+    invented: every speakerId that appears in sentences.jsonl is resolved to its Registry
+    speakerKey, which is exactly the mapping build_speech.py consumes.
+    """
+    path = run / "sentences.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    speaker_ids = sorted({row["speakerId"] for row in rows if row.get("speakerId")})
+    if not speaker_ids:
+        return {"step": "review", "action": "skip", "detail": "sentences carry no speakerId"}
+    keys = {}
+    if registry.is_file():
+        data = json.loads(registry.read_text(encoding="utf-8"))
+        keys = {entry["speakerId"]: entry["speakerKey"] for entry in data.get("speakers", [])}
+    unknown = [speaker_id for speaker_id in speaker_ids if speaker_id not in keys]
+    if unknown:
+        raise SetupError("review", f"speakerId(s) not in the Registry: {', '.join(unknown)}")
+    target = run / "review.json"
+    if target.exists():
+        return {"step": "review", "action": "keep", "path": repo_relative(target)}
+    shell = {"locale": None, "speakers": {speaker_id: keys[speaker_id] for speaker_id in speaker_ids},
+             "revisions": {}, "notes": {}}
+    write_json(target, shell)
+    return {"step": "review", "action": "write", "path": repo_relative(target),
+            "speakers": shell["speakers"]}
+
+
 def do_preflight(a, run: Path, *, locale: str, primary: bool) -> dict:
     cmd = [sys.executable, str(HERE / "preflight.py"), "--stage", "setup", "--require-decisions",
            "--run", repo_relative(run), "--locale", locale, "--registry", str(a.registry)]
@@ -385,9 +418,6 @@ def share_run(source: Path, target: Path, *, force: bool = False) -> dict:
         raise SetupError("share", f"source is missing slices/slices.json: {source}")
     source_files = sorted(path.relative_to(slices) for path in slices.rglob("*") if path.is_file())
     if target.exists():
-        if any((target / name).exists() for name in DOWNSTREAM_FILES) and not force:
-            raise SetupError("share", f"{target} already has translations/review/speech; "
-                                      "pass --force-share to overwrite the shared inputs")
         same = all((target / name).is_file() and filecmp.cmp(source / name, target / name, shallow=False)
                    for name in SHARE_FILES)
         dest_slices = target / "slices"
@@ -398,6 +428,9 @@ def share_run(source: Path, target: Path, *, force: bool = False) -> dict:
         if same:
             return {"status": "already-shared", "sentences": count_sentences(source),
                     "slices": sum(1 for name in source_files if name.suffix == ".wav")}
+        if any((target / name).exists() for name in DOWNSTREAM_FILES) and not force:
+            raise SetupError("share", f"{target} already has translations/review/speech; "
+                                      "pass --force-share to overwrite the shared inputs")
     target.mkdir(parents=True, exist_ok=True)
     for name in SHARE_FILES:
         shutil.copyfile(source / name, target / name)
@@ -486,18 +519,48 @@ def _repo_path(value: str) -> Path:
     return path.resolve() if path.is_absolute() else (ROOT / path).resolve()
 
 
-def apply_timeline_package(a) -> None:
-    """Use an approved WhisperX timeline package for prepare + English gate.
+def _verify_gemini_handoff(a, path: Path, package: dict, anchor: Path, media: Path) -> None:
+    """Use the weekly driver's frozen record and applied approvals, without loading any local grant."""
+    ops = ROOT / "tools" / "ops"
+    if str(ops) not in sys.path:
+        sys.path.insert(0, str(ops))
+    try:
+        import weekly_auto
+    except ImportError as exc:
+        raise SetupError("args", "Gemini requires the original weekly checkout and its Python environment") from exc
+    if Path(weekly_auto.__file__).resolve() != (ops / "weekly_auto.py").resolve():
+        raise SetupError("args", "Gemini weekly driver belongs to a different checkout")
+    try:
+        driver = weekly_auto.Driver(ROOT, local={}, push=False)
+        name = path.parent.parent.name.removesuffix("-source")
+        record = driver.store.production(name)
+        run = driver.source_run(record)
+        if (record["production"] != name or not weekly_auto.uses_gemini(record)
+                or path != run / "layer1" / "english-source.json"
+                or anchor != run / "layer1" / "anchor-manifest.json" or media != run / "source" / "episode.mp4"
+                or (a.anchor and a.anchor != anchor) or (a.media and a.media != media)
+                or (a.english_package and a.english_package != path)
+                or package["transcript"]["model"] != weekly_auto.GEMINI_ROUTE
+                or package["transcript"]["textModel"] != weekly_auto.GEMINI_ROUTE
+                or package["anchors"]["input"]["timingKind"] != NATIVE):
+            raise SetupError("args", "Gemini must use its own approved package, anchor and media")
+        driver.check_gemini_handoff(record, package, driver.kickoff(record))
+    except (weekly_auto.StageError, weekly_auto.review_gates.GateError, OSError, KeyError, ValueError, TypeError) as exc:
+        raise SetupError("args", "Gemini weekly source, response or approvals are missing or changed") from exc
 
-    The package is the production boundary: a timing-only Layer 1 revision that
-    keeps the approved text/window and adds an operator-approved word timeline.
+
+def apply_timeline_package(a) -> None:
+    """Use an approved timeline package for prepare + English gate.
+
+    This can be a timing-only revision or a native Gemini source package.
     Refuse a candidate package so a machine timeline cannot reach production.
     """
     path = _path(str(a.timeline_package))
     if not path.is_file():
         raise SetupError("args", f"--timeline-package not found: {path}")
     try:
-        package = json.loads(path.read_text(encoding="utf-8"))
+        package_bytes = path.read_bytes()
+        package = json.loads(package_bytes)
     except (OSError, json.JSONDecodeError) as exc:
         raise SetupError("args", f"--timeline-package is not readable JSON: {exc}") from exc
     if package.get("translationEligible") is not True:
@@ -508,7 +571,6 @@ def apply_timeline_package(a) -> None:
     if not anchor.is_file():
         raise SetupError("args", f"--timeline-package anchor not found: {anchor}")
     expected = (package.get("anchors") or {}).get("artifact", {}).get("sha256")
-    import hashlib
     if not expected or hashlib.sha256(anchor.read_bytes()).hexdigest() != expected:
         raise SetupError("args", "--timeline-package anchor hash differs from the package")
     media_value = (package.get("source") or {}).get("media", {}).get("file")
@@ -529,6 +591,9 @@ def apply_timeline_package(a) -> None:
         last_end = float(units[-1]["end"])
     except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise SetupError("args", f"--timeline-package anchor is not a usable manifest: {exc}") from exc
+    if is_gemini(package) or is_gemini(anchor_value) or (path.parent / "gemini.receipt.json").is_file():
+        _verify_gemini_handoff(a, path, package, anchor, media)
+        a.gemini_timeline = True
     window_start, window_end = float(window["start"]), float(window["end"])
     # Keep the clip inside the approved window: a margin larger than the
     # available lead/tail would ask prepare_clip to read outside the window
@@ -539,7 +604,7 @@ def apply_timeline_package(a) -> None:
     a.media = media
     a.window_start = window_start
     a.english_package = path
-    a.timeline_package_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    a.timeline_package_sha = hashlib.sha256(package_bytes).hexdigest()
     a.timeline_margins = {"before": a.margin_before, "after": a.margin_after}
 
 
@@ -557,12 +622,21 @@ def _verify_parent_binding(timeline_package: Path, parent_package: Path) -> None
 def resolve_timeline_package(a) -> None:
     """Resolve the default timeline before any run work starts.
 
-    WhisperX is the default for a new sentence-first run: an approved package is
+    Gemini supplies its own approved timeline. Otherwise an approved package is
     expected next to the parent Layer 1 package (``layer1-whisperx/``), or passed
     explicitly. ``--allow-parent-timeline`` is the explicit rollback/legacy path.
     """
     if a.timeline_package and a.allow_parent_timeline:
         raise SetupError("args", "--timeline-package and --allow-parent-timeline are mutually exclusive")
+    if a.english_package:
+        try:
+            package = json.loads(a.english_package.read_bytes())
+        except (OSError, ValueError) as exc:
+            raise SetupError("args", f"--english-package is not readable JSON: {exc}") from exc
+        if is_gemini(package) or (a.english_package.parent / "gemini.receipt.json").is_file():
+            if a.allow_parent_timeline or (a.timeline_package and a.timeline_package != a.english_package):
+                raise SetupError("args", "Gemini does not accept a parent or replacement timeline")
+            a.timeline_package = a.english_package
     if a.timeline_package:
         if a.english_package and a.english_package != a.timeline_package:
             _verify_parent_binding(a.timeline_package, a.english_package)
@@ -570,6 +644,13 @@ def resolve_timeline_package(a) -> None:
         a.timeline_source = "explicit"
         return
     if a.allow_parent_timeline:
+        if a.anchor and a.anchor.is_file():
+            try:
+                manifest = json.loads(a.anchor.read_bytes())
+            except (OSError, ValueError) as exc:
+                raise SetupError("args", f"--anchor is not readable JSON: {exc}") from exc
+            if is_gemini(manifest):
+                raise SetupError("args", "Gemini anchors require the approved English package")
         # Rollback is one flag when the parent package is available: reuse its
         # approved anchor/media/window. Explicit anchor/media/window still win.
         if a.english_package and (a.anchor is None or a.media is None or a.window_start is None):
@@ -580,10 +661,6 @@ def resolve_timeline_package(a) -> None:
     if not a.english_package:
         raise SetupError("args", "WhisperX timeline is the default; provide --english-package "
                                  "(parent Layer 1 package), --timeline-package, or --allow-parent-timeline")
-    try:
-        package = json.loads(a.english_package.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise SetupError("args", f"--english-package is not readable JSON: {exc}") from exc
     if (package.get("transcript") or {}).get("model") == "whisperx":
         a.timeline_package = a.english_package
         apply_timeline_package(a)
@@ -602,6 +679,32 @@ def resolve_timeline_package(a) -> None:
     a.timeline_package = candidate
     apply_timeline_package(a)
     a.timeline_source = "default_sibling"
+
+
+def _check_gemini_resume(a, run: Path, shares: dict[str, Path]) -> None:
+    """A prepared clip must not acquire a different timeline merely by rerunning start."""
+    native = getattr(a, "gemini_timeline", False)
+    setup = run / "setup.json"
+    if not setup.is_file():
+        if native and any((folder / item).exists() for folder in (run, *shares.values())
+                          for item in (*SHARE_FILES, "clip.wav")):
+            raise SetupError("args", "Gemini cannot reuse clips without the original setup receipt")
+        return
+    try:
+        previous = json.loads(setup.read_bytes()).get("inputs") or {}
+    except (OSError, ValueError, AttributeError) as exc:
+        if native:
+            raise SetupError("args", "Gemini setup receipt is unreadable") from exc
+        return
+    prior = previous.get("timelinePackage")
+    if not native:
+        if prior and (_repo_path(prior).parent / "gemini.receipt.json").is_file():
+            raise SetupError("args", "Resume Gemini with the original approved English package")
+        return
+    if (previous.get("timelinePackageSha256") != a.timeline_package_sha or prior != str(a.timeline_package)
+            or (a.units is not None and a.units != previous.get("units"))):
+        raise SetupError("args", "Gemini package or selected units differ from the prepared run")
+    a.units = previous.get("units")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -626,9 +729,12 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--use-text", action="store_true", help="assign_speakers --use-text")
     start.add_argument("--min-share", type=float, default=0.8)
     start.add_argument("--speaker-offset", type=float, help="assign_speakers --offset (default: clip.json mediaStart)")
-    start.add_argument("--english-package", type=_path, help="Layer 1 english-source.json for the gate")
+    start.add_argument("--review-skeleton", action="store_true",
+                       help="write review.json with the speakerId -> speakerKey mapping when it is missing")
+    start.add_argument("--english-package", type=_path,
+                       help="Layer 1 english-source.json for the gate; approved Gemini includes its own timeline")
     start.add_argument("--timeline-package", type=_path,
-                       help="approved WhisperX timeline english-source.json; fills --anchor/--media/--english-package")
+                       help="approved Gemini or WhisperX timeline package; fills --anchor/--media/--english-package")
     start.add_argument("--allow-parent-timeline", action="store_true",
                        help="explicit rollback/legacy: use the parent whisper-1 timeline instead of WhisperX; with --english-package it fills anchor/media/window from the parent package")
     start.add_argument("--source-url", help="expected source URL (checked against sourceUrlHash)")
@@ -666,6 +772,7 @@ def main(argv=None) -> int:
         resolve_timeline_package(a)
         run = resolve_run(a.run)
         shares = parse_shares(a.share_to, a.locale, run)
+        _check_gemini_resume(a, run, shares)
     except SetupError as exc:
         return fail(exc.step, exc.message)
     prepare_needed = needs_prepare(run, a.force_prepare)
@@ -730,6 +837,8 @@ def main(argv=None) -> int:
 
         if a.segments and a.speaker_map:
             receipt["speakers"] = do_assign(a, run) or None
+        if getattr(a, "review_skeleton", False):
+            receipt["review"] = review_skeleton(run, registry=Path(a.registry))
 
         share_results: dict[str, dict] = {}
         for locale, target in shares.items():

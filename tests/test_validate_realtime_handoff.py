@@ -130,19 +130,19 @@ def live_plan(*, remove_browser_evidence=False, remove_asr_model=False):
         evidence = ["artifacts/evidence/web-realtime-contract.json"]
     no_caption = [
         "If requested English captions are absent, extract authorized archive audio.",
-        "Transcribe with gpt-4o-transcribe.",
+        "Transcribe with gpt-transcribe.",
         "Translate with gpt-5.4-mini.",
         "Validate not_realtime_chain before publishing.",
     ]
     if remove_asr_model:
-        no_caption = [item.replace("gpt-4o-transcribe", "speech model") for item in no_caption]
+        no_caption = [item.replace("gpt-transcribe", "speech model") for item in no_caption]
     return {
         "schemaVersion": 1,
         "status": "ready_for_operator_review",
         "modelPolicy": {
             "realtimeDraftModel": "gpt-realtime-translate",
             "stableCorrectionModel": "gpt-5.4-mini",
-            "offlineAsrModel": "gpt-4o-transcribe",
+            "offlineAsrModel": "gpt-transcribe",
             "offlineTranslationModel": "gpt-5.4-mini",
             "forbiddenOfflineModel": "gpt-realtime-translate",
         },
@@ -244,21 +244,21 @@ def go_live_sequence(live, *, remove_asr_stage=False, incomplete_asr_stage=False
                     "python3",
                     "tools/ops/run_no_caption_archive_asr_route.py",
                     "--asr-model",
-                    "gpt-4o-transcribe",
+                    "gpt-transcribe",
                     "--translation-model",
                     "gpt-5.4-mini",
                 ],
             ],
             "expandedCommands": [
-                ["python3", "tools/ops/run_offline_archive_preflight.py", "--asr-model", "gpt-4o-transcribe"],
-                ["python3", "tools/ops/prepare_live_link_playback.py", "--asr-model", "gpt-4o-transcribe"],
+                ["python3", "tools/ops/run_offline_archive_preflight.py", "--asr-model", "gpt-transcribe"],
+                ["python3", "tools/ops/prepare_live_link_playback.py", "--asr-model", "gpt-transcribe"],
                 ["python3", "tools/ops/translate_playback_with_openai.py", "--model", "gpt-5.4-mini"],
                 ["python3", "tools/ops/export_playback_captions.py", "--stem", "sermon.zh.live-aligned"],
                 [
                     "python3",
                     "scripts/validate_offline_chain.py",
                     "--expected-asr-model",
-                    "gpt-4o-transcribe",
+                    "gpt-transcribe",
                     "--expected-translation-model",
                     "gpt-5.4-mini",
                     "--out",
@@ -267,7 +267,7 @@ def go_live_sequence(live, *, remove_asr_stage=False, incomplete_asr_stage=False
                 ["python3", "tools/ops/validate_production_readiness.py", "--out", "artifacts/evidence/asr-route-readiness.json"],
             ],
             "requiredModels": {
-                "offlineAsr": "gpt-4o-transcribe",
+                "offlineAsr": "gpt-transcribe",
                 "offlineTranslation": "gpt-5.4-mini",
                 "forbiddenOfflineModel": "gpt-realtime-translate",
             },

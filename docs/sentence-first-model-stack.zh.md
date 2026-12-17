@@ -1,16 +1,34 @@
 # 逐句优先：模型栈与开工前安装清单
 
+**单讲员 Drive 周更。** 2026-12-19 起，[周更驱动](weekly-auto-production.zh.md)对指定文件夹中新接收的正式证道默认使用 Gemini Transcribe 1 v6（en-US）。每期整段转写一次，保留原生逐词时间。Google 项目授权和预算独立于 OpenAI，缺失或不足时停止派发。2026-12-12 仍按原单期授权执行。下列旧版 Layer 1 模型及其预检不用于 Gemini 任务。后续步骤沿用原审核要求。
+
 本文冻结 2026-11-15 第 10 周生产使用的转录、翻译和 TTS 身份，并列出开工前必须安装或处理的环境项。代码身份见同日锁定标签 `sfa-prod-20261115`；逐条哈希在忽略目录的 `artifacts/sentence-first-agent/20261115-rehearsal/stack-lock.json`。
+
+> **2026-12-08 双遍路线记录。** 旧运行保持冻结身份。OpenAI 已宣布 `gpt-4o-transcribe`、`gpt-4o-mini-transcribe` 和 `whisper-1` 弃用，2027-02-26 停服。该路线的英文文本只用 `gpt-transcribe`（`response_format=json`、`languages=["en"]`，每 240 s 在最近词界切块），词时间由本地 Cohere Transcribe 2 识别与强制对齐给出，不再付费跑 `whisper-1`。流程见[三层解耦](layer1-three-layer-decoupling.zh.md#每周自动流程以-gpt-transcribe-文本为底2026-12-08dev-l1-005006007)。下表与下面的脚本哈希、可用性核对是 2026-11-15 的冻结记录，按原样保留。
 
 冻结的是**模型、CLI、镜像、参数和脚本**，不是某一期的标题、经文、讲员或 run 名。每周按来源更新这些内容字段，不另换模型栈；要换栈就新建一份锁定并在 `run.md` 记明。
 
-## 冻结表
+## L3 本机配音（2026-12-08 起的新任务）
+
+默认运行时是 `~/tts-runtime/mlx/venv/bin/python`，使用 mlx-audio 0.6.10 和 mlx 0.32.5；运行时和三位讲员的 8bit 权重用 `tools/ops/bootstrap_mlx_tts.py` 一次准备好（`--check` 只校验，`--from-host` 从已有转换的 Mac 拷）。周六自动周更默认把这步放到渲染机（`local.json` 的 `ttsHost`），见[周六自动开工](weekly-auto-production.zh.md#l3-在渲染机上跑默认-mbp14)。每位讲员的原始权重由[讲员 Registry](../config/speaker-voice-registry.json)登记，转换后的完整 SHA-256 由 [`tts_identity.py`](../experiments/sentence-first-agent/tts_identity.py) 的 `MLX_8BIT_SHA256` 按原始 SHA-256 查询。目录名使用原始哈希前缀，加载时用 `--expect-model-sha256` 核对转换后的 `model.safetensors`。
+
+| 讲员键 | 原权重前缀 | MLX 8bit 权重前缀 |
+|---|---|---|
+| `eric_pilot` | `75d28ce6` | `a5dc8be7` |
+| `steve_bang_lee` | `b480bc6a` | `9bb89a3f` |
+| `john_thomas` | `3f722b17` | `b68223ca` |
+
+单路逐句流式写入，间隔 1.0 秒，基础种子 7。可用内存至少 8 GiB 才加载模型，低于 3 GiB 在下一句前停止。`tts/tts-mlx-manifest.json` v2 按讲员和句子保存权重、渲染参数与原始音频身份。听审退回时用 `--repair-round r1` 标识第一轮，同轮重试复用种子，新一轮派生新种子。替换前保留原音频。操作命令见[逐句生产手册](../experiments/sentence-first-agent/AGENTS.md)第 6、9 步。
+
+已有 Torch 任务沿用原始权重，MPS/float32、batch 8、15 GiB 起跑、低于 6 GiB 停止。`repair_sentence.py --backend torch` 按 `tts-batches.jsonl` 重配原窗口。新任务如需使用这条路径，在开工前把 `local.json` 的 `ttsBackend` 设为 `torch`。
+
+## 2026-11-15 冻结表
 
 | 层 | 身份 | 冻结值 | 关键参数 |
 |---|---|---|---|
 | L1 英文转录 | OpenAI API（`--environment prod`） | `whisper-1` 提供词级时间；`gpt-4o-transcribe` 提供文本 | whisper-1：`verbose_json`，`timestamp_granularities=["word","segment"]`，`language=en`；gpt-4o-transcribe：`response_format=text`，每 240 s 在最近词界切块，单块上限 1400 s |
 | L2 逐句翻译 | Claude Code CLI | 2.1.325；`--model opus` → `claude-opus-5-5` | 每语 4 片、4 并发；`--permission-mode acceptEdits`；合并后另一 Opus 子代理只读审计 |
-| L3 Spark TTS | Qwen3-TTS 12Hz 1.7B Base | Registry revision `fd4b254…`；镜像 `nvcr.io/nvidia/pytorch:26.06-py3` | batch 8、seed 7、`--steps tts`；ASR 已退役；独占会话最低 96 GiB |
+| L3 Spark TTS（回退） | Qwen3-TTS 12Hz 1.7B Base | Registry revision `fd4b254…`；镜像 `nvcr.io/nvidia/pytorch:26.06-py3` | batch 8、seed 7、`--steps tts`；ASR 已退役；独占会话最低 96 GiB |
 
 ## L1 OpenAI 转录
 
@@ -57,7 +75,7 @@
 |---|---|---|
 | `firebase` CLI | 已装 15.29.0 | `npm i -g firebase-tools@15.29.0`；`firebase login:list` 必须已登录；`publish` 走 `firebase deploy` |
 | Claude Code CLI | 已装 2.1.325 | `npm i -g @anthropic-ai/claude-code@2.1.325`；`claude auth login`；`claude auth status` 为 `loggedIn: true` |
-| OpenAI 凭据 | 已配置 | `.env.openai` 权限 600；正式内容用 `--environment prod`；先用 models 列表确认 `whisper-1`/`gpt-4o-transcribe` |
+| OpenAI 凭据 | 已配置 | `.env.openai` 权限 600；正式内容用 `--environment prod`；先用 models 列表确认 `gpt-transcribe`（还跑 timing 遍时加 `whisper-1`） |
 | Synology 点目录 | 已补 | `firebase/dev/public/.well-known/apple-app-site-association` 与 `firebase/production-overlay/public/.well-known/apple-app-site-association` 缺失时从锁定 checkout 复制；Synology 不落点目录 |
 | Spark `h3image` | 已停 | `bash ~/h3image/web/deploy/spark-h3.sh --stop`；`systemctl --user stop h3-image-studio.service`；生产后再启 |
 | 停服务后的 `failed` 单元 | 有流程 | `systemctl --user reset-failed spark-api.service llama-server.service` → `reconcile` → `resume-begin`；不要新开 session |

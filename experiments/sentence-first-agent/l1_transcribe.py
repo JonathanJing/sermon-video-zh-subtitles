@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Layer 1 transcription for a single-speaker sermon: two OpenAI passes (paid).
+"""Run the paid OpenAI passes for a single-speaker sermon on the legacy route.
 
-  timing pass   one verbose_json call with word and segment timestamps (the timeline identity)
-  text pass     the same audio in chunks cut at segment starts, text only (independent cross-check)
+For a Gemini production, use tools/ops/weekly_auto.py to resume the original request.
+
+  text pass     gpt-transcribe over the audio in chunks cut at the reference segment starts
+                (text only; the base text of the English table, see l1_anchor.py base)
+  timing pass   whisper-1 verbose_json with word and segment timestamps; only for the
+                whisper-1 / WhisperX timeline backends. The Cohere route gets its
+                word times and segments locally from l1_cohere.py instead, and passes that
+                file as --reference-raw.
 
 Run it through the explicit launcher, never with a key on the command line:
 
@@ -11,9 +17,14 @@ Run it through the explicit launcher, never with a key on the command line:
     --audio <run>/source/sermon-64k.mp3 --out <run>/layer1 --prompt-file <run>/layer1/prompt.txt
 
 Finished work is kept: the timing pass is skipped when raw-whisper.json exists, and each text
-chunk is skipped when its text-chunks/chunk-NN.json exists, so a rerun after a failure pays only
-for what is missing. transcribe-usage.json records the audio seconds actually sent per model;
-it is the settlement input for the weekly budget ledger, not a bill.
+chunk is skipped when its text-chunks/chunk-NN.json exists for the same window and the same
+model, so a rerun after a failure pays only for what is missing. transcribe-usage.json records
+the audio seconds actually sent per model; it is the settlement input for the weekly budget
+ledger, not a bill.
+
+The reference file (raw-cohere.json or raw-whisper.json) only decides where the chunks are cut
+(at a segment start, so no sentence is halved) and how many words each chunk should have: a
+chunk that comes back with fewer than 95% of them is asked again, up to --max-attempts.
 
 This is the 2026-11-21 week-11 script with the episode-specific paths and prompt turned into
 arguments. The models come from docs/sentence-first-model-stack.zh.md.
@@ -27,6 +38,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "production" / "src"))
+from tongxing_production.source.legacy_timeline_guard import RESUME, gemini_audio, gemini_destination  # noqa: E402
 
 
 def client():
@@ -60,6 +74,11 @@ def add_usage(out: Path, model: str, seconds: float, calls: int = 1) -> None:
     write_json(path, usage)
 
 
+TEXT_CHUNKS = "gpt-transcribe-chunks.json"
+TEXT_RAW = "raw-gpt-transcribe.txt"
+TEXT_MODELS = ("gpt-transcribe",)
+
+
 def chunk_windows(total: float, segments: list[dict], max_seconds: float = 240.0) -> list[tuple[float, float]]:
     """Cut at the segment start nearest each mark so no segment is halved."""
     starts = sorted(float(s["start"]) for s in segments if float(s["end"]) > float(s["start"]))
@@ -84,6 +103,8 @@ def segment_word_count(segments: list[dict], lo: float, hi: float) -> int:
 
 
 def run_timing(args, api=None) -> dict:
+    if gemini_destination(args.out) or gemini_audio(args.audio):
+        raise SystemExit(RESUME)
     raw_path = args.out / "raw-whisper.json"
     if raw_path.exists() and not args.force:
         data = json.loads(raw_path.read_text(encoding="utf-8"))
@@ -106,8 +127,20 @@ def run_timing(args, api=None) -> dict:
             "seconds": round(time.time() - started, 1)}
 
 
+def text_request(model: str, prompt: str) -> dict:
+    """The transcription fields of one text-pass call: gpt-transcribe takes languages[], answers json."""
+    if model not in TEXT_MODELS:
+        raise SystemExit(f"unsupported text model {model!r}: the text pass uses {', '.join(TEXT_MODELS)}")
+    return {"model": model, "prompt": prompt, "response_format": "json", "extra_body": {"languages": ["en"]}}
+
+
 def run_text(args, api=None) -> dict:
-    raw = json.loads((args.out / "raw-whisper.json").read_text(encoding="utf-8"))
+    if gemini_destination(args.out) or gemini_audio(args.audio):
+        raise SystemExit(RESUME)
+    reference = args.reference_raw or args.out / "raw-whisper.json"
+    if not reference.is_file():
+        raise SystemExit(f"text pass needs the reference segments: {reference} is missing")
+    raw = json.loads(reference.read_text(encoding="utf-8"))
     segments = raw.get("segments", [])
     windows = chunk_windows(duration(args.audio), segments, args.chunk_seconds)
     slices = args.out / "text-chunks"
@@ -117,12 +150,13 @@ def run_text(args, api=None) -> dict:
         record_path = slices / f"chunk-{index:02d}.json"
         if record_path.exists() and not args.force:
             record = json.loads(record_path.read_text(encoding="utf-8"))
-            if (record.get("start"), record.get("end")) == (round(lo, 3), round(hi, 3)):
+            if ((record.get("start"), record.get("end")) == (round(lo, 3), round(hi, 3))
+                    and record.get("model") == args.text_model):
                 records.append(record)
                 continue
         api = api or client()
         slice_path = slices / f"chunk-{index:02d}.mp3"
-        if not slice_path.exists():
+        if not record_path.exists() or not slice_path.exists():   # a slice is reused only with its own record
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{lo:.3f}", "-to", f"{hi:.3f}",
                             "-i", str(args.audio), "-c", "copy", str(slice_path)], check=True)
         expected = segment_word_count(segments, lo, hi)
@@ -130,11 +164,10 @@ def run_text(args, api=None) -> dict:
         for attempt in range(1, args.max_attempts + 1):
             started = time.time()
             with slice_path.open("rb") as handle:
-                response = api.audio.transcriptions.create(
-                    model=args.text_model, file=handle, language="en", prompt=args.prompt,
-                    response_format="text")
+                response = api.audio.transcriptions.create(file=handle, **text_request(args.text_model, args.prompt))
             add_usage(args.out, args.text_model, hi - lo)
             text = response if isinstance(response, str) else str(getattr(response, "text", ""))
+            text = " ".join(text.split())
             attempts.append({"attempt": attempt, "words": len(text.split()),
                              "seconds": round(time.time() - started, 1)})
             if len(text.split()) > len(best.split()):
@@ -142,18 +175,19 @@ def run_text(args, api=None) -> dict:
             if len(text.split()) >= max(1, int(expected * 0.95)):
                 best = text
                 break
-        record = {"chunk": index, "start": round(lo, 3), "end": round(hi, 3), "whisperWords": expected,
+        record = {"chunk": index, "start": round(lo, 3), "end": round(hi, 3), "model": args.text_model,
+                  "reference": reference.name, "referenceWords": expected,
                   "words": len(best.split()), "attempts": attempts, "text": best}
         write_json(record_path, record)
         records.append(record)
-        print(json.dumps({k: record[k] for k in ("chunk", "start", "end", "whisperWords", "words")}), flush=True)
-    write_json(args.out / "gpt-4o-chunks.json", records)
-    (args.out / "raw-gpt-4o-transcribe.txt").write_text(
+        print(json.dumps({k: record[k] for k in ("chunk", "start", "end", "referenceWords", "words")}), flush=True)
+    write_json(args.out / TEXT_CHUNKS, records)
+    (args.out / TEXT_RAW).write_text(
         "\n\n".join(r["text"].strip() for r in records) + "\n", encoding="utf-8")
-    short = [r["chunk"] for r in records if r["whisperWords"] and r["words"] < 0.95 * r["whisperWords"]]
-    return {"pass": "text", "model": args.text_model, "chunks": len(records),
+    short = [r["chunk"] for r in records if r["referenceWords"] and r["words"] < 0.95 * r["referenceWords"]]
+    return {"pass": "text", "model": args.text_model, "reference": reference.name, "chunks": len(records),
             "words": sum(r["words"] for r in records),
-            "whisperWords": sum(r["whisperWords"] for r in records), "shortChunks": short}
+            "referenceWords": sum(r["referenceWords"] for r in records), "shortChunks": short}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -165,7 +199,10 @@ def build_parser() -> argparse.ArgumentParser:
     prompt.add_argument("--prompt-file", type=Path)
     parser.add_argument("--pass", dest="which", choices=["timing", "text", "all"], default="all")
     parser.add_argument("--timing-model", default="whisper-1")
-    parser.add_argument("--text-model", default="gpt-4o-transcribe")
+    parser.add_argument("--text-model", default="gpt-transcribe", choices=TEXT_MODELS)
+    parser.add_argument("--reference-raw", type=Path,
+                        help="segments the text chunks are cut at (default: <out>/raw-whisper.json); "
+                             "the Cohere backend passes raw-cohere.json")
     parser.add_argument("--chunk-seconds", type=float, default=240.0)
     parser.add_argument("--max-attempts", type=int, default=3)
     parser.add_argument("--force", action="store_true", help="pay again for passes that already have output")
@@ -174,6 +211,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if gemini_destination(args.out) or gemini_audio(args.audio):
+        raise SystemExit(RESUME)
     if args.prompt_file:
         args.prompt = args.prompt_file.read_text(encoding="utf-8").strip()
     args.out.mkdir(parents=True, exist_ok=True)

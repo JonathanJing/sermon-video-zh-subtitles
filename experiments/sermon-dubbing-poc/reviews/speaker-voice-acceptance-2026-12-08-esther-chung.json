@@ -1,0 +1,72 @@
+{
+ "schemaVersion": "sermon-speaker-voice-locale-acceptance-v1",
+ "speakerId": "esther_chung",
+ "checkpointSha256": "4ced07d01bab93d14618f8508b7a9f0fd6873802e686ed455b51eb2dcc483266",
+ "decidedBy": "Jony",
+ "decidedAt": "2026-12-08T18:54:40Z",
+ "userStatement": "Esther的声音，都可以用于配音",
+ "decision": {
+  "zh-Hans": "human_reviewed",
+  "ko": "human_reviewed",
+  "es": "human_reviewed"
+ },
+ "purposesGranted": [
+  "multilingual_dubbing"
+ ],
+ "purposeBasis": "Training authorized in the main session on 2026-12-08 ('Esther Chung 的声音需要提取出来训练一个新的语音模型'). After listening to the three-language auditions the user approved all three for dubbing.",
+ "speakerIdentityBasis": "gpt-4o-transcribe-diarize named Eric and John through audio references; every remaining anonymous label fell in one female F0 cluster (152-170 Hz) and was mapped to Esther; the one male anonymous label (94.7 Hz) was mapped back to Eric.",
+ "demoScript": {
+  "path": "experiments/sermon-dubbing-poc/multilingual-voice-demo-script-v1.json",
+  "fileSha256": "cbd03468c2f5ce120e1f9b297ab3429d7bf7b8e0d44be1ae90717d72bdcb4c38"
+ },
+ "generation": {
+  "seed": null,
+  "seedNote": "no torch.manual_seed was set in this audition renderer",
+  "temperature": 0.7,
+  "repetitionPenalty": 1.05,
+  "maxNewTokens": 1024,
+  "ratePolicy": "natural_no_time_stretch"
+ },
+ "boundDemoTracks": {
+  "zh-Hans": {
+   "wav": {
+    "path": "artifacts/esther-voice-training/audition/epoch1-zh-Hans.wav",
+    "sha256": "32e1a70dbcd35ae4066ea2a839bc0592dee8e3097626b9161703c86a4178ef31",
+    "durationSeconds": 14.8
+   },
+   "textSha256": "3508394e8d73bdd46b3b0e8b1373ff26d632fb440942f24200526f9e20256a41",
+   "asr": {
+    "metric": "not_run",
+    "note": "no machine ASR screen was performed for this audition"
+   }
+  },
+  "ko": {
+   "wav": {
+    "path": "artifacts/esther-voice-training/audition/epoch1-ko.wav",
+    "sha256": "9b424d0c52255237e579f3239f60b256f67046e4b5837c39af9a397c24cb584f",
+    "durationSeconds": 15.36
+   },
+   "textSha256": "b557e07b4dfad38f238880ddfaf2ebf5a8f71eacc36a2ab546e8aad96fe4d84a",
+   "asr": {
+    "metric": "not_run",
+    "note": "no machine ASR screen was performed for this audition"
+   }
+  },
+  "es": {
+   "wav": {
+    "path": "artifacts/esther-voice-training/audition/epoch1-es.wav",
+    "sha256": "553426c87be618f99bae9e8317d5ff701e110f02284ffba745ea2a6c231de212",
+    "durationSeconds": 14.64
+   },
+   "textSha256": "202e4983eeb10eac52887f141ed392be112d899e71ded6446d310b2c9904c858",
+   "asr": {
+    "metric": "not_run",
+    "note": "no machine ASR screen was performed for this audition"
+   }
+  }
+ },
+ "notReviewed": [
+  "vi"
+ ],
+ "limits": "Voice capability for this checkpoint and these three locales only. Trained on one podcast episode (37 clips, 363.6 s), so generalisation is unproven and the third epoch was stopped. It does not review any episode's full translated audio; the per-run whole-track listening review still applies."
+}

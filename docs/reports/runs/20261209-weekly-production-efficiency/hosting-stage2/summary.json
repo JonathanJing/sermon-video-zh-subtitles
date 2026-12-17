@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "weekly-auto-stage2-benchmark-v1",
+  "status": "pass",
+  "synthetic": true,
+  "deployment": "not_started",
+  "baselineCommit": "6bc924c9876d62f5a3ea2e58ee0c5109cb7c886e",
+  "baselinePublisherSha256": "7de317a9ec06974cafc0c97dddee0aa6bd95cbb28da04a80eff50228a0c54640",
+  "candidatePublisherSha256": "68c37a8d6c562bd4d49fd392a52a09e88d17a3f9f5bae40171f9c913565ac868",
+  "sample": {
+    "publicBytes": 402660010,
+    "publicFiles": 22,
+    "historicalFiles": 8,
+    "pairs": 5,
+    "platform": "Darwin arm64",
+    "method": "Alternating paired runs in one process without flushing filesystem cache"
+  },
+  "checks": {
+    "publicBytesIdentical": true,
+    "sealIdentical": true,
+    "changedPathsIdentical": true,
+    "publicationConfigMatchesExceptDestination": true
+  },
+  "results": {
+    "before": {
+      "medianSeconds": 0.950427,
+      "cloneCalls": 2,
+      "sealScans": 2,
+      "validationScans": 2,
+      "fullShaBytes": 1610661970
+    },
+    "after": {
+      "medianSeconds": 0.471073,
+      "cloneCalls": 1,
+      "sealScans": 1,
+      "validationScans": 1,
+      "fullShaBytes": 805331772
+    }
+  }
+}

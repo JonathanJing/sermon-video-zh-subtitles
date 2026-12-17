@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261217-weekly-remote-readiness",
+  "runs": [
+    {
+      "label": "weekly-remote-check-20261217",
+      "source": "~/.codex/worktrees/weekly-china-20261219/artifacts/weekly-remote-check-20261217",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "weekly-remote-check-20261217",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 142,
+      "truncated": false,
+      "sha256": "ac6c39d1c7d15dc2f737e1bf20d4537854775e82ca79538b6f17d0eb300ad1a4",
+      "redactions": {}
+    },
+    {
+      "run": "weekly-remote-check-20261217",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 5511,
+      "truncated": false,
+      "sha256": "679a961b10a479ccc71b0bc159a22515eadf91878372f4f1d56f11cd8a59d94f",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

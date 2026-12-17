@@ -25,7 +25,7 @@ EXPECTED_BROWSER_EVIDENCE = {
 EXPECTED_MODELS = {
     "realtimeDraftModel": "gpt-realtime-translate",
     "stableCorrectionModel": "gpt-5.4-mini",
-    "offlineAsrModel": "gpt-4o-transcribe",
+    "offlineAsrModel": "gpt-transcribe",
     "offlineTranslationModel": "gpt-5.4-mini",
     "forbiddenOfflineModel": "gpt-realtime-translate",
 }
@@ -171,7 +171,7 @@ def add_offline_handoff_check(checks: list[dict[str, Any]], name: str, handoff: 
     observed = {
         "archiveTrigger": "YouTube live archive" in text,
         "captionFirst": "captions/VTT" in text or "captions" in text,
-        "asrModel": "gpt-4o-transcribe" in text,
+        "asrModel": "gpt-transcribe" in text,
         "translationModel": "gpt-5.4-mini" in text,
         "forbidsRealtimeOffline": "Offline post-live route never uses gpt-realtime-translate." in text,
         "exportsSubtitleArtifacts": "VTT/SRT/playback JS/GCS manifest" in text or "VTT/SRT" in text,
@@ -197,7 +197,7 @@ def add_no_caption_asr_stage_check(checks: list[dict[str, Any]], name: str, stag
         "hasExport": "tools/ops/export_playback_captions.py" in command_text,
         "hasOfflineChainValidation": "scripts/validate_offline_chain.py" in command_text,
         "hasProductionReadinessValidation": "tools/ops/validate_production_readiness.py" in command_text,
-        "hasAsrModel": "gpt-4o-transcribe" in command_text and required_models.get("offlineAsr") == "gpt-4o-transcribe",
+        "hasAsrModel": "gpt-transcribe" in command_text and required_models.get("offlineAsr") == "gpt-transcribe",
         "hasTranslationModel": "gpt-5.4-mini" in command_text and required_models.get("offlineTranslation") == "gpt-5.4-mini",
         "forbidsRealtimeOffline": required_models.get("forbiddenOfflineModel") == "gpt-realtime-translate",
         "hasOfflineAsrChainReport": "artifacts/evidence/no-caption-offline-chain-validation.json" in report_paths,

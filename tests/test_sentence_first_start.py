@@ -90,8 +90,10 @@ class ShareRunTest(unittest.TestCase):
             self.assertEqual((target / "clip.json").read_bytes(), (source / "clip.json").read_bytes())
             self.assertEqual((target / "slices" / "s0002.wav").read_bytes(),
                              (source / "slices" / "s0002.wav").read_bytes())
+            (target / "translations.jsonl").write_text("existing downstream translation", encoding="utf-8")
             second = sfa.share_run(source, target)
             self.assertEqual(second["status"], "already-shared")
+            self.assertEqual((target / "translations.jsonl").read_text(), "existing downstream translation")
 
     def test_share_refuses_a_target_with_downstream_files(self):
         sfa = load("sfa")

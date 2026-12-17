@@ -13,7 +13,7 @@ class WriteNoCaptionAsrFallbackPlanTest(unittest.TestCase):
         report = mod.build_plan(Namespace(sunday="2026-06-28", session_id="no-caption-asr-route", out=None))
 
         self.assertEqual(report["status"], "needs_real_no_caption_archive")
-        self.assertEqual(report["requiredModels"]["offlineAsr"], "gpt-4o-transcribe")
+        self.assertEqual(report["requiredModels"]["offlineAsr"], "gpt-transcribe")
         self.assertEqual(report["requiredModels"]["offlineTranslation"], "gpt-5.4-mini")
         self.assertEqual(report["requiredModels"]["forbiddenOfflineModel"], "gpt-realtime-translate")
         commands = json.dumps(report["commands"])
@@ -66,7 +66,7 @@ class WriteNoCaptionAsrFallbackPlanTest(unittest.TestCase):
             validate_command[validate_command.index("--report") + 1],
             "artifacts/evidence/2026-06-28-no-caption-asr-route/artifacts/report.json",
         )
-        self.assertEqual(validate_command[validate_command.index("--expected-asr-model") + 1], "gpt-4o-transcribe")
+        self.assertEqual(validate_command[validate_command.index("--expected-asr-model") + 1], "gpt-transcribe")
         self.assertEqual(validate_command[validate_command.index("--expected-translation-model") + 1], "gpt-5.4-mini")
         readiness_command = next(command for command in report["commands"] if "tools/ops/validate_production_readiness.py" in command)
         self.assertIn("--allow-missing-realtime", readiness_command)

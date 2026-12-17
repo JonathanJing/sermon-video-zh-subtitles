@@ -6,6 +6,7 @@
 |---|---|
 | `firebase.json` | Hosting 目标 `sermonReview`（静态页由 predeploy 从 `apps/review-web/` 同步到 `public/`，不构建）；`/api/**`、`/files/**`、`/auth/**` 转给函数 `sermonReview`（us-west1）；函数代码库 `review`（`services/review/`）；命名数据库 `sermon-review` 的规则 |
 | `firestore.rules` | 全部拒绝：浏览器不能直接读写，函数和生产机经 IAM 访问 |
+| `firestore.indexes.json` | 空：现有查询只用单字段条件 |
 
 `.firebaserc`、`services/review/server-config.json` 只在本机，不进 Git。
 
@@ -84,6 +85,24 @@ WORK=<生产 worktree，即 weekly-auto 的 --work-root>
 ```
 
 `agent install` 同时在 `local.json` 写入 `cloudReviewBaseUrl`，之后的通知链接指向托管站点；`agent uninstall` 撤掉常驻并恢复 tailnet 链接。日志在同目录 `cloud-sync.log`。
+
+### 托管站点上的逐步保存（审核事件）
+
+默认关闭：托管页照旧一个步骤一次提交。要让托管站点也收发审核事件（多人同时审、每一步立刻保存），按这个顺序做：
+
+1. 先部署带 `api/events` 的函数和页面（上面第 7 步的同一条命令），并给新集合开 TTL：
+
+   ```bash
+   gcloud firestore fields ttls update expiresAt --collection-group=reviewEvents --enable-ttl --database=sermon-review --project=$PROJECT
+   ```
+
+2. 再在 `review-cloud.json` 里加 `"reviewEvents": true`，重启同步器（`agent install`）。
+
+顺序反了页面会去请求还不存在的接口，事件留在设备上发不出去。关掉只需删掉这一项并重启同步器；已经存下的事件留在生产机的日志里。
+
+启用后：托管页的事件先存进 `reviewEvents`（只创建、不改事件正文），站上的审核者之间立刻互相可见；同步器每一轮先把这些事件收进生产机的日志，再把每条事件的记录（审核人代号、内容键、在日志里的顺序）写回同一个文档，经 Tailscale 来的事件也写一份。生产机不在线时站点照常收事件，批准要等它回来核对。事件按单字段条件读取（`queue`、`order`），不需要新建复合索引。同步器把「登录身份 → 审核人」的对照表写在步骤镜像的 `reviewersJson` 里（来自生产机上的审核人名单），函数用它给还没同步的事件标出是谁做的，这张表不会发给页面。
+
+没有启用时还有一条保护：有人已经经 Tailscale 在这一步留下审核事件之后，托管页的一次性决定会被生产机以 `page_outdated` 拒收，页面显示原因，不会盖掉别人的工作。
 
 `ownerEmails` 是“我自己”的邮箱（可以写一个或多个）。**其它白名单邮箱提交决定时**，同步器会给这些地址发邮件，同时用这台 Mac 的 Bark key 推一条通知；只有我的邮箱提交时不发。每次只发一次，按本机 decisionId 去重；结果写进本期 `reviewer-activity.ndjson`、中央 `other-reviewers.ndjson` 和 `cloud-sync.log`。
 

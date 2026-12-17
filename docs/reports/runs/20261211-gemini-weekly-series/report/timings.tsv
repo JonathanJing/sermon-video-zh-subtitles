@@ -1,0 +1,6 @@
+stage	status	elapsedSeconds
+2026-11-29_gemini_request	pass	24.877
+2026-11-29_final_offline_replay_qa	pass	3.586
+2026-12-06_gemini_request	pass	16.7
+2026-12-06_final_offline_replay_qa	pass	3.907
+offline_production_package_and_gemini	pass	11.96

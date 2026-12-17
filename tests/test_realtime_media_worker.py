@@ -98,7 +98,7 @@ class RealtimeMediaWorkerTest(unittest.TestCase):
 
     def test_rejects_wrong_input_transcript_fallback_model(self):
         with self.assertRaises(SystemExit):
-            mod.validate_input_transcript_fallback_model("gpt-4o-mini-transcribe")
+            mod.validate_input_transcript_fallback_model("whisper-1")
 
     def test_audio_url_plan_redacts_query_string(self):
         args = base_args(
@@ -593,7 +593,7 @@ class RealtimeMediaWorkerTest(unittest.TestCase):
         self.assertEqual(events[0]["type"], "caption_delta")
         self.assertEqual(events[1]["type"], "input_transcript_final")
         self.assertEqual(events[1]["source"], "openai_audio_transcription_fallback")
-        self.assertEqual(events[1]["model"], "gpt-4o-transcribe")
+        self.assertEqual(events[1]["model"], "gpt-transcribe")
         self.assertEqual(stats["inputTranscriptEventsPosted"], 1)
         self.assertEqual(stats["inputTranscriptFallback"]["status"], "ok")
 

@@ -1,7 +1,13 @@
 # MacBook Pro M1 Max 本地翻译 Benchmark V1
 
-更新日期：2026-09-04
+更新日期：2026-12-11
 状态：`four_translation_only_runs_and_qwen_milmmt_live_soak_completed_other_candidates_pending`
+
+## 2026-12-11 补充：Qwen4-35B-A3B 4-bit MLX
+
+新模型 `Qwen/Qwen4-35B-A3B` 的纯文本 MLX 4-bit 转换已按同一协议完成 239/239 段 translation-only 运行（chat 包装、关闭 reasoning、temperature 0）。BLEU 41.4383、chrF2 39.0530、严格术语命中 74.58%，平均每段 4.254 秒、p95 6.816 秒、decode 35.55–38.39 tok/s、峰值物理内存 31.67 GB、swap 无增长。
+
+相对 Qwen3.5-9B-Base BF16：快 36.6%、chrF2 与术语命中略高，但 BLEU 低 1.82，5 篇里 4 篇 BLEU 更低；不是明确的代际替换。跨后端（MLX 对 Ollama）和不同量化（4-bit 对 BF16）的速度、内存数值不可直接换算。完整证据见 [运行报告](reports/runs/20261211-qwen4-35b-a3b-mlx/INDEX.md) 与 [运行目录](../data/benchmarks/live-sermon-translation-v1/runs/macbook-text-baselines/qwen4-35b-a3b-4bit-text-mlx-chat-full-20261211/report.md)。
 
 ![本地模型与工作流晋级门槛](./diagrams/evidence-promotion-gates.svg)
 

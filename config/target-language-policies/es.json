@@ -1,91 +1,96 @@
 {
-  "schemaVersion": "sermon-target-language-policy-v1",
-  "sourceLocale": "en",
-  "translator": {
-    "model": "gpt-6.1-sol",
-    "reasoningEffort": "high",
-    "promptVersion": "sermon-target-language-translate-es-v1"
-  },
-  "reviewer": {
-    "model": "gpt-6.1-sol",
-    "reasoningEffort": "medium",
-    "promptVersion": "sermon-target-language-review-es-v2"
-  },
-  "batching": {
-    "batchSize": 1,
-    "workers": 1
-  },
-  "targetLocale": "es",
-  "terminology": {
-    "seriesTableSha256": "28f57696fe90582478d26537119c5386c0bfc1ba46c6b50278deac77fba437ae",
-    "seriesNames": [
-      {
-        "source": "Revelation: The Comfort and Hope Jesus Brings",
-        "target": null,
-        "reviewStatus": "pending"
-      },
-      {
-        "source": "When Life Doesn’t Make Sense",
-        "target": null,
-        "reviewStatus": "pending"
-      },
-      {
-        "source": "A Study of the Book of Numbers",
-        "target": null,
-        "reviewStatus": "pending"
-      },
-      {
-        "source": "If I Had More Time",
-        "target": null,
-        "reviewStatus": "pending"
-      }
-    ],
-    "properNames": [
-      {
-        "source": "Eric Geiger",
-        "target": null,
-        "reviewStatus": "pending"
-      }
-    ]
-  },
-  "scripture": {
-    "editionId": "RVR60-1960",
-    "citationUseStatus": "pending",
-    "quoteCheckPolicy": "pending",
-    "referenceStyle": "Use book/chapter/verse references; exact edition text stays blocked until the citation rights and quote policy are resolved."
-  },
-  "languageReview": {
-    "pluginId": "es-sermon-v1",
-    "implementationStatus": "pending",
-    "requiredChecks": [
-      "natural_spanish",
-      "register_consistency",
-      "proper_name_rendering",
-      "scripture_edition",
-      "number_reading",
-      "tts_segmentation"
-    ],
-    "registerRules": [
-      "Use a consistent neutral Latin American Spanish public-sermon register.",
-      "Do not add theological titles absent from the English source."
-    ]
-  },
-  "formatting": {
-    "speechRegister": "neutral_latin_american_public_sermon_spanish",
-    "punctuationRules": [
-      "Use Spanish punctuation for meaning and readability; do not infer speaker pauses from punctuation."
-    ],
-    "segmentationRules": [
-      "Prefer complete Spanish clauses suitable for natural TTS; do not force English word-start alignment."
-    ]
-  },
-  "componentSha256": {
-    "translator": "98b11da27ee3bb6f3e0feeb5a7e29a4fe999743f7c6994c19d0eb16cb5b00636",
-    "reviewer": "6118712192ba071b10c909caccd3254eddc3e57b8f03ce7739aa6044f8f13522",
-    "terminology": "11d113e9b41d3dc5d0b066966064497c9fd32dbd53f627087165ffdd6d6c0e26",
-    "scripture": "a170308dcc6aa17f60e971a8ae44b5976d69946224a227ef854de26891ab9786",
-    "languageReview": "fb731971eafac6b92a31d95d818773a1f2dd1f27971dbcc46a75da9e27e6fd18",
-    "formatting": "ef06da39058c88fd1eaab970773019c9f68c7732089f0e1e6b9bddead8524958",
-    "batching": "e07870c4a83888b3266158ceee0af1e1ef1d34caf1b0f73742ad5f4d05914059"
-  }
+ "schemaVersion": "sermon-target-language-policy-v1",
+ "sourceLocale": "en",
+ "translator": {
+  "model": "gpt-6.1-sol",
+  "reasoningEffort": "high",
+  "promptVersion": "sermon-target-language-translate-es-v1"
+ },
+ "reviewer": {
+  "model": "gpt-6.1-sol",
+  "reasoningEffort": "medium",
+  "promptVersion": "sermon-target-language-review-es-v2"
+ },
+ "batching": {
+  "batchSize": 1,
+  "workers": 1
+ },
+ "targetLocale": "es",
+ "terminology": {
+  "seriesTableSha256": "34abc26b21552bedf8970e06ef58b583cac631ed93c207994cf8abdb161d58b4",
+  "seriesNames": [
+   {
+    "source": "Revelation: The Comfort and Hope Jesus Brings",
+    "target": null,
+    "reviewStatus": "pending"
+   },
+   {
+    "source": "When Life Doesn’t Make Sense",
+    "target": null,
+    "reviewStatus": "pending"
+   },
+   {
+    "source": "A Study of the Book of Numbers",
+    "target": null,
+    "reviewStatus": "pending"
+   },
+   {
+    "source": "If I Had More Time",
+    "target": null,
+    "reviewStatus": "pending"
+   },
+   {
+    "source": "Shocking Christmas",
+    "target": "Una Navidad sorprendente",
+    "reviewStatus": "pending"
+   }
+  ],
+  "properNames": [
+   {
+    "source": "Eric Geiger",
+    "target": null,
+    "reviewStatus": "pending"
+   }
+  ]
+ },
+ "scripture": {
+  "editionId": "RVR60-1960",
+  "citationUseStatus": "pending",
+  "quoteCheckPolicy": "pending",
+  "referenceStyle": "Use book/chapter/verse references; exact edition text stays blocked until the citation rights and quote policy are resolved."
+ },
+ "languageReview": {
+  "pluginId": "es-sermon-v1",
+  "implementationStatus": "pending",
+  "requiredChecks": [
+   "natural_spanish",
+   "register_consistency",
+   "proper_name_rendering",
+   "scripture_edition",
+   "number_reading",
+   "tts_segmentation"
+  ],
+  "registerRules": [
+   "Use a consistent neutral Latin American Spanish public-sermon register.",
+   "Do not add theological titles absent from the English source."
+  ]
+ },
+ "formatting": {
+  "speechRegister": "neutral_latin_american_public_sermon_spanish",
+  "punctuationRules": [
+   "Use Spanish punctuation for meaning and readability; do not infer speaker pauses from punctuation."
+  ],
+  "segmentationRules": [
+   "Prefer complete Spanish clauses suitable for natural TTS; do not force English word-start alignment."
+  ]
+ },
+ "componentSha256": {
+  "translator": "98b11da27ee3bb6f3e0feeb5a7e29a4fe999743f7c6994c19d0eb16cb5b00636",
+  "reviewer": "6118712192ba071b10c909caccd3254eddc3e57b8f03ce7739aa6044f8f13522",
+  "terminology": "c3ae092c7381716e0c6d8559891fa3f66bc34ecd5d4672fb93420e44324ca034",
+  "scripture": "a170308dcc6aa17f60e971a8ae44b5976d69946224a227ef854de26891ab9786",
+  "languageReview": "fb731971eafac6b92a31d95d818773a1f2dd1f27971dbcc46a75da9e27e6fd18",
+  "formatting": "ef06da39058c88fd1eaab970773019c9f68c7732089f0e1e6b9bddead8524958",
+  "batching": "e07870c4a83888b3266158ceee0af1e1ef1d34caf1b0f73742ad5f4d05914059"
+ }
 }

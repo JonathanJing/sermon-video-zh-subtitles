@@ -107,6 +107,8 @@ def main() -> int:
     parser.add_argument("--remote", help="USER@HOST:/path/to/the/spark/work/dir to pull from")
     parser.add_argument("--clip-from", type=Path, help="run directory whose clip.json to copy (second locale)")
     parser.add_argument("--gap", type=float, default=0.25)
+    parser.add_argument("--restore-raw", action="store_true",
+                        help="after manual repairs, restore unprocessed takes and recompute trimming and speed fitting")
     parser.add_argument("--no-trim-silence", action="store_true",
                         help="skip the leading/trailing-silence trim before merging (sync runs trim by default)")
     parser.add_argument("--no-speed-fit", action="store_true",
@@ -131,6 +133,9 @@ def main() -> int:
         # ASR is optional (2026-10-28: no longer a review condition); pull it quietly when present.
         subprocess.run(["scp", "-q", "-o", "BatchMode=yes", sources[2], sources[3], str(run)],
                        check=False, capture_output=True)
+    if args.restore_raw:
+        from tts_identity import restore_raw
+        restore_raw(run)
     status_progress(run, 1, "pulled tts")
     wavs = sorted((run / "tts").glob("s*.wav"))
     print(json.dumps({"run": str(run), "wavs": len(wavs)}))

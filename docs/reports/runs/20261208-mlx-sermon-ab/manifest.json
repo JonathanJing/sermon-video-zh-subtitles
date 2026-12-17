@@ -1,0 +1,244 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261208-mlx-sermon-ab",
+  "runs": [
+    {
+      "label": "zh",
+      "source": "~/dev/sermon-video-zh-subtitles/artifacts/sentence-first-agent/20261208-mlx-sermon-ab/zh",
+      "skipped": {
+        "(none)": 1,
+        ".json": 6,
+        ".mp3": 1,
+        ".jsonl": 3,
+        ".ndjson": 1,
+        ".wav": 912
+      },
+      "stageTimes": [
+        {
+          "stage": "l3.tts.mlx",
+          "round": 1,
+          "startedAt": "2026-12-09T02:31:43.098865+00:00",
+          "finishedAt": "2026-12-09T02:39:38.439847+00:00",
+          "seconds": 475.341,
+          "status": "finished"
+        },
+        {
+          "stage": "l3.finish",
+          "round": 1,
+          "startedAt": "2026-12-09T02:39:41+00:00",
+          "finishedAt": "2026-12-09T02:39:49+00:00",
+          "seconds": 8.0,
+          "status": "finished"
+        }
+      ]
+    },
+    {
+      "label": "ko",
+      "source": "~/dev/sermon-video-zh-subtitles/artifacts/sentence-first-agent/20261208-mlx-sermon-ab/ko",
+      "skipped": {
+        "(none)": 1,
+        ".json": 6,
+        ".mp3": 1,
+        ".jsonl": 3,
+        ".ndjson": 1,
+        ".wav": 950
+      },
+      "stageTimes": [
+        {
+          "stage": "l3.tts.mlx",
+          "round": 1,
+          "startedAt": "2026-12-09T02:39:52.089039+00:00",
+          "finishedAt": "2026-12-09T02:48:06.280410+00:00",
+          "seconds": 494.191,
+          "status": "finished"
+        },
+        {
+          "stage": "l3.finish",
+          "round": 1,
+          "startedAt": "2026-12-09T02:48:06+00:00",
+          "finishedAt": "2026-12-09T02:48:15+00:00",
+          "seconds": 9.0,
+          "status": "finished"
+        }
+      ]
+    },
+    {
+      "label": "es",
+      "source": "~/dev/sermon-video-zh-subtitles/artifacts/sentence-first-agent/20261208-mlx-sermon-ab/es",
+      "skipped": {
+        "(none)": 1,
+        ".json": 6,
+        ".mp3": 1,
+        ".jsonl": 3,
+        ".ndjson": 1,
+        ".wav": 973
+      },
+      "stageTimes": [
+        {
+          "stage": "l3.tts.mlx",
+          "round": 1,
+          "startedAt": "2026-12-09T02:48:18.251251+00:00",
+          "finishedAt": "2026-12-09T02:57:19.330189+00:00",
+          "seconds": 541.079,
+          "status": "finished"
+        },
+        {
+          "stage": "l3.finish",
+          "round": 1,
+          "startedAt": "2026-12-09T02:57:19+00:00",
+          "finishedAt": "2026-12-09T02:57:29+00:00",
+          "seconds": 10.0,
+          "status": "finished"
+        }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "run": "zh",
+      "path": "journal.ndjson",
+      "kind": "whole",
+      "bytes": 619,
+      "truncated": false,
+      "sha256": "a9459fad7c1f60234f816787d525be98a9790057fc303ce8eae8bcda3fa84795",
+      "redactions": {}
+    },
+    {
+      "run": "zh",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 573,
+      "truncated": false,
+      "sha256": "b2e014f8018894f34ba60c3899f8d3ed2bcea8517be9287a98f17ff3e2ab7955",
+      "redactions": {}
+    },
+    {
+      "run": "zh",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1163,
+      "truncated": false,
+      "sha256": "d051e027c4d2168ce52ae6c484856c8af546bf0558250264eb403af06dc035d3",
+      "redactions": {}
+    },
+    {
+      "run": "zh",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 121,
+      "truncated": false,
+      "sha256": "66c94c90115bf7a4b05a0d98105cbc374801d29c7b2f10e6d480639b4a53ea2a",
+      "redactions": {}
+    },
+    {
+      "run": "zh",
+      "path": "tts-run.log",
+      "kind": "log",
+      "bytes": 246702,
+      "truncated": true,
+      "sha256": "92336124a5124e0a90d6d79c114a196895e4a648a85f7a2cbca5d6b8b3d98417",
+      "redactions": {
+        "home_dir": 1
+      }
+    },
+    {
+      "run": "ko",
+      "path": "journal.ndjson",
+      "kind": "whole",
+      "bytes": 619,
+      "truncated": false,
+      "sha256": "33ba982e89488e0e55b4b91d557ee77a8f27b8814f9539857fa2c619c797809c",
+      "redactions": {}
+    },
+    {
+      "run": "ko",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 572,
+      "truncated": false,
+      "sha256": "076d2cb9e3273044e3e7799a7e92932a31c539cb3515ddd8e4da9dfbd720fe9b",
+      "redactions": {}
+    },
+    {
+      "run": "ko",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1155,
+      "truncated": false,
+      "sha256": "d3b928cc6e86ceeefb0b135435a1b572e7fb5a604c013fce0b27d97ee6c670f9",
+      "redactions": {}
+    },
+    {
+      "run": "ko",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 121,
+      "truncated": false,
+      "sha256": "89bec6118cc03098ec48be7c741a72974c17cb68957829c11ae791d2a27d4459",
+      "redactions": {}
+    },
+    {
+      "run": "ko",
+      "path": "tts-run.log",
+      "kind": "log",
+      "bytes": 246660,
+      "truncated": true,
+      "sha256": "4b064ab6c81c283adc3f4329982fb8b2d76dbbc81c3a8bea4034e6a12c3c6409",
+      "redactions": {
+        "home_dir": 1
+      }
+    },
+    {
+      "run": "es",
+      "path": "journal.ndjson",
+      "kind": "whole",
+      "bytes": 619,
+      "truncated": false,
+      "sha256": "a77ead800d5a0e45441e51ac823a29560243bcfb534e433184dd192cb7555ebb",
+      "redactions": {}
+    },
+    {
+      "run": "es",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 573,
+      "truncated": false,
+      "sha256": "5dbf27a9f02fefce3a0e374d799e880d2483915ada597bcab72338aebd83109f",
+      "redactions": {}
+    },
+    {
+      "run": "es",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1160,
+      "truncated": false,
+      "sha256": "9fae42f8c368fcf0657364446deea2bdb692b2a1d8e8e07c6f4c86bf8eea2749",
+      "redactions": {}
+    },
+    {
+      "run": "es",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 122,
+      "truncated": false,
+      "sha256": "5dd3fa184cd0cc67cb06f457ab7ea436ff47105c6334dcedd9377d102eed4044",
+      "redactions": {}
+    },
+    {
+      "run": "es",
+      "path": "tts-run.log",
+      "kind": "log",
+      "bytes": 246475,
+      "truncated": true,
+      "sha256": "8aa4d103c1c9d1a3f5f86693db203b506368b5fac97ee30fc2379b8bfaec1112",
+      "redactions": {
+        "home_dir": 1
+      }
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

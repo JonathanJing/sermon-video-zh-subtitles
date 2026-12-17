@@ -1,5 +1,17 @@
 # Codex 本地周末生产 Runbook
 
+**Drive 正式证道先查[周更操作指南](weekly-auto-production.zh.md)。** 2026-12-19 起，生产机对指定 Drive 文件夹中每周新接收的单讲员正式证道默认使用 Gemini Transcribe 1（en-US）。自动开工、手动接手与恢复共用以洛杉矶周六日期命名的 `YYYYMMDD-sermon`。2026-12-12 沿用原单期授权。其他来源、播客、演练不沿用此授权。
+
+先在生产机只读核对路线。将示例日期换成实际接收证道的周六。
+
+```sh
+.venv/bin/python tools/ops/weekly_auto.py route --saturday 2026-12-19
+```
+
+新任务应显示 `route=gemini-transcribe-1` 和 `languageCodes=["en-US"]`。`productionWeek` 和 `budgetWeek` 都对应所查的周六所在周。跨周预查时，`budgetAvailableNow` 按那一周账本的现状判断，不足时在 `budgetReason` 说明而不中断；实际派发前仍会复查。缺少授权、路线不符、预算不足或有未决费用时先停止并核对原项目，禁止换模型或另开账本。
+
+已有任务按冻结记录续跑，复用来源、账本和缓存。整段英文和词时间来自同一次请求，v6 在本地处理断句和时间轴。开工确认与英文表批准后，各语言共用已审英文包。不要另开统一 Source、双 PDF 或独立 ASR 任务重建同一份英文。
+
 当前新 dev／正式任务以[2026-10-21 模型及调用策略](production-model-runtime-policy.zh.md)为准：Layer 2 默认 DeepSeek Flash low 初译、high 独立复核；Sol 6.1 high／medium 和 Opus 5.5 high／medium 仅显式选择，不自动回退。Supervisor 使用 `gpt-6-luna`／medium／fast，走 ChatGPT 登录的 Codex CLI。已有运行保留冻结的后端、模型、凭据、预算与收据身份；下文带日期的 Agents API／Astra／Sol 记录保持原参数，不用于推定新任务状态。DeepSeek 默认已接线，canonical 真实运行验收仍见策略中的证据边界。
 
 并发、请求上限和新计划预算的当前规则见[周更运行配置](weekly-run-profile.zh.md)；既有运行保留冻结授权与缓存身份，API-only 阶段不占 Spark，GPU 阶段按原准入门执行。
@@ -40,7 +52,7 @@ QC 的 inputs v3 必须含实际 launcher 的非秘密 `openaiRoute`（schemaVer
 
 ## 生产边界
 
-新本地生产入口默认使用 Codex CLI，采用 local-first hybrid；Supervisor 为 Luna medium fast，内容参数见模型策略：
+双 PDF 的本地生产入口默认使用 Codex CLI，采用 local-first hybrid；Supervisor 为 Luna medium fast，内容参数见模型策略：
 
 - GCP Cloud Scheduler：只发现直播源并写入 GCS state
 - GCS：保存 source、lease、run-status、timeline、审批、QA 和最终 PDF
@@ -62,7 +74,7 @@ QC 的 inputs v3 必须含实际 launcher 的非秘密 `openaiRoute`（schemaVer
 | Layer 3 目标语言音频与同步 | 已批准的同 locale 文字包、授权声音、Layer 1 锚点 | 每个 locale 一份 `Target-Language Audio Package` | 自然语速、完整解码、排程／字幕绑定和全文人工听审；纯文字发布也生成包并显式标为 `audio_unavailable` |
 | Layer 4 多语言发布与播放 | 同 locale 文字包、同 locale 音频包、页面和发布文件清单 | `Target-Language Release Package` | 资产 hash、HTTP／Range、客户端与现场状态分别留证 |
 
-当前只有 Layer 1 producer 已进入生产 shadow；Layer 2–4 通用 producer 仍在迁移。新周次可以继续完成双 PDF 或 legacy 中文产物，但没有对应 canonical package 时必须报告具体范围，不得报告 `four_layer_release=complete`。一种 locale 失败不自动阻塞或批准其他 locale。
+下述双 PDF 的 Layer 1 shadow 只生成候选。新周次可以继续完成双 PDF 或 legacy 中文产物，但没有对应 canonical package 时必须报告具体范围，不得报告 `four_layer_release=complete`。一种 locale 失败不自动阻塞或批准其他 locale。
 
 ### 逐组（DEV-GRP）操作入口（2026-10-20 起，部分）
 
@@ -115,11 +127,11 @@ python tools/ops/group_tasks.py verify --manifest <整篇产物清单> --locale 
 
 备用仅处理运行环境或推理可用性故障；文字错误、未知音素、损坏对齐与待审核状态仍停止，不能通过切换机器绕过。MFA 时间仍为模型估计，句界来自冻结英文标点；源窗口审批与人工审核要求保持不变。代码路由不代表两端部署、真实推理或某周产物已验收。
 
-OpenAI 云端转写与语言 API 保持不变。legacy 每周 TTS 和配音质检的新任务也默认 Spark 优先、MacBook fallback；已存在的任务继续其核验后的原后端。canonical TTS 的 CUDA 默认与完整跨机 dispatch/fallback 是不同能力，接入边界见[计算策略](local-production-compute-policy.zh.md)。MacBook MPS 已有真实短样本合成证据；短样本成功不代表整篇吞吐、音质或人工听审获准。媒体处理、排版和校验可保留在调度端；无模型声音指纹匹配继续在听众浏览器内执行。提速和云端资源调研见 [GCP 评估](gcp-production-feasibility-20261001.zh.md)。
+双 PDF 的 OpenAI 云端转写与语言 API 保持不变。legacy 每周 TTS 和配音质检的新任务也默认 Spark 优先、MacBook fallback；已存在的任务继续其核验后的原后端。canonical TTS 的 CUDA 默认与完整跨机 dispatch/fallback 是不同能力，接入边界见[计算策略](local-production-compute-policy.zh.md)。MacBook MPS 已有真实短样本合成证据；短样本成功不代表整篇吞吐、音质或人工听审获准。媒体处理、排版和校验可保留在调度端；无模型声音指纹匹配继续在听众浏览器内执行。提速和云端资源调研见 [GCP 评估](gcp-production-feasibility-20261001.zh.md)。
 
 ### Layer 1：默认用 v4 配置和一次确认
 
-2026-10-22 起新的 Layer 1 运行先用 `tools/ops/prepare_source_run.py draft` 从同来源的上一份配置写出 v4 配置（ASR 每块一个 worker、裁判 8 并发、共享裁判缓存、按块 MFA 缓存、汇总单、ASR 零成本回放全部打开），用户批准预算后 `approve` 记录原话，再 `source.unified_stage execute`。第一次 execute 返回 `awaiting_confirmation` 并写出 `review-sheet.md`；用户确认后再 execute 一次，只重算受影响的块和批。细节见[统一 CLI 的正式 Source 候选准备](unified-source-preparation.zh.md#新运行默认v4-配置2026-10-22-起)。
+2026-10-22 起，使用统一 Source 入口的新运行先用 `tools/ops/prepare_source_run.py draft` 从同来源的上一份配置写出 v4 配置（ASR 每块一个 worker、裁判 8 并发、共享裁判缓存、按块 MFA 缓存、汇总单、ASR 零成本回放全部打开），用户批准预算后 `approve` 记录原话，再 `source.unified_stage execute`。第一次 execute 返回 `awaiting_confirmation` 并写出 `review-sheet.md`；用户确认后再 execute 一次，只重算受影响的块和批。细节见[统一 CLI 的正式 Source 候选准备](unified-source-preparation.zh.md#新运行默认v4-配置2026-10-22-起)。
 
 ### Layer 1：英文事实与锚点 shadow
 
@@ -133,7 +145,7 @@ OpenAI 云端转写与语言 API 保持不变。legacy 每周 TTS 和配音质�
   --output-mode reading --reading-aligner mfa --english-source-only
 ```
 
-配置 `--dubbing-config` 的未来周生产，会在冻结英文和 MFA 对齐完成后自动运行 clause-stable v2 shadow。入口读取 `pipeline/segments_timed_en_corrected.json`，在 `pipeline/sentence-interpretation-v2/<identity>/` 保存不可变的 `anchor-manifest.json`、`english-source-package.json` 和 `receipt.json`。单元目标为约 6–8 秒；内部切点必须有分句标点或至少 0.35 秒词间停顿，并保留父句、原始 `wordId` 和 `splitEvidence`。Layer 1 不包含中文 prompt、译文、TTS 或发布状态。
+配置 `--dubbing-config` 的双 PDF 任务，会在冻结英文和 MFA 对齐完成后自动运行 clause-stable v2 shadow。入口读取 `pipeline/segments_timed_en_corrected.json`，在 `pipeline/sentence-interpretation-v2/<identity>/` 保存不可变的 `anchor-manifest.json`、`english-source-package.json` 和 `receipt.json`。单元目标为约 6–8 秒；内部切点必须有分句标点或至少 0.35 秒词间停顿，并保留父句、原始 `wordId` 和 `splitEvidence`。Layer 1 不包含中文 prompt、译文、TTS 或发布状态。
 
 shadow receipt 的 `ready_for_model_translation` 只表示自动锚点结构干净；English Source Package 的 `candidate_ready_for_translation` 也只能用于 shadow 模型实验。生产 Layer 2 必须另外绑定 `sermon-english-source-review-v1` 人工收据：重用同一来源与全部已核实的原生成参数，并追加 `--sentence-interpretation-shadow --sentence-interpretation-english-review /absolute/path/english-source-review.json` 后重跑。
 
@@ -168,6 +180,8 @@ Layer 2 的每组耗时、恢复跑并行度和周投影诊断，按[周更运�
 此处是 Codex 执行流程约定，不表示现有 Supervisor 或 Scheduler 已接入图像工具。准备与本地合成不自动发起付费 API 调用，不自动上传或发送海报；ImageGen 阶段由 Codex 按工具与已有授权执行。工具不可用或 QA 未通过时，保留待完成状态与证据，不把页面发行完成等同于海报完成。
 
 ## 自动运行入口
+
+Drive 周更由监控写入触发文件，再由[周更驱动](weekly-auto-production.zh.md)处理。以下命令用于双 PDF。
 
 需要连同配音候选一起检查或顺序推进时，使用[周六统一入口](saturday-harness.zh.md)：默认只读，显式 `execute` 才调用现有生产阶段；不会自动替换当前定时任务。续租、超时、目录锁和远端结果核对见[执行保护与恢复](sermon-execution-harness.zh.md)。
 
@@ -245,6 +259,8 @@ Supervisor 的 generation 命令显式传入 Sol 6.1、high、阅读稿 provider
 
 ## 周六运行
 
+以下是 YouTube 归档与双 PDF 的调度顺序。Drive 周更另见[周更驱动](weekly-auto-production.zh.md)。
+
 1. Cloud Scheduler 在直播窗口内尝试把 canonical YouTube URL 写入 GCS state。
 2. Codex automation 在周六晚间周期性运行本地生产入口，并先从本地网络刷新同一份 GCS state；这是 Cloud Run 被 YouTube bot-check 阻断时的正式兜底。
 3. Supervisor 取得 GCS lease，避免多个生产实例重复执行。
@@ -317,25 +333,26 @@ export SERMON_YOUTUBE_COOKIES_FILE=/absolute/path/youtube.cookies.txt
 
 现在由 [`tools/ops/drive_upload_watch.py`](../tools/ops/drive_upload_watch.py) 检测上传，规则如下：
 
-- **时间。** LaunchAgent `org.sermonvideo.drive-upload-watch` 在周六 18:00（launchd `Weekday 6`）启动一个进程，每 60 秒加 0–5 秒抖动读一次，22:00 退出，一个窗口约 240 次请求。`RunAtLoad` 让登录或安装时补跑：窗口外立即退出；睡眠错过 18:00 时，launchd 在唤醒后补跑，窗口内照常轮询，22:00 后到当天午夜之间只读一次再发收尾消息。进程由 `caffeinate -i` 包住，窗口内不会闲置睡眠；合盖或断电仍会错过，需要时由用户执行 `sudo pmset repeat wakeorpoweron S 17:58:00`。
+- **时间。** LaunchAgent `org.sermonvideo.drive-upload-watch` 在周六 18:00（launchd `Weekday 6`）启动一个进程，每 60 秒加 0–5 秒抖动读一次，23:00 退出，一个窗口约 300 次请求。已上传各周的落盘时间在 19:22–20:42 之间（2026-12-12 那次 22:17 才到，靠当时延到 23:30 的窗口接住）；2026-12-15 用户定下每周默认 18:00–23:00，并且驱动受理本期触发文件、自动生产开工后，监控就提前收尾，不再空等到 23:00。`RunAtLoad` 让登录或安装时补跑：窗口外立即退出；睡眠错过 18:00 时，launchd 在唤醒后补跑，窗口内照常轮询，23:00 后到当天午夜之间只读一次再发收尾消息。进程由 `caffeinate -i` 包住，窗口内不会闲置睡眠；合盖或断电仍会错过，需要时由用户执行 `sudo pmset repeat wakeorpoweron S 17:58:00`。
 - **读取方式。** 匿名 HTTP GET 文件夹页面，解析内嵌的 `_DRIVE_ivd` 文件列表（文件 ID、名称、MIME、大小、两个毫秒时间戳），不用浏览器、不登录 Google、不读 cookies，也不需要 API key。
 - **判定规则。** 没见过的文件 ID 即为新文件，名称只作标签（「名称含 / 不含 `YYYYMMDD`」）。最早时间戳早于本周日 00:00 的文件静默记为基线；之后上传的文件即使在窗口开始前或进程启动前出现也会通知，窗口前上传的另标「窗口前已上传」。同一文件 ID 只通知一次，重启、补跑都不重发。
+- **开工即停。** 驱动 `weekly_auto.py pending` 把触发文件受理为 `status=accepted` 的 intake 收据（写在 `local.json` 的 `workRoot` 下 `artifacts/weekly-auto/drive-intake/<json_sha(文件 ID)>.json`）之后，监控下一轮就记下 `productionStarted` 和 `production_started` 观测并收尾退出，不再等到 23:00；`rejected`／`week_claimed` 不算开工，继续轮询到窗口结束。停的只是当周这个进程，LaunchAgent 保持加载，下周六 18:00 照常再起。推送到手机的消息不变，不会有额外的开工通知。
 - **通知。** Bark `POST https://api.day.app/push`，发到钥匙串里服务 `org.sermonvideo.drive-upload-watch` 下的每个设备 key（账户 `bark-iphone`、`bark-mac`），key 只在请求体里，不进 URL、日志或仓库。每条重试 3 次；`bark-mac` 没有送达或未配置时，非静默消息改用本机 `terminal-notifier`（没有则 `osascript`）。所有消息 `group=sermon-upload`：
 
   | 时机 | 标题 | Bark `level` |
   |---|---|---|
   | 进程开始 | 开始监控证道视频上传（含已配置的设备，缺 key 时注明） | `passive`，缺 key 时 `active` |
   | 发现新文件 | 证道视频已上传：文件名 · GB · 最早时间 PT · 名称标签，点开为 Drive 文件页 | `critical` + `volume=0`（忽略静音与专注模式、亮屏显示，但不响铃；需先开「重要警告」） |
-  | 22:00 仍没有新文件 | 本周未见新证道视频，列出文件夹现有文件 | `active` |
+  | 23:00 仍没有新文件 | 本周未见新证道视频，列出文件夹现有文件 | `active` |
   | 连续 3 次读取失败 / 之后恢复 | 证道视频检查失败 / 已恢复 | `timeSensitive` / `passive` |
 
   所有渠道都没送达时不记为已通知，下一次读取重发。
 
-  除 Bark 外，非静默消息（发现新文件、检查失败、22:00 未见新文件）还会用 Gmail SMTP 另发一封邮件：钥匙串服务同为 `org.sermonvideo.drive-upload-watch`，账户 `gmail-user` 存发件地址、`gmail-app` 存应用专用密码（Google 账号开启两步验证后生成），可选 `gmail-to` 改收件人（可写一个或多个地址，逗号或分号分隔；写了多个时同一封邮件投递到每个地址），默认发给发件人自己。主题前缀 `[证道视频监控]`，正文含文件信息与 Drive 链接，并带 `Importance: high` / `X-Priority: 1` 标准头（Outlook 等客户端会显示为高重要性；Gmail 的「重要」标记由算法判定，发件人无法通过 SMTP 设置，邮件也无法像 Bark 的 `critical` 那样绕过静音或专注模式）；邮件是独立的兜底与记录，不保证响，`passive` 消息（进程开始、恢复）不发。邮件失败只记录异常类型名，不记录地址和密码；Bark 与邮件都没送达时同样不记为已通知，下一次读取重发。邮件与 Bark 都成功时，按任一渠道送达即视为已通知。
+  除 Bark 外，非静默消息（发现新文件、检查失败、23:00 未见新文件）还会用 Gmail SMTP 另发一封邮件：钥匙串服务同为 `org.sermonvideo.drive-upload-watch`，账户 `gmail-user` 存发件地址、`gmail-app` 存应用专用密码（Google 账号开启两步验证后生成），可选 `gmail-to` 改收件人（可写一个或多个地址，逗号或分号分隔；写了多个时同一封邮件投递到每个地址），默认发给发件人自己。主题前缀 `[证道视频监控]`，正文含文件信息与 Drive 链接，并带 `Importance: high` / `X-Priority: 1` 标准头（Outlook 等客户端会显示为高重要性；Gmail 的「重要」标记由算法判定，发件人无法通过 SMTP 设置，邮件也无法像 Bark 的 `critical` 那样绕过静音或专注模式）；邮件是独立的兜底与记录，不保证响，`passive` 消息（进程开始、恢复）不发。邮件失败只记录异常类型名，不记录地址和密码；Bark 与邮件都没送达时同样不记为已通知，下一次读取重发。邮件与 Bark 都成功时，按任一渠道送达即视为已通知。
 
   发现新文件现在用 `level=critical` + `volume=0`：忽略静音和专注模式、亮屏显示，但铃声音量为 0。它要求先在手机设置里给 Bark 打开「重要警告」权限；未授权时这条推送可能投递失败，因此切换后要用 `test-push --critical` 确认手机确实收到，收不到就退回 `timeSensitive`（可加 `call=1` 重响 30 秒）。
 - **安装与检查。** 先存 key（会提示输入，不回显）：`security add-generic-password -s org.sermonvideo.drive-upload-watch -a bark-iphone -w`，Mac 再加 `-a bark-mac`；要开邮件兜底再加 `-a gmail-user`（Gmail 地址）和 `-a gmail-app`（应用专用密码），可选 `-a gmail-to` 改收件人。`python3 tools/ops/drive_upload_watch.py install` 把脚本复制到 `~/Library/Application Support/org.sermonvideo.drive-upload-watch/`（以 `/usr/bin/python3` 运行，不受本 checkout 切换分支影响）并加载 LaunchAgent；改代码后重新 `install`。`status` 显示加载状态、已存的 Bark 账户、邮件是否已配置、下次窗口、日志末尾，以及已安装副本是否与当前文件一致；`check` 只读一次文件夹并打印 JSON；`test-push` 向每个 key 和已配置的邮件通道各发一条测试（`--critical` 用发现文件同样的 critical + volume=0 形状），邮件已配置却没送达时退出码为 1；`uninstall` 卸载但保留状态。`run --now 2026-10-31T19:30 --no-push --state <临时路径>` 从指定时刻模拟窗口，只打印不推送。
-- **记录。** 同一目录下 `state.json`（已通知与基线文件、每个窗口的消息状态，版本 1）和 `observations.ndjson`（每个新文件的 ID、名称、大小、两个时间戳、首次看到时间与送达结果，以及每个窗口的收尾），供核对每周上传时间与 [H1](design/saturday-first-service-preparation.zh.md) 使用。旧 Claude 定时任务在新检查经过一个周六并行验证后停用。
+- **记录。** 同一目录下 `state.json`（已通知与基线文件、每个窗口的消息状态，版本 1）和 `observations.ndjson`（每个新文件的 ID、名称、大小、两个时间戳、首次看到时间与送达结果，以及每个窗口的收尾，开工即停时另有 `production_started`），供核对每周上传时间与 [H1](design/saturday-first-service-preparation.zh.md) 使用。旧 Claude 定时任务在新检查经过一个周六并行验证后停用。
 
 **每周记录**（抄自本机 `state.json` 与 `observations.ndjson`，云端读不到这两个文件）：
 
@@ -351,10 +368,10 @@ export SERMON_YOUTUBE_COOKIES_FILE=/absolute/path/youtube.cookies.txt
 2026-11-07 实跑暴露的三处边界：
 
 - **手机是否显示未验证。** 11-07 是 `critical` + `volume=0` 与 Gmail 兜底上线后的第一次实跑。`delivery` 为真只说明 Bark 服务端返回 `code=200`、SMTP 接受，手机是否真的弹出（需先在系统设置里给 Bark 开「重要警告」）没有人工确认；切换或怀疑时用 `test-push --critical` 确认并回写结果。
-- **开始时刻没有记录。** 18:00 机器没开机或没登录时，实际开始时间取决于登录时刻（11-07 是 18:25:52，窗口前的约 26 分钟没有轮询）。开始消息是 `passive`，正文固定写 18:00–22:00，`watch.log` 与 `state.json` 都不记开始时刻；这段空档靠启动后的第一次读取兜住，窗口内已经存在的文件不会漏。
-- **跨午夜不补读。** 22:00 后、当天午夜前登录会补读一次再收尾；跨过午夜再登录只剩 `outside the window`，既没有补读也没有「未见新文件」的收尾消息，需要手动 `check`。
+- **开始时刻没有记录。** 18:00 机器没开机或没登录时，实际开始时间取决于登录时刻（11-07 是 18:25:52，窗口前的约 26 分钟没有轮询）。开始消息是 `passive`，正文固定写 18:00–23:00，`watch.log` 与 `state.json` 都不记开始时刻；这段空档靠启动后的第一次读取兜住，窗口内已经存在的文件不会漏。
+- **跨午夜不补读。** 23:00 后、当天午夜前登录会补读一次再收尾；跨过午夜再登录只剩 `outside the window`，既没有补读也没有「未见新文件」的收尾消息，需要手动 `check`。
 
-2026-11-25 起，每个新文件除了通知，还会在同目录的 `triggers/` 下写一个触发文件（`<文件 ID>.json`，只写一次，不管通知有没有送达）。监控自己不读它；生产机上装了[周六自动开工](weekly-auto-production.zh.md)的驱动时，由驱动据此开工，来源的使用授权记录在 `config/weekly-sermon-auto.json`。
+2026-11-25 起，每个新文件除了通知，还会在同目录的 `triggers/` 下写一个触发文件（`<文件 ID>.json`，只写一次，不管通知有没有送达）。监控自己不读它；生产机上装了[周六自动开工](weekly-auto-production.zh.md)的驱动时，由驱动据此开工。来源授权记录在 `config/weekly-sermon-auto.json`，Google 上传与付费另按生产机上覆盖该周、该文件夹和项目的授权核对。
 
 边界：该检查只读，不下载视频，不写 GCS state，不建立 Layer 1 来源身份，自己也不启动任何生产阶段。检测到文件不等于确认它与周六直播或周日讲道同篇，也不等于确认可用于生产；要把它作为来源，须另行核实使用授权与来源署名，并按[四层合同](multilingual-production-interfaces.zh.md)从 Layer 1 开始绑定 source ID、URL、媒体哈希与时长。
 

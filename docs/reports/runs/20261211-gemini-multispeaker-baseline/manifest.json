@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-multispeaker-baseline",
+  "runs": [
+    {
+      "label": "report",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-multispeaker-20261211/report",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "report",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 246,
+      "truncated": false,
+      "sha256": "c870faa134f14edab7d16c4a649d827b828a453d3acab46c39abdeb9af240cc6",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 2668,
+      "truncated": false,
+      "sha256": "4da17056d74fb80b5146cb6613cb289ada41beddd5c507cad0bd372395662158",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 57,
+      "truncated": false,
+      "sha256": "d1907554c614561327ada1ea0127ef22eeba8d167467341bf4f890b1568f8b76",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

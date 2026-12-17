@@ -1,0 +1,49 @@
+{
+  "status": "passed",
+  "revision": "6bc924c9876d62f5a3ea2e58ee0c5109cb7c886e",
+  "auditFindingsCovered": {
+    "p1": 7,
+    "p2": 8
+  },
+  "python": {
+    "passed": 430,
+    "skipped": 1,
+    "passedSubtests": 2,
+    "wallSeconds": 115.59,
+    "skipReason": "optional existing-artifact SFA byte-parity fixture"
+  },
+  "node": {
+    "version": "22.23.5",
+    "passed": 31,
+    "failed": 0
+  },
+  "chrome": {
+    "scenarios": [
+      "Chrome tabs",
+      "Chrome account switch",
+      "Chrome two reviewers",
+      "Chrome reopen"
+    ],
+    "usedRealLocalHttpAndHtml": true,
+    "identities": "synthetic"
+  },
+  "additionalChecks": {
+    "twoProcessBudgetReservation": "passed",
+    "realThreeLocaleSetupPreflightRetry": "passed",
+    "unknownSecondDeployWithLostSelection": "passed"
+  },
+  "acceptance": {
+    "hostedGoogle": "not_run",
+    "twoMacsLiveMlx": "not_run",
+    "device": "not_run",
+    "productionPublish": "not_run"
+  },
+  "localEvidenceSha256": {
+    "verified-pytest.log": "df4adb736206a8bbcfc1b334f77891259cde15cfc76da01e460de9edb1ba9816",
+    "final-node.log": "fe1621e13057102dfe0e9627d470c9cc7b248d3039ba55e5f608e7a953bd61ef",
+    "final-chrome.log": "ccb7ad69f3d199f7e68e1a48d243e9778066e2c24b70a6c18f894fe7fbe85ae9",
+    "selection-recovery.log": "f7d618344af9292ddfb7681250c084f5027f863d31b128bb9964c163c514d0ef",
+    "budget-process-race.log": "f12e5146b72681ab9f5cf08cde52b55b5978fd09acb6a8f1cb95a6938b14654f",
+    "layer2-real-setup.log": "c92cc97efd859c6b0432883636356b64d302d4dc098501a5adcd91d2bb01a8e5"
+  }
+}

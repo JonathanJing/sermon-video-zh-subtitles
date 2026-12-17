@@ -1,0 +1,6 @@
+{
+  "revision": "907825ca86a8a520aad093cd6bdc53f8adb67493",
+  "action": "build",
+  "evidence": "46bd53871d28e097926c6518af296dd9d253b4a60a801c71ada23994d5492957",
+  "note": "Generic simulator build. Gate the current row and its selection trait on audio readiness."
+}

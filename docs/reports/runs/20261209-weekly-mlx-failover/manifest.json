@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261209-weekly-mlx-failover",
+  "runs": [
+    {
+      "label": "verified",
+      "source": "~/.codex/worktrees/mlx-failover/sermon-video-zh-subtitles/artifacts/mlx-failover-acceptance/verified",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "verified",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 254,
+      "truncated": false,
+      "sha256": "97b5fe14f7f245db8def8548024c9ae4d91a1317ae9e65ef8db6e91eef168d1f",
+      "redactions": {}
+    },
+    {
+      "run": "verified",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 5104,
+      "truncated": false,
+      "sha256": "d53eefda00df9dd700559f16d2c9590549071981752448012f1f7a209027ce59",
+      "redactions": {}
+    },
+    {
+      "run": "verified",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 323,
+      "truncated": false,
+      "sha256": "3019baa86d9b45b6b5f4637704ac3b0390c8932ddf7267c98b67973c4447193a",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

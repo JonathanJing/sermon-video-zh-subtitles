@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "sentence-first-outcome-v1",
+  "at": "2026-12-08T20:03:29+00:00",
+  "status": "track_ready_for_review",
+  "delivery": "four_layer_release",
+  "locale": "es",
+  "trackSeconds": 2098.38,
+  "ttsWallSeconds": 2209.8,
+  "realtime": 0.95,
+  "asrMean": null,
+  "startedAt": "2026-12-08T20:02:01+00:00",
+  "endedAt": "2026-12-08T20:03:29+00:00",
+  "published": false,
+  "reviewMp3": "artifacts/sentence-first-agent/20261206-christmas-podcast-es/review.mp3",
+  "reviewPlayer": {
+    "html": "artifacts/sentence-first-agent/20261206-christmas-podcast-es/review-player.html",
+    "rows": 620
+  },
+  "note": "track merged and scored; audio alignment and review materials done in the same pass"
+}

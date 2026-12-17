@@ -455,7 +455,7 @@ source_locked
 
 | 阶段 | 当前情况 | 固化做法 | 合并规则 |
 |---|---|---|---|
-| gpt-4o chunk ASR | chunk 串行请求 | `--asr-workers 4` 并发处理 `chunks_gpt4o/chunk_*.m4a` | 按 chunk index 排序写 `asr_gpt4o_chunks.json` |
+| reference chunk ASR（`gpt-transcribe`） | chunk 串行请求 | `--asr-workers 4` 并发处理 `chunks_reference/chunk_*.m4a` | 按 chunk index 排序写 `asr_reference_chunks.json` |
 | timing ASR 与 reference ASR | 先 reference ASR，再 whisper timing ASR | `source_clip.m4a` 生成后，两路 ASR 同时启动 | timing 产出 segments，reference 只用于纠错参考 |
 | 英文纠错 | correction window 串行 | `--correction-workers 3` 并发处理 window | 按 segment id 顺序合并，id 不匹配则回退原 ASR |
 | 中文翻译 | segment 串行 | `--translation-workers 4` 并发处理 segment 或小 batch | 按 segment id 合并，空译文或 id mismatch 失败 |

@@ -1,0 +1,276 @@
+{
+  "status": "completed",
+  "humanApproval": false,
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "cliVersion": "2.1.292 (Claude Code)",
+  "design": {
+    "cap": 16384,
+    "hashes": {
+      "english-source.json": "391cf4358d516d35029100ae02da1e6bb99e54a9cf6c22040db75e9c734e4296",
+      "established-terms.json": "b2087421d9bb1f3f089709926ae924502f591d52e5294caabbca4bdbe559b41d",
+      "revelation-jesus-is-just-20261108.json": "7a08604298c5ddb655cc5e7bf05004a21783538879c19ac18a61f75350c86077",
+      "sentences.jsonl": "7b7b76e41f2dbc0876f6d92a09710ba546562ad15494956e8bf074738cd0db2f",
+      "series-terminology.zh.md": "34abc26b21552bedf8970e06ef58b583cac631ed93c207994cf8abdb161d58b4",
+      "translate_parts.py": "4bca6800cca6688d420a2934f2210608bbe845fe2edef6c677b50adce7bfdda5"
+    },
+    "locale": "zh-Hans",
+    "order": [
+      "1A",
+      "1B",
+      "2B",
+      "2A",
+      "3B",
+      "3A",
+      "4A",
+      "4B"
+    ],
+    "page": "revelation-jesus-is-just-20261108",
+    "prompts": {
+      "1A": "40014f720dc45bd9943e72063dd99c0ec1f05b754e34a371e2a9dc72caea4d2d",
+      "1B": "74a965560c9755eee9f6b19324764c3c6a643ea90f7a9308505c7ca0b6bcfc8a",
+      "2A": "d63081f4f45f072f29494f9b21279c36c03a1e896f182fb9408a796a9def1417",
+      "2B": "76280fba9cb43789f6a031215b2adbf97cc82fffe43d728bc5220cc100393d3f",
+      "3A": "9d31c729612f3550d61154200e96f32fa488d048b7a42cc645b870e51952c344",
+      "3B": "aa76508a6c18ef72194e2c4ba7a5be13c4e1cd99df1e85e23e19170da1a89d6e",
+      "4A": "0b558cc5f92c76959f7c73968b292321069a5b43f928a9aec14939bfc3680b37",
+      "4B": "1fd48e4cffc4bf35b3c57d18b7311a12bca40688d38e39336baf9c62b85e2b3d"
+    },
+    "schema": "l2-dedup-v1",
+    "system": "5db26daf16b0db8c60383f9f407add0a773f13284d5796bfb5648c8b9d072796"
+  },
+  "calls": {
+    "1A": {
+      "apiMs": 54738,
+      "cacheWrite": 17980,
+      "cachedInputTokens": 0,
+      "inputTokens": 17982,
+      "model": "claude-opus-5-5",
+      "outputTokens": 7244,
+      "promptBytes": 51362,
+      "reasoningTokens": 651,
+      "responseSha256": "8c62a52fa93de9e88b7ae52b10debf2a5bb793da5a5b59606ed71612deaec41f",
+      "seconds": 55.386,
+      "totalTokens": 25226
+    },
+    "1B": {
+      "apiMs": 50201,
+      "cacheWrite": 5354,
+      "cachedInputTokens": 0,
+      "inputTokens": 5356,
+      "model": "claude-opus-5-5",
+      "outputTokens": 6762,
+      "promptBytes": 12755,
+      "reasoningTokens": 228,
+      "responseSha256": "58f2d6afc60124e597aa294d51991a82c33b622a08edd11c55a44473ee27bae6",
+      "seconds": 50.876,
+      "totalTokens": 12118
+    },
+    "2B": {
+      "apiMs": 97616,
+      "cacheWrite": 6277,
+      "cachedInputTokens": 0,
+      "inputTokens": 6279,
+      "model": "claude-opus-5-5",
+      "outputTokens": 12611,
+      "promptBytes": 15566,
+      "reasoningTokens": 4912,
+      "responseSha256": "3b9b587b05b38a0031758f17755ffc8402db11a475268e17602a50bbeccee236",
+      "seconds": 98.329,
+      "totalTokens": 18890
+    },
+    "2A": {
+      "apiMs": 98844,
+      "cacheWrite": 23153,
+      "cachedInputTokens": 0,
+      "inputTokens": 23155,
+      "model": "claude-opus-5-5",
+      "outputTokens": 12798,
+      "promptBytes": 67226,
+      "reasoningTokens": 5006,
+      "responseSha256": "81b82b77bbb1aaf1df31d5f5ac22ef042eed28a82eafaf507950c4b954738a5c",
+      "seconds": 99.666,
+      "totalTokens": 35953
+    },
+    "3B": {
+      "apiMs": 94562,
+      "cacheWrite": 5828,
+      "cachedInputTokens": 0,
+      "inputTokens": 5830,
+      "model": "claude-opus-5-5",
+      "outputTokens": 12165,
+      "promptBytes": 14211,
+      "reasoningTokens": 4781,
+      "responseSha256": "e9d8e98e482f1639bef0d84d79b5f9acc2361fb32cd17b81b4f19bb40c68b136",
+      "seconds": 95.23,
+      "totalTokens": 17995
+    },
+    "3A": {
+      "apiMs": 64516,
+      "cacheWrite": 20241,
+      "cachedInputTokens": 0,
+      "inputTokens": 20243,
+      "model": "claude-opus-5-5",
+      "outputTokens": 8044,
+      "promptBytes": 58189,
+      "reasoningTokens": 1084,
+      "responseSha256": "5ff862ea7016fd5ba75efd63cab62d3baecc6a91bba58ea61068c538696c5177",
+      "seconds": 65.11,
+      "totalTokens": 28287
+    },
+    "4A": {
+      "apiMs": 93406,
+      "cacheWrite": 21255,
+      "cachedInputTokens": 0,
+      "inputTokens": 21257,
+      "model": "claude-opus-5-5",
+      "outputTokens": 11918,
+      "promptBytes": 58877,
+      "reasoningTokens": 4890,
+      "responseSha256": "1635d6462302b9a64393f2f7d30176b6df0e2711430a87712e196c6fa0999708",
+      "seconds": 93.982,
+      "totalTokens": 33175
+    },
+    "4B": {
+      "apiMs": 61339,
+      "cacheWrite": 5927,
+      "cachedInputTokens": 0,
+      "inputTokens": 5929,
+      "model": "claude-opus-5-5",
+      "outputTokens": 7782,
+      "promptBytes": 14079,
+      "reasoningTokens": 783,
+      "responseSha256": "2b0d3693d7d25261dee616326adf83c5ee31b37a1be519df081a064c2650f1cd",
+      "seconds": 61.925,
+      "totalTokens": 13711
+    }
+  },
+  "totals": {
+    "A": {
+      "promptBytes": 235654,
+      "inputTokens": 82637,
+      "outputTokens": 40004,
+      "totalTokens": 122641,
+      "cachedInputTokens": 0,
+      "cacheWrite": 82629,
+      "seconds": 314.144,
+      "apiMs": 311504,
+      "digitDifferencesForInspection": [
+        "s0011",
+        "s0122",
+        "s0124",
+        "s0268",
+        "s0271",
+        "s0338",
+        "s0339",
+        "s0350",
+        "s0351",
+        "s0353",
+        "s0402",
+        "s0428"
+      ]
+    },
+    "B": {
+      "promptBytes": 56611,
+      "inputTokens": 23394,
+      "outputTokens": 39320,
+      "totalTokens": 62714,
+      "cachedInputTokens": 0,
+      "cacheWrite": 23386,
+      "seconds": 306.36,
+      "apiMs": 303718,
+      "digitDifferencesForInspection": [
+        "s0011",
+        "s0073",
+        "s0101",
+        "s0102",
+        "s0103",
+        "s0105",
+        "s0122",
+        "s0124",
+        "s0268",
+        "s0271",
+        "s0338",
+        "s0339",
+        "s0350",
+        "s0351",
+        "s0353",
+        "s0402"
+      ]
+    }
+  },
+  "blindPreferences": {
+    "1": {
+      "A": 10,
+      "B": 12,
+      "tie": 89,
+      "split": 0,
+      "oneOnly": 4,
+      "identical": 38
+    },
+    "2": {
+      "A": 14,
+      "B": 13,
+      "tie": 81,
+      "split": 0,
+      "oneOnly": 7,
+      "identical": 31
+    },
+    "3": {
+      "A": 10,
+      "B": 16,
+      "tie": 84,
+      "split": 0,
+      "oneOnly": 5,
+      "identical": 27
+    },
+    "4": {
+      "A": 15,
+      "B": 9,
+      "tie": 80,
+      "split": 0,
+      "oneOnly": 11,
+      "identical": 27
+    }
+  },
+  "consensusReasons": {
+    "A": {
+      "speech": 19,
+      "fidelity": 24,
+      "mixed": 4,
+      "terminology": 2
+    },
+    "B": {
+      "speech": 21,
+      "fidelity": 18,
+      "terminology": 7,
+      "mixed": 4
+    }
+  },
+  "reviewHashes": {
+    "review-1.tsv": "f6d31fdaaf97e84e83430d299c419ff905e73144742c72e88a59729c642ad0cb",
+    "second-1.tsv": "61600867c72c75a56b3333763265415fa124e04b124f107eb1d672d766a3d8da",
+    "blind-1.jsonl": "e9e7464c687c07534f5c31857a1b46acb68a2a264f3e98b14d06223cf20f3f3c",
+    "1.key": "7ffdb3beb19872da1c2a34cd1194d7460ec7cc1357628cafa7d0bfc06caa5fad",
+    "review-2.tsv": "2f6ba92265c2668db71a8fa4b8963c94d82ce99b56c373bd45f3b37f3665a3d5",
+    "second-2.tsv": "ebd51b62eeb627a55394b5fc0bff2a8bd091bf45fbe8700adf4fb3788fbf3a74",
+    "blind-2.jsonl": "d53bd940b8a64bbecb5059435a4b7c5fd4a07bfd173b6c4bf805202524f8b36f",
+    "2.key": "201c2384bab21f468a3646436660a34f1126365ecb104bd777a56ed18a96deac",
+    "review-3.tsv": "c28f2f68c6fb40dde701f8d81a3d850ddc2ee5acad8b2692dc2e33c6e18472b6",
+    "second-3.tsv": "576202cdadf22c24f1f505e6054202fc85dbf55b2d8abf6dd12986f94cdf63d5",
+    "blind-3.jsonl": "1438135875b7d27ac002bdc9b441436fbeb99cab1e8b4ffaccbcbd5a61bffd21",
+    "3.key": "5cca3584e2cab3ffa752c836260b155c7efb4fff672be709389e02465797190f",
+    "review-4.tsv": "3934cf5aefbb220f0a4dac378fcb71227cffa97f836421df8f7bdd59486c264f",
+    "second-4.tsv": "64292359dbf0f98562cd9c3c23eeb5ecbfc21506e4136cdf46865f3bf64d6176",
+    "blind-4.jsonl": "31c4b58f6047707a59ec2fcff8a84bb1ee014cf5bd9030015e8099b1d44aaa8d",
+    "4.key": "a817b353d9761c3ac1e60560300f9f7535ae54f60ac5a6e037764d726f184149"
+  },
+  "preferenceTotals": {
+    "A": 49,
+    "B": 50,
+    "tie": 334,
+    "split": 0,
+    "oneOnly": 27,
+    "identical": 123
+  }
+}

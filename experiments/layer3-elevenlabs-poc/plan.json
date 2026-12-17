@@ -1,0 +1,92 @@
+{
+  "schemaVersion": "layer3-elevenlabs-poc-plan-v1",
+  "frozenAt": "2026-12-08",
+  "provider": "elevenlabs",
+  "modelId": "eleven_v4",
+  "voiceId": "ahgwrSyiqPFKh4t8la1f",
+  "voiceType": "pvc_pending",
+  "seed": 42,
+  "outputFormat": "pcm_24000",
+  "speaker": {
+    "speakerId": "eric_geiger",
+    "displayName": "Eric Geiger"
+  },
+  "purpose": "Audition Eleven v4 against the frozen Layer 3 units; machine screens only, no release.",
+  "status": {
+    "productionEligible": false,
+    "humanApproval": false
+  },
+  "units": [
+    {
+      "id": "zh-u001",
+      "locale": "zh-Hans",
+      "variant": "primary",
+      "text": "看似失败的事，其实是耶稣在战胜我们的仇敌，因为他是那位胜过一切的。",
+      "targetTextSha256": "2bc897be609360c2e92a80901ec71a6839a8c5d5f74b70499deac5f0c0faa133"
+    },
+    {
+      "id": "zh-u005",
+      "locale": "zh-Hans",
+      "variant": "primary",
+      "text": "但下周我们讲到《启示录》第4章和第5章时，就会看到耶稣被称为犹大支派的狮子，",
+      "targetTextSha256": "cc82c5329e1b8e33471d69d5e85d9141494174f755c76a382b997126aee18654"
+    },
+    {
+      "id": "ko-u001",
+      "locale": "ko",
+      "variant": "primary",
+      "text": "패배처럼 보였던 것은 사실 예수가 우리의 원수를 이기고 있는 것이었습니다. 그는 모든 것을 이기는 분이기 때문입니다.",
+      "targetTextSha256": "274b1911702d41ca016e811f8e7329f749b67a31dd0f79ec6187035b3d2f3f7f"
+    },
+    {
+      "id": "es-u001",
+      "locale": "es",
+      "variant": "primary",
+      "text": "Lo que parecía una derrota era en realidad Jesús venciendo a nuestro enemigo, porque él es quien lo vence todo.",
+      "targetTextSha256": "c19ad66397a51981dae08348bfa96ce19b17e6368a51545abff21737c9b0b479"
+    },
+    {
+      "id": "vi-u001",
+      "locale": "vi",
+      "variant": "primary",
+      "text": "Điều tưởng như là một thất bại thực ra lại là Giê-su đang chiến thắng kẻ thù của chúng ta, vì Người là Đấng chiến thắng tất cả.",
+      "targetTextSha256": "3edff73e28cb923f89648df49faba4c22d09133e33f57ef0d15561ea363993dd"
+    },
+    {
+      "id": "zh-u001-repeat",
+      "locale": "zh-Hans",
+      "variant": "determinism_repeat",
+      "repeatOf": "zh-u001",
+      "text": "看似失败的事，其实是耶稣在战胜我们的仇敌，因为他是那位胜过一切的。",
+      "targetTextSha256": "2bc897be609360c2e92a80901ec71a6839a8c5d5f74b70499deac5f0c0faa133"
+    }
+  ],
+  "gates": {
+    "machine": [
+      "decode_ok",
+      "asr_content_similarity",
+      "wavlm_speaker_cosine",
+      "duration_delta"
+    ],
+    "human": [
+      "blind_audition_vs_qwen_sft"
+    ],
+    "note": "Machine screens are not listening approval; humanApproval stays false."
+  },
+  "voiceStatus": {
+    "observedAt": "2026-12-08",
+    "ttsAttempt": "HTTP 400 voice_not_fine_tuned",
+    "message": "Voice 'ahgwrSyiqPFKh4t8la1f' is not fine-tuned and cannot be used.",
+    "keyScope": [
+      "text_to_speech"
+    ],
+    "keyMissing": [
+      "voices_read",
+      "voices_write",
+      "user_read",
+      "models_read"
+    ],
+    "premadeVoiceProbe": "200 OK, 46080 PCM bytes for text 测试 with eleven_v4",
+    "note": "Voice is a Professional Voice Clone slot that has not finished fine-tuning; synthesis is rejected until training completes. Key is TTS-only, so voice state cannot be queried from here."
+  }
+}

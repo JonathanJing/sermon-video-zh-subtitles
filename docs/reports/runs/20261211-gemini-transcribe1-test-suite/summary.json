@@ -1,0 +1,311 @@
+{
+  "schemaVersion": "gemini-transcribe1-test-suite-v1",
+  "generatedAt": "2026-12-11",
+  "status": "experiment_only_no_production_change",
+  "model": {
+    "id": "gemini-transcribe-1",
+    "displayName": "Gemini Transcribe 1",
+    "inputTokenLimit": 1048576,
+    "outputTokenLimit": 262144,
+    "pricingUsdPerMillion": {
+      "audioInput": 1.25,
+      "textOutput": 7.5
+    },
+    "paidRequests": 4
+  },
+  "episodes": {
+    "2026-12-02": {
+      "audioSeconds": 2318.164,
+      "audioSha256Prefix": "1a61790511258f3a",
+      "approvedTokens": 7597,
+      "sentenceUnits": 582
+    },
+    "2026-11-08": {
+      "audioSeconds": 2147.051,
+      "audioSha256Prefix": "27946c1ffe33387c",
+      "approvedTokens": 6152,
+      "sentenceUnits": 460
+    }
+  },
+  "textWer": {
+    "2026-12-02": {
+      "gpt_transcribe_raw": {
+        "strict": 0.008951,
+        "production": 0.008951,
+        "edits": 68
+      },
+      "whisper_1_raw": {
+        "strict": 0.04765,
+        "production": 0.047519,
+        "edits": 362
+      },
+      "cohere_verbatim": {
+        "strict": 0.074371,
+        "production": 0.058181,
+        "edits": 565
+      },
+      "cohere_clean": {
+        "strict": 0.061867,
+        "production": 0.061472,
+        "edits": 470
+      },
+      "gemini_auto": {
+        "strict": 0.090825,
+        "production": 0.076214,
+        "edits": 690
+      },
+      "gemini_pinned_en_us": {
+        "strict": 0.095432,
+        "production": 0.081348,
+        "edits": 725
+      }
+    },
+    "2026-11-08": {
+      "gpt_4o_transcribe_raw": {
+        "strict": 0.004551,
+        "production": 0.004543,
+        "edits": 28
+      },
+      "gemini_auto": {
+        "strict": 0.031047,
+        "production": 0.027093,
+        "edits": 191
+      },
+      "gemini_pinned_en_us": {
+        "strict": 0.029421,
+        "production": 0.02547,
+        "edits": 181
+      }
+    }
+  },
+  "wordTiming": {
+    "whisperxReference": {
+      "episode": "2026-12-02",
+      "gemini": {
+        "p50": 0.026,
+        "p90": 0.227,
+        "p95": 0.365,
+        "within01": 0.815,
+        "within02": 0.886,
+        "matched": 7400
+      },
+      "productionWhisper1": {
+        "p50": 0.04,
+        "p90": 0.203,
+        "p95": 0.306
+      },
+      "cohereFa": {
+        "p50": 0.031,
+        "p90": 0.08,
+        "p95": 0.144
+      }
+    },
+    "mfaReference": {
+      "episode": "2026-11-08",
+      "comparableWords": 5080,
+      "productionWhisper1": {
+        "p50": 0.055,
+        "p90": 0.19,
+        "p95": 0.235,
+        "within01": 0.723,
+        "within02": 0.914
+      },
+      "whisperx": {
+        "p50": 0.033,
+        "p90": 0.073,
+        "p95": 0.103,
+        "within01": 0.946,
+        "within02": 0.981
+      },
+      "cohereFa": {
+        "p50": 0.01,
+        "p90": 0.03,
+        "p95": 0.055,
+        "within01": 0.979,
+        "within02": 0.993
+      },
+      "gemini": {
+        "p50": 0.05,
+        "p90": 0.155,
+        "p95": 0.225,
+        "within01": 0.798,
+        "within02": 0.94,
+        "matched": 4998,
+        "signedMidMean": 0.0662,
+        "signedEndMean": 0.0872
+      }
+    },
+    "structure": {
+      "adjacentGapUnder5ms": 0.977,
+      "wordDurationCoverage": 0.957,
+      "whisperxCoverage": 0.621,
+      "productionWhisper1Coverage": 0.857,
+      "maxAbsorbedPauseSeconds": 1.64
+    },
+    "sentenceEdges": {
+      "2026-12-02": {
+        "geminiStart": {
+          "p50": 0.051,
+          "p95": 0.661,
+          "within02": 0.775
+        },
+        "geminiEnd": {
+          "p50": 0.148,
+          "p95": 0.963,
+          "within02": 0.582
+        }
+      },
+      "2026-11-08": {
+        "geminiStart": {
+          "p50": 0.03,
+          "p95": 0.18,
+          "within02": 0.966
+        },
+        "geminiEnd": {
+          "p50": 0.19,
+          "p95": 0.993,
+          "within02": 0.515
+        }
+      }
+    }
+  },
+  "sentenceBreaks": {
+    "2026-12-02": {
+      "gpt_transcribe": {
+        "sentences": 514,
+        "avgWords": 14.78,
+        "precision": 0.996,
+        "recall": 0.88
+      },
+      "whisper_1": {
+        "sentences": 634,
+        "avgWords": 11.79,
+        "precision": 0.794,
+        "recall": 0.872
+      },
+      "gemini": {
+        "sentences": 590,
+        "avgWords": 13.54,
+        "precision": 0.844,
+        "recall": 0.824
+      },
+      "geminiTimed": {
+        "startWithin1s": 0.856,
+        "endWithin1s": 0.857,
+        "endP50": 0.14,
+        "endP95": 0.68
+      }
+    },
+    "2026-11-08": {
+      "gpt_4o_transcribe": {
+        "sentences": 443,
+        "avgWords": 13.89,
+        "precision": 0.991,
+        "recall": 0.952
+      },
+      "gemini": {
+        "sentences": 474,
+        "avgWords": 13.11,
+        "precision": 0.893,
+        "recall": 0.913
+      },
+      "geminiTimed": {
+        "startWithin1s": 0.906,
+        "endWithin1s": 0.833,
+        "endP50": 0.19,
+        "endP95": 0.778
+      }
+    }
+  },
+  "geminiOnlyLayer1": {
+    "episode": "2026-11-08",
+    "runDirectory": "artifacts/sentence-first-agent/20261211-gemini-l1",
+    "sentences": 474,
+    "words": 6208,
+    "audioSeconds": 2147.051,
+    "meanWordsPerSentence": 13.11,
+    "trim": {
+      "medianSeconds": 0.03,
+      "p95Seconds": 1.32,
+      "overHalfSecondShare": 0.192
+    },
+    "flags": {
+      "boundary": 56,
+      "number": 52,
+      "long": 8
+    },
+    "buildSeconds": 0.7,
+    "transcriptionSeconds": 16.09,
+    "transcriptionRtfx": 133.4,
+    "reviewPage": {
+      "production": "20261211-gemini-l1",
+      "gate": "l1.english-review",
+      "rehearsal": true,
+      "humanApproval": false,
+      "url": "http://127.0.0.1:8460/english.html?production=20261211-gemini-l1&gate=l1.english-review"
+    }
+  },
+  "timingComparison": {
+    "audioSeconds": 2147.051,
+    "productionSeconds": 395.8,
+    "productionBreakdownSeconds": {
+      "paidText": 196,
+      "cohereAsr": 71,
+      "cohereAlignment": 128,
+      "rows": 1
+    },
+    "geminiSeconds": 16.8,
+    "speedup": 23.6,
+    "productionSecondsPerAudioMinute": 11.1,
+    "geminiSecondsPerAudioMinute": 0.47,
+    "productionCostUsd": 1.96,
+    "geminiCostUsd": 0.1256
+  },
+  "cost": {
+    "calls": [
+      {
+        "run": "2026-12-02 auto",
+        "audioTokens": 57955,
+        "outputTokens": 10296,
+        "usd": 0.1497
+      },
+      {
+        "run": "2026-12-02 pinned",
+        "audioTokens": 57955,
+        "outputTokens": 10338,
+        "usd": 0.15
+      },
+      {
+        "run": "2026-11-08 auto",
+        "audioTokens": 53677,
+        "outputTokens": 7798,
+        "usd": 0.1256
+      },
+      {
+        "run": "2026-11-08 pinned",
+        "audioTokens": 53677,
+        "outputTokens": 7776,
+        "usd": 0.1254
+      }
+    ],
+    "smokeUsdApprox": 0.01,
+    "totalUsdApprox": 0.56
+  },
+  "evidence": {
+    "experimentReadme": "experiments/gemini-transcribe1-ab/README.zh.md",
+    "decisionDoc": "docs/gemini-transcribe1-layer1-ab.zh.md",
+    "reports": [
+      "docs/reports/runs/20261210-gemini-transcribe1-ab/INDEX.md",
+      "docs/reports/runs/20261211-gemini-l1-rehearsal/INDEX.md",
+      "docs/reports/runs/20261211-gemini-transcribe1-test-suite/INDEX.md"
+    ],
+    "commits": [
+      "a6cd71fd8",
+      "ebea1c6bb",
+      "0107735b7",
+      "be9bca699",
+      "bdc65aa82",
+      "85bc4544b"
+    ]
+  }
+}

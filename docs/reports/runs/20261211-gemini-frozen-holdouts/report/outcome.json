@@ -1,0 +1,10 @@
+{
+  "status": "completed_below_95pct_target",
+  "exitCode": 0,
+  "startedAt": "2026-12-11T21:55:03Z",
+  "endedAt": "2026-12-11T22:01:54.977+00:00",
+  "qualityTargetMet": false,
+  "humanApproval": false,
+  "productionEligible": false,
+  "translationEligible": false
+}

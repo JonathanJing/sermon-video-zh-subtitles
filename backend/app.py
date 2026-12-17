@@ -739,8 +739,6 @@ class ApiHandler(BaseHTTPRequestHandler):
             ("en_correction_model", "--en-correction-model"),
             ("referenceModel", "--reference-model"),
             ("reference_model", "--reference-model"),
-            ("gpt4oModel", "--reference-model"),
-            ("gpt4o_model", "--reference-model"),
             ("timingModel", "--timing-model"),
             ("timing_model", "--timing-model"),
             ("outputMode", "--output-mode"),

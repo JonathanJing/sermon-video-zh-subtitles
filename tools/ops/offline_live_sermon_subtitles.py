@@ -33,7 +33,7 @@ if str(REPO_ROOT) not in sys.path:
 from backend.cloud import access_secret as cloud_access_secret
 
 DEFAULT_LANGS = ["en-orig", "en"]
-DEFAULT_ASR_MODEL = "gpt-4o-transcribe"
+DEFAULT_ASR_MODEL = "gpt-transcribe"
 FORBIDDEN_ASR_MODEL = "gpt-realtime-translate"
 MAX_ASR_CHUNK_SECONDS = 600
 OPENAI_TRANSCRIPTIONS_URL = "https://api.openai.com/v1/audio/transcriptions"
@@ -322,10 +322,10 @@ def validate_asr_model(model: str) -> None:
     if model == FORBIDDEN_ASR_MODEL:
         raise SystemExit(
             "Offline no-caption ASR fallback must not use gpt-realtime-translate; "
-            "use gpt-4o-transcribe."
+            "use gpt-transcribe."
         )
     if model != DEFAULT_ASR_MODEL:
-        raise SystemExit("Offline no-caption ASR fallback must use gpt-4o-transcribe.")
+        raise SystemExit("Offline no-caption ASR fallback must use gpt-transcribe.")
 
 
 def validate_secret_resource_name(value: str) -> None:
@@ -731,9 +731,9 @@ def transcription_request_fields(model: str) -> list[tuple[str, str]]:
 
 
 def transcription_response_format(model: str) -> str:
-    # The current gpt-4o transcription endpoint rejects verbose_json; json returns
-    # the transcript text, which we convert into a single timed cue.
-    if model.startswith(("gpt-4o-transcribe", "gpt-4o-mini-transcribe")):
+    # gpt-transcribe returns json (the transcript text), which we convert into a
+    # single timed cue; it does not return verbose_json segments.
+    if model in ("gpt-transcribe", "gpt-live-transcribe"):
         return "json"
     return "verbose_json"
 

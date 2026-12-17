@@ -53,7 +53,7 @@ class PromoteSundayManifestTest(unittest.TestCase):
         self.assertEqual(promoted["generationMode"], "youtube-live-archive")
         self.assertEqual(promoted["publishedManifest"], "gs://bucket/sundays/2026-06-28/cloud-manifest.json")
         self.assertEqual(promoted["models"]["realtimeDraft"], "gpt-realtime-translate")
-        self.assertEqual(promoted["models"]["offlineAsr"], "gpt-4o-transcribe")
+        self.assertEqual(promoted["models"]["offlineAsr"], "gpt-transcribe")
         self.assertEqual(promoted["models"]["offlineTranslation"], "gpt-5.4-mini")
         self.assertEqual(promoted["models"]["stableCorrection"], "gpt-5.4-mini")
         self.assertEqual(promoted["readiness"]["state"], "published")

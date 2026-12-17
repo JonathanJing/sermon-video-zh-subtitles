@@ -1,0 +1,72 @@
+{
+  "route": {
+    "production": "20261212-sermon",
+    "saturday": "2026-12-12",
+    "frozen": false,
+    "route": "gemini-transcribe-1",
+    "languageCodes": [
+      "en-US"
+    ],
+    "timing": "gemini_native_word_offsets",
+    "englishReviewRequired": true,
+    "perRequestCapUsd": 3.2768,
+    "weeklyCapUsd": 4.153215,
+    "budgetWeek": "2026-W50",
+    "committedMicrousd": 876415,
+    "reserveMicrousd": 3276800,
+    "budgetAvailableNow": true
+  },
+  "afterCommit": "806a530a86374d980a062e13d5c23ccb6bfb5709",
+  "reviewAPI": 200,
+  "driverExit": 0,
+  "cloudCycles": 2,
+  "cloudIntervalSeconds": 16.34,
+  "googleLedgerChanged": false,
+  "newUploads": 0,
+  "productionStarted": false,
+  "recordHashesUnchanged": true,
+  "triggerHashesUnchanged": true,
+  "localSettingsUnchanged": true,
+  "endedAt": "2026-12-12T01:00:01+00:00",
+  "status": "entrypoints_deployed_legacy_failure_reproduced",
+  "featureCommit": "c3ceac4ea800de3b614e3d61a7b2e76059e0f9f0",
+  "tests": {
+    "integration": {
+      "passed": 523,
+      "skipped": 5,
+      "failed": 0
+    },
+    "deployment": {
+      "passed": 419,
+      "skipped": 0,
+      "failed": 1
+    },
+    "feature-final": {
+      "passed": 191,
+      "skipped": 0,
+      "failed": 0
+    },
+    "pin-final": {
+      "passed": 65,
+      "skipped": 0,
+      "failed": 0
+    },
+    "source-handoff": {
+      "passed": 111,
+      "skipped": 0,
+      "failed": 0
+    },
+    "pin-handoff": {
+      "passed": 111,
+      "skipped": 0,
+      "failed": 0
+    }
+  },
+  "matchingRouteReads": 3,
+  "nextWeekRoute": "legacy",
+  "newPaidCalls": 0,
+  "realSermon": "not_run",
+  "humanApproval": false,
+  "productionDocsChecked": 15,
+  "featureDocsChecked": 16
+}

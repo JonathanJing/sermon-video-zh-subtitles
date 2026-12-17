@@ -64,7 +64,7 @@ def validate_server_realtime_contract() -> dict[str, Any]:
         "failedChecks": [check["name"] for check in failed],
         "models": {
             "realtimeDraft": "gpt-realtime-translate",
-            "inputTranscriptFallback": "gpt-4o-transcribe",
+            "inputTranscriptFallback": "gpt-transcribe",
         },
         "path": "youtube live/authorized audio -> server media worker -> gpt-realtime-translate -> backend session events -> public caption SSE",
         "apiKeyMaterialIncluded": False,
@@ -197,13 +197,13 @@ def check_media_worker_model_policy() -> dict[str, Any]:
             "gpt-realtime-translate",
             "es",
         ),
-        "allowsGpt4oTranscribeFallback": returns_ok(
+        "allowsGptTranscribeFallback": returns_ok(
             realtime_media_worker.validate_input_transcript_fallback_model,
-            "gpt-4o-transcribe",
+            "gpt-transcribe",
         ),
         "rejectsWrongFallbackModel": raises_system_exit(
             realtime_media_worker.validate_input_transcript_fallback_model,
-            "gpt-4o-mini-transcribe",
+            "whisper-1",
         ),
     }
     return {

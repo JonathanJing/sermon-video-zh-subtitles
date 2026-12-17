@@ -1,0 +1,11 @@
+{
+  "status": "completed_offline_development_replay",
+  "exitCode": 0,
+  "startedAt": "2026-12-11T22:19:38Z",
+  "endedAt": "2026-12-11T22:36:23.978+00:00",
+  "fixedCohortTargetMet": true,
+  "newHoldout": false,
+  "humanApproval": false,
+  "productionEligible": false,
+  "translationEligible": false
+}

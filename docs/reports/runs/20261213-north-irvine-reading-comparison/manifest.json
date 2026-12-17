@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261213-north-irvine-reading-comparison",
+  "runs": [
+    {
+      "label": "aggregate",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/live-reading-drafts/20261213-north-irvine/work/aggregate",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "aggregate",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 223,
+      "truncated": false,
+      "sha256": "9ca823c79a71d7bdeaf93faa5c4af7809a91d1204afbc4152d1fc80d920b9149",
+      "redactions": {}
+    },
+    {
+      "run": "aggregate",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 2423,
+      "truncated": false,
+      "sha256": "7cf837cb3dd74bb7ef2a31542fd3d0252efb5e7bee72488bbafa9f9c6ac2277b",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

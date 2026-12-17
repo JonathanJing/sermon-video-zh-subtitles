@@ -1,0 +1,9 @@
+{
+  "status": "completed_candidate_only",
+  "exitCode": 0,
+  "startedAt": "2026-12-11T21:11:57.935+00:00",
+  "endedAt": "2026-12-11T21:22:22.587+00:00",
+  "humanApproval": false,
+  "productionEligible": false,
+  "timingBasis": "first waveform diagnostic source creation to final comparison page write, includes edits between replays"
+}

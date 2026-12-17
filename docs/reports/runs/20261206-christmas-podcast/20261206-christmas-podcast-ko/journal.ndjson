@@ -1,0 +1,12 @@
+{"at": "2026-12-08T17:41:32+00:00", "stage": "l2.consistency", "event": "started", "hostId": "host-2fba66148734", "pid": 34185}
+{"at": "2026-12-08T17:41:32+00:00", "stage": "l2.consistency", "event": "finished", "hostId": "host-2fba66148734", "pid": 34185}
+{"at": "2026-12-08T18:54:57+00:00", "stage": "l1.preflight", "event": "started", "hostId": "host-2fba66148734", "pid": 6219}
+{"at": "2026-12-08T18:54:57+00:00", "stage": "l1.preflight", "event": "finished", "hostId": "host-2fba66148734", "pid": 6219}
+{"at": "2026-12-08T18:54:59+00:00", "stage": "l1.preflight", "event": "started", "hostId": "host-2fba66148734", "pid": 6288}
+{"at": "2026-12-08T18:54:59+00:00", "stage": "l1.preflight", "event": "finished", "hostId": "host-2fba66148734", "pid": 6288}
+{"at": "2026-12-08T19:24:03+00:00", "stage": "l3.finish", "event": "started", "hostId": "host-2fba66148734", "pid": 27282}
+{"at": "2026-12-08T19:25:36+00:00", "stage": "l3.finish", "event": "finished", "hostId": "host-2fba66148734", "pid": 27282}
+{"at": "2026-12-08T19:25:36+00:00", "stage": "l3.finish", "event": "started", "hostId": "host-2fba66148734", "pid": 28502}
+{"at": "2026-12-08T19:25:46+00:00", "stage": "l3.finish", "event": "finished", "hostId": "host-2fba66148734", "pid": 28502}
+{"at": "2026-12-08T20:03:43.477226+00:00", "stage": "l3.review.ko", "event": "waiting", "hostId": "host-2fba66148734", "pid": 53470, "waitingOn": "user track review"}
+{"at": "2026-12-08T20:08:50.781518+00:00", "stage": "l3.review.ko", "event": "resumed", "hostId": "host-2fba66148734", "pid": 56221}

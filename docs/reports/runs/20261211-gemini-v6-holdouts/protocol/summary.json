@@ -1,0 +1,269 @@
+{
+  "commit": "2c275a2d03b5641d6301f4712977c4647e77b7ff",
+  "baseline": "2b444a8a81e18ec32accfd939e34d068021e739b",
+  "code": {
+    "packages/production/src/tongxing_production/source/gemini_layer1.py": "3651bcee4b2ccc41ce380b1ca2ebdcf6150323323d4ee5d58a121f458ee293e8",
+    "v2/gemini_layer1.py": "85862fa5592787cb29e4993185d6e067ea573710068f94e1b87a607f38b372d0",
+    "packages/production/src/tongxing_production/source/gemini_word_edges.py": "84fd002180fa8560bbf5fe08ca9543f166d6d0e1dcffe26522798741f8f7965c",
+    "v2/gemini_word_edges.py": "c6221a0907591b95901d667a2684d8e031439aace1ac0ac3406f8fb5dd8daaec",
+    "packages/production/src/tongxing_production/source/english_boundaries.py": "2142d82e6f46514d19942384a6f2b4eebb223f59ad5b8c134805e487d8056ba2",
+    "v2/english_boundaries.py": "2142d82e6f46514d19942384a6f2b4eebb223f59ad5b8c134805e487d8056ba2",
+    "experiments/gemini-transcribe1-ab/audit_layer1.py": "6dfb9df863279a5e7ff83a8e448b4a93c510c7c1c4fc5ed09b02c7daec2103e6",
+    "experiments/gemini-transcribe1-ab/audit_weekly.py": "67d3d643857ebfbe38f9265f8cd6facddbc91a98dc286186d12838369356731e",
+    "experiments/gemini-transcribe1-ab/compare_layer1_edges.py": "2c950fc773c2e7ba8f400fa81130583d2db3253ebbfcc8544ac044d04567431a",
+    "experiments/gemini-transcribe1-ab/listen_layer1.py": "15d5d84d68afb58ff9bd6ebfc124b0bfcb180beaa71108e69fb0a1d8dd99b0cb",
+    "experiments/gemini-transcribe1-ab/replay_layer1.py": "3602ad665ead123c96078d5ecda6074fb967e4f00e4916c3c856bcd1b970d7b2",
+    "experiments/gemini-transcribe1-ab/fastwer.py": "366d436efb7a69075477ca5a2580402cf34d8cff8a86180f2e1730592c764513",
+    "experiments/gemini-transcribe1-ab/three_way_gemini.py": "971442276432a564d5547abfb35f9f8814c2c6281c320f2eb3d07e2caef7755a",
+    "experiments/gemini-transcribe1-ab/wer_text.py": "c17882b5dafcbb413415799507aeda4723ca12381fa4e1349157f061c8611d8b",
+    "experiments/sentence-first-agent/l1_review_rows.py": "d9cd71314a17348a4bb01b83c1b78708a6b0014b4077821d2a5c6f3fc55c9a8d",
+    "tools/ops/weekly_auto.py": "2b938742dea0e88ed4382d4ed373498dd9299178fc34ace8526595cb17da4e14",
+    "experiments/cohere-transcribe2-ab/variants.py": "54148242ff6accf0cc4087e0ba82d52d039f444352d7cc1a94e1c078bb5bc43c",
+    "packages/production/src/tongxing_production/source/gemini_transport.py": "71b7969e6d728cd34c09ca5a8f89f78a380699113db5ee13e27edd84d6e2b382",
+    "v2/gemini_transport.py": "71b7969e6d728cd34c09ca5a8f89f78a380699113db5ee13e27edd84d6e2b382",
+    "docs/reports/runs/20261206-christmas-podcast/20261206-christmas-podcast-publish/baseline/baseline-receipt.json": "0fcff79cb05949da406ab96bcc74cf49ed86f00164415323ce9c3c8276cd1266"
+  },
+  "developmentFreezeSha256": "16c6a866198c30a3b5a9613b13c4b517d780f11dbbb463695be16b36ae3f00af",
+  "historical": [
+    {
+      "episode": "2026-10-25",
+      "page": "revelation-jesus-wins-20261025",
+      "sourceIdentity": "199e4b86e58c6456c462b41e359e72f3ccc61ad59bd78e296e8e8a8717504d35",
+      "sourceMedia": "beee2df229ddac5a6fd7652953c2042ecdcca3f2eb69112db54ff19e1dcc25a4",
+      "landmarks": "6cc0ece96120a5825300ef4cbb3a1ffe15dc4c079a86aefde11ff95242c42ab4",
+      "publishedWindow": [
+        0,
+        1853.056
+      ],
+      "verifiedFiles": 11,
+      "verifiedBindingsSha256": "0037aa0c8a1a7fb5b10fdd578d606dcc05750f87897ee94183533ccc7e5d823a",
+      "englishReferenceSha256": "2f4c08da62e50a4417e7160ca3cfe1810832605c3ce6224d0cc296f409ac49df",
+      "units": 447,
+      "englishReview": "no_separate_english_review",
+      "clock": "historical_mlx_whisper_not_available",
+      "sourceMediaPresent": false
+    },
+    {
+      "episode": "2026-11-01",
+      "page": "revelation-jesus-marks-his-own-20261101",
+      "sourceIdentity": "86acc52182afe0eaa7846d4ac7c3731a0f4c7c16272ff83429b7b34a8915e325",
+      "sourceMedia": "0ea77e47745e89eafb0fb2e5ae654dfae27f6015395056ecb0797085e11b5341",
+      "landmarks": "712acb3716605e158ab6f9877c1d6bb33c9eb4a5238218fc83546361f5312b02",
+      "publishedWindow": [
+        0,
+        2019.370667
+      ],
+      "verifiedFiles": 11,
+      "verifiedBindingsSha256": "4167c399b42d3d98ff05c5b8c06a6176e41c8ec88b0cfacefca8bddc68cfe4ed",
+      "englishReferenceSha256": "581edcc06c6ceb7ec56fe6da98bcaad03098701cdb9cb795f07a4f5849fe2c6e",
+      "units": 477,
+      "englishReview": "historically_reviewed_text",
+      "clock": "historical_mlx_whisper_not_available",
+      "sourceMediaPresent": false
+    }
+  ],
+  "publicSources": [
+    {
+      "source": {
+        "sourceId": "youtube-4gcPgvARNaM",
+        "date": "2026-10-25",
+        "windowStart": 1114.0,
+        "windowEnd": 2975.0,
+        "mediaSha256": "516c9813046dd2dad7a0ab18dffa7d7524a986551aa3ac1e8866fd7e9b0c1d8f",
+        "sourceUrlHash": "52f7fcc56adfad1a7e7f41348e952ea880426bf1829cd6123495bcccd9ba2272"
+      },
+      "url": "https://www.youtube.com/watch?v=4gcPgvARNaM",
+      "frames": 29776000,
+      "seconds": 1861.0,
+      "clipSha256": "94e14afad13744a197b3ed2fb1eb6c0a7d4bd0506f8cee6d21b4c6d6087effda",
+      "mediaBytes": 53636692,
+      "mediaSeconds": 3316.506122,
+      "captionSha256": "452a4c44a049ba1015d530b4c02d7dbc85bd0d1062d6e68c149c57c647a9e8b8",
+      "audioFileBytes": 59552078,
+      "publicRecording": "different_from_historical_release",
+      "landmarkChecks": [
+        {
+          "media": "516c9813046dd2dad7a0ab18dffa7d7524a986551aa3ac1e8866fd7e9b0c1d8f",
+          "source": "beee2df229ddac5a6fd7652953c2042ecdcca3f2eb69112db54ff19e1dcc25a4",
+          "windows30s": 62,
+          "offsetSeconds": 1113.568,
+          "windowsWith50VotesAtOffset": 3,
+          "peakVotesAtOffset": 1255
+        },
+        {
+          "media": "f4091fd2779f0350643f8694fa572ee9d8a4017a9bdec848b40aee7bcdb713be",
+          "source": "beee2df229ddac5a6fd7652953c2042ecdcca3f2eb69112db54ff19e1dcc25a4",
+          "windows30s": 62,
+          "offsetSeconds": 24.16,
+          "windowsWith50VotesAtOffset": 3,
+          "peakVotesAtOffset": 1134
+        }
+      ]
+    },
+    {
+      "source": {
+        "sourceId": "youtube-6b2IF9iLGUw",
+        "date": "2026-11-01",
+        "windowStart": 973.5,
+        "windowEnd": 2733.5,
+        "mediaSha256": "85d5c8f44263d1a4af9c5e172f9e39bf088fcb591c77d1f8dacadaf4437764d1",
+        "sourceUrlHash": "2b01999d21ac199d3233819bfa76992cced9452355aede92bdbbe3cac5ad1033"
+      },
+      "url": "https://www.youtube.com/watch?v=6b2IF9iLGUw",
+      "frames": 28160000,
+      "seconds": 1760.0,
+      "clipSha256": "76f0ab27f85f9e3ad53986c9c246f24b407f724caccb7c415e5afb826d7a2ba4",
+      "mediaBytes": 50568866,
+      "mediaSeconds": 3110.141,
+      "captionSha256": "b2502d8e0828e371b8c017ea923c25e69b845e29ece7a52c9913baceea2485b0",
+      "audioFileBytes": 56320078,
+      "publicRecording": "different_from_historical_release",
+      "landmarkChecks": [
+        {
+          "media": "85d5c8f44263d1a4af9c5e172f9e39bf088fcb591c77d1f8dacadaf4437764d1",
+          "source": "0ea77e47745e89eafb0fb2e5ae654dfae27f6015395056ecb0797085e11b5341",
+          "windows30s": 68,
+          "offsetSeconds": 721.536,
+          "windowsWith50VotesAtOffset": 0,
+          "peakVotesAtOffset": 6
+        },
+        {
+          "media": "e0b797e606dcaf4b7687fe20057a072bfcf845aad913730aaf915c1b39f68111",
+          "source": "0ea77e47745e89eafb0fb2e5ae654dfae27f6015395056ecb0797085e11b5341",
+          "windows30s": 68,
+          "offsetSeconds": 18.496,
+          "windowsWith50VotesAtOffset": 0,
+          "peakVotesAtOffset": 10
+        }
+      ]
+    }
+  ],
+  "helpers": {
+    "readslots.py": "53c43a9a45ee636d5dae2d2f651d237fb0d70e5b9904bfd2422bd975bf5c0396",
+    "proxy.py": "1fd48f907241b9f56c1faacf59b4c4641213b82b934ecd52744a9603dc87a7e4",
+    "freeze6.py": "fa840d8b9de41cb66b728f2bc45d4447108beb4d6228aa8a4de8e51eb34575cf",
+    "protocol6.py": "4ab80e14af56b106409e01af15589d9eb6fda3170d3f5be868ec664eabf42f3b",
+    "inputs.json": "207358a78537052f54c4456ccf53fca707034796f5c5cef612c9c149363b0c8c"
+  },
+  "frozenAt": "2026-12-11T23:47:22.181+00:00",
+  "policy": "gemini-verbatim-clauses-v6",
+  "model": "gemini-transcribe-1",
+  "order": [
+    "2026-10-25",
+    "2026-11-01"
+  ],
+  "captionInventory": [
+    {
+      "words": 5453,
+      "markers": 6,
+      "sentenceEnds": 375,
+      "multiwordSpans": 1,
+      "firstStartMs": 1520,
+      "lastStartMs": 1858639
+    },
+    {
+      "words": 5446,
+      "markers": 1,
+      "sentenceEnds": 333,
+      "multiwordSpans": 0,
+      "firstStartMs": 921,
+      "lastStartMs": 1758381
+    }
+  ],
+  "captionBindings": [
+    "f0ea33c185fdd1be6e4fae92ce18ab9e07617d37e4cca0dbe23fa2f4ea30f671",
+    "6683da09f64d301b890f9ae6382238823f7d77b7d49e67e6536c33e254560b69"
+  ],
+  "mode": "VERBATIM",
+  "temperature": 0,
+  "diarization": false,
+  "wordTimestamp": true,
+  "scope": "Website holdouts. Existing YouTube en-orig text and word onsets only for external comparison. Not an approved transcript.",
+  "segmentation": "All exact final mapped tokens, counting unmapped. Report both all cuts and punctuation/end-of-audio only. No line ends. No clause ground truth.",
+  "drift": "Maximal runs of >=3 one-to-one adjacent words in both streams. Rounded signed start differences over 200 ms in one direction. Break at excluded tags, multiword spans, missing matches and invalid durations. No correction for global offset. Separate raw and effective.",
+  "historicalEndpointProtocol": {
+    "baseline": "v2",
+    "fixedWordIds": true,
+    "guardSeconds": 0.75,
+    "inclusiveMs": 200,
+    "target": 0.95,
+    "available": false,
+    "reason": "Different recordings, no original clock or trusted word ends. Display durations and next onsets never used as word ends."
+  },
+  "priorAudioHashesChecked": 9,
+  "verifySeconds": 0.948,
+  "modelCalls": 2,
+  "uploads": 2,
+  "language": "en-US",
+  "estimatedCostMicrousd": 213195,
+  "invoiceVerified": false,
+  "reviewChecks": {
+    "dates": [
+      {
+        "episode": "2026-10-25",
+        "units": 405,
+        "contextAndDriftFiles": 425,
+        "audioSetDigest": "c361d2bccadcd2da2338dbadb7e80cdfcb30bdc2f1df64903fe2d3744df43005",
+        "markedUnits": {
+          "focus": 25,
+          "flag": 87,
+          "clause": 26,
+          "extra": 54,
+          "manual": 3,
+          "miss": 22,
+          "outlier": 3,
+          "drift": 19
+        },
+        "miss": 24,
+        "extra": 54,
+        "runCount": 20
+      },
+      {
+        "episode": "2026-11-01",
+        "units": 363,
+        "contextAndDriftFiles": 363,
+        "audioSetDigest": "a772867cf1f70f907736f4f313853cc37ff9812f65fba111190b542dd558c491",
+        "markedUnits": {
+          "focus": 5,
+          "flag": 72,
+          "clause": 19,
+          "extra": 53,
+          "manual": 2,
+          "miss": 22,
+          "outlier": 1,
+          "long": 2
+        },
+        "miss": 23,
+        "extra": 53,
+        "runCount": 0
+      }
+    ],
+    "files": 1556,
+    "pageSha256": "6e00bae8ba93f6388ddee896a90644f84b1b05607d02376fa4009fe284734a7a"
+  },
+  "combined": {
+    "all": {
+      "hits": 661,
+      "reference": 708,
+      "candidate": 768,
+      "precision": 0.860677,
+      "recall": 0.933616,
+      "f1": 0.895664
+    },
+    "punctuation": {
+      "hits": 657,
+      "reference": 708,
+      "candidate": 723,
+      "precision": 0.908714,
+      "recall": 0.927966,
+      "f1": 0.918239
+    }
+  },
+  "freezeSha256": "0c27d129557ac6437d11251f1aed5bd6020e4a96ce5e0d8cf3ff52361f417697",
+  "postProcessing": {
+    "score_run.py": "ca4f6fb3fe72d8335933c90f0704cb0b88b99e6352a9d3b873d3e9a827caf21e",
+    "inspect6.py": "6e0b0d123416c44a303ddad03a8c9d3c8bcfeda5e2158ebd78e6530b6c3c41e7",
+    "do_one.py": "a7243305a7a5eb3e87b5f94ee8919081231659f4f53ad5c25a20fb1f541f8695"
+  },
+  "resultsIndependentOfDevelopment": true
+}

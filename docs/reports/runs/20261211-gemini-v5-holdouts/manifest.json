@@ -1,0 +1,79 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-v5-holdouts",
+  "runs": [
+    {
+      "label": "2026-10-11",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v5-holdouts-20261211/exports/2026-10-11",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "2026-10-18",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v5-holdouts-20261211/exports/2026-10-18",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "2026-10-11",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 242,
+      "truncated": false,
+      "sha256": "83e42610cd511b3c177c81f8e10b12f24e53aa44f2556428b7af00f886cf3988",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-11",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 11279,
+      "truncated": false,
+      "sha256": "9a848142f363eb107290c585ac12a4bd4693ae2921e9b76ab61d37b562cd29ae",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-11",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 92,
+      "truncated": false,
+      "sha256": "f6225d67650adba96a301b4bf6e9484e65b22aacb87a5d17179c48d2dd8056be",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-18",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 247,
+      "truncated": false,
+      "sha256": "a00b93ad9d40a0d8af73c870f1c5fbc0effd8b7bddad01d671d1f28ddc4fedec",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-18",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 10741,
+      "truncated": false,
+      "sha256": "b788cfbb1771c01371541b6a4694d4c2cf0c55d96e397cc29239c47ddf880c9f",
+      "redactions": {}
+    },
+    {
+      "run": "2026-10-18",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 124,
+      "truncated": false,
+      "sha256": "c85cec35be897e101ac09cfe606e5108f30dee9669933d859c62036d995e95cf",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

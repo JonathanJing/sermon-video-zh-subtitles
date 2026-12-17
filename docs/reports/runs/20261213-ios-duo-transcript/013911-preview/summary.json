@@ -1,0 +1,19 @@
+{
+  "revision": "907825ca86a8a520aad093cd6bdc53f8adb67493",
+  "action": "preview",
+  "evidence": "825e74cb6ad0ba66b63668cf590cd4d280e0765d0d832a3db574ff735c89a2e3",
+  "note": "SwiftUI render. Light, dark and dark with larger text. Synthetic captions and silent audio.",
+  "tests": "TongxingTests/SwiftUIPreviewTests/testRenderRequestedViews",
+  "passedTests": 1,
+  "skippedTests": 0,
+  "failedTests": 0,
+  "totalTestCount": 1,
+  "expectedFailures": 0,
+  "runtimeWarningCount": 0,
+  "sources": [
+    {
+      "path": "apps/tongxing-ios/App/ContentView.swift",
+      "sha256": "5f2bedb9345dd3087c7984d8697473249f6d3eee04c8d36a584c0d9f4bba3504"
+    }
+  ]
+}

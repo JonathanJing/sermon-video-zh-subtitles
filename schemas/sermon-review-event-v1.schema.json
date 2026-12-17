@@ -1,0 +1,322 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/schemas/sermon-review-event-v1.schema.json",
+  "title": "One action of one reviewer on one thing they saw or heard",
+  "description": "What a review page sends as a reviewer works (POST api/events). An event names its subject by content key, never by revision or row number, and is only ever added: a new event lists the earlier events of the same reviewer it replaces. It is refused only for who sent it or for its shape. An event is not a receipt and carries no approval; tools/ops/review_events.py is the validator, and docs/design/multi-reviewer-review-events.zh.md is the design.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "production",
+    "gateId",
+    "subject",
+    "act",
+    "client"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "sermon-review-event-v1"
+    },
+    "eventId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{15,63}$",
+      "description": "Made by the page; sending the same event again changes nothing."
+    },
+    "production": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "gateId": {
+      "type": "string",
+      "pattern": "^l[0-9]\\.[A-Za-z0-9.-]+$"
+    },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "key"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "text",
+            "span",
+            "field",
+            "audio",
+            "gate"
+          ]
+        },
+        "key": {
+          "description": "The content key the page was shown, or \"gate\" for the step itself.",
+          "type": "string"
+        }
+      }
+    },
+    "act": {
+      "enum": [
+        "accept",
+        "propose",
+        "flag",
+        "remove",
+        "join",
+        "keep",
+        "issue",
+        "answer",
+        "listen",
+        "declare",
+        "retract",
+        "resolve"
+      ]
+    },
+    "replaces": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{15,63}$"
+      }
+    },
+    "client": {
+      "type": "object",
+      "required": [
+        "device",
+        "at"
+      ],
+      "properties": {
+        "device": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "at": {
+          "type": "string",
+          "maxLength": 40
+        }
+      }
+    },
+    "seen": {
+      "type": "object",
+      "description": "What the page showed when the reviewer acted (revision, row id). Evidence only; never used to find the subject."
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "propose: the proposed wording."
+    },
+    "target": {
+      "description": "accept: \"base\" for the text as shown, or the eventId of a proposal.",
+      "type": "string"
+    },
+    "value": {
+      "description": "answer, issue: the answer or the issue."
+    },
+    "listen": {
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "rate",
+        "basis"
+      ],
+      "properties": {
+        "from": {
+          "type": "number",
+          "minimum": 0
+        },
+        "to": {
+          "type": "number"
+        },
+        "rate": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 4
+        },
+        "basis": {
+          "enum": [
+            "timeupdate",
+            "played_ranges",
+            "clip"
+          ]
+        }
+      }
+    },
+    "declare": {
+      "enum": [
+        "done",
+        "heard_elsewhere"
+      ]
+    },
+    "dimension": {
+      "enum": [
+        "text",
+        "cut",
+        "answer"
+      ],
+      "description": "resolve: what is being settled."
+    },
+    "result": {
+      "type": "object",
+      "description": "resolve: the result chosen."
+    },
+    "covers": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{15,63}$"
+      },
+      "description": "resolve: the events this resolution saw and settles."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "act": {
+            "const": "propose"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "act": {
+            "const": "accept"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "target"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "act": {
+            "enum": [
+              "answer",
+              "issue"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "value"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "act": {
+            "const": "listen"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "listen"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "act": {
+            "const": "declare"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "declare"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "act": {
+            "const": "retract"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "replaces"
+        ],
+        "properties": {
+          "replaces": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "act": {
+            "const": "resolve"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "dimension",
+          "result",
+          "covers"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "subject": {
+            "properties": {
+              "type": {
+                "const": "gate"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "subject": {
+            "properties": {
+              "key": {
+                "const": "gate"
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "subject": {
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

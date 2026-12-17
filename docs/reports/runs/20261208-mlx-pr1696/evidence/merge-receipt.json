@@ -1,0 +1,52 @@
+{
+  "passed": true,
+  "elapsedSeconds": 9.029,
+  "newTakeSeconds": 4.93,
+  "placedSentences": 3,
+  "gapSeconds": 0.05,
+  "playerRowsVerified": 3,
+  "trimOrSpeedBackups": 3,
+  "otherBackupsPreserved": 2,
+  "sameRoundReused": true,
+  "changedIds": [
+    "s0001"
+  ],
+  "secondRepair": {
+    "frames": 61440,
+    "sha256": "23502e057b4753f02446d48d34ed6a548940a0d44a13e40f8b04f62ec6616b56",
+    "seed": 1062146079
+  },
+  "initialMerge": {
+    "track.wav": {
+      "sha256": "4a260c22a6264a592d0ef898ffa173cf40071e9afbb92bef5e13959e204fd2a0",
+      "seconds": 7.546667,
+      "codec_name": "pcm_s16le",
+      "sample_rate": "24000",
+      "channels": 1
+    },
+    "review.mp3": {
+      "sha256": "8b91c4d45cf4972e50d00f68d42ef76813f329f75823ef267d89b4dfba3f24a6",
+      "seconds": 7.546667,
+      "codec_name": "mp3",
+      "sample_rate": "24000",
+      "channels": 1
+    }
+  },
+  "repairedMerge": {
+    "track.wav": {
+      "sha256": "e0872920bb60845ef5ce953b3967996dd026cb4cb84100fa921305c874f6bbc9",
+      "seconds": 7.546667,
+      "codec_name": "pcm_s16le",
+      "sample_rate": "24000",
+      "channels": 1
+    },
+    "review.mp3": {
+      "sha256": "d57fea9ee7663ff8647eba8cf25ee841d34d9734db32a9fb4c2f5a3121527880",
+      "seconds": 7.546667,
+      "codec_name": "mp3",
+      "sample_rate": "24000",
+      "channels": 1
+    }
+  },
+  "decodeVerified": true
+}

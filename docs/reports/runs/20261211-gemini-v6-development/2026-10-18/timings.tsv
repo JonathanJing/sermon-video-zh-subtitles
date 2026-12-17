@@ -1,0 +1,6 @@
+stage	status	elapsedSeconds
+verify_inputs	pass	0.477
+rebuild_and_slice	pass	3.025
+verify_binding	pass	0.182
+score	pass	0.495
+review_check	pass	0.201

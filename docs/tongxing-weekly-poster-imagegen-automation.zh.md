@@ -93,6 +93,7 @@ Layer 4 页面发布 + HTTP 核验
 
 - 模型只**选择** `textGroupId` 和层级、写候选与字段；**引文由工具从已发布 cues 逐字回填**，模板也由工具展开，所以模型无法编造证据或残留占位符。
 - 输出 `poster-design.draft.json`、`art-prompt.txt`、`draft-receipt.json`，`userChoice=pending`；再跑 `delivery.posters.design` 才算通过。
+- 页面发布前起草（2026-12-15）：`draft_design` 和 `design` 都可以用 `--context <文件>` 代替 `--release`。文件是 `tongxing-poster-design-context-v1`，由生产方按自己的句表写出：页面编号、语言、标题、系列、经文、讲员、日期、英文来源身份哈希，以及「句子编号 → 当前文字」和这份文字的哈希。这样出的设计带 `contentBasis=pre_publication_candidate`，直接拿去对已发布内容校验会被拒绝。页面发布后跑 `design --design <提前的设计> --rebind --release <快照>`：页面、来源身份、标题、系列、经文、讲员、日期任何一项不同，或引用的句子编号不在已发布内容里，就失败；通过时每条证据换成已发布的句子，`draftedBeforePublication.changedEvidence` 列出改过字的句子（改字前后各一份），画面提示词保持不变，再按同一套规则校验。
 - 2026-11-01 实跑：自动选出「暗酒红封蜡 + 克制十字架」（11 分，与「锡安山上的羔羊」并列最高，金牌 8 分），prompt 字段自带主语高度（中心约 53%、轮廓 42%–63%）；用它生成的主视觉构图首次判 `ok`，无需重试。模型同时把本周已记录方向当作在位方案，而不是重复扣分。
 
 ### 第 3 段：主视觉合同（已实现）

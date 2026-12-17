@@ -1,0 +1,65 @@
+{
+  "status": "code_deployed_google_opt_in_pending",
+  "productionBase": "a31c5604dec9728a23e3d14bdd88406d5630ee84",
+  "deploymentCommit": "87729f596c3dda23a37b00ab664e133a4c8ead99",
+  "frozenVersion": "2c275a2d03b5641d6301f4712977c4647e77b7ff",
+  "saturday": "2026-12-12",
+  "sunday": "2026-12-13",
+  "timezone": "America/Los_Angeles",
+  "watchStart": "18:00",
+  "watchEnd": "22:00",
+  "geminiOptInActive": false,
+  "languageCodes": [
+    "en-US"
+  ],
+  "modelMetadata": {
+    "name": "models/gemini-transcribe-1",
+    "version": "gemini-transcribe-1",
+    "inputTokenLimit": 1048576,
+    "outputTokenLimit": 262144
+  },
+  "paidCalls": 0,
+  "mediaUploads": 0,
+  "ledgerUnchanged": true,
+  "existingRecordsUnchanged": 7,
+  "oldTriggersUnchanged": 2,
+  "newTriggers": 0,
+  "eligibleRunsPending": 0,
+  "launchDriverExit": 0,
+  "reviewApiHttp": 200,
+  "cloudSyncCycles": 2,
+  "reviewCallbacksMatch": true,
+  "regression": {
+    "passed": 312,
+    "failed": 1,
+    "baselineReproduced": true,
+    "sameWeekDiagnostic": "pass",
+    "test": "test_an_unclear_paid_result_stops_paid_work_until_it_is_reconciled"
+  },
+  "cachedReplay": [
+    {
+      "day": "2026-10-25",
+      "units": 405,
+      "words": 5465,
+      "elapsed": 2.41,
+      "identical": 4
+    },
+    {
+      "day": "2026-11-01",
+      "units": 363,
+      "words": 5459,
+      "elapsed": 2.18,
+      "identical": 4
+    }
+  ],
+  "identicalFilesPerReplay": [
+    "anchor-manifest.json",
+    "english-boundaries.json",
+    "raw-gemini.txt",
+    "english-review.csv"
+  ],
+  "newEndpointScore": null,
+  "officialSermonRun": "not_run",
+  "newRelease": "not_run",
+  "humanApproval": false
+}

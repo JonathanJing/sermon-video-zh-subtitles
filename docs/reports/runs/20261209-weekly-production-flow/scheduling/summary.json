@@ -1,0 +1,15 @@
+{
+  "status": "pass",
+  "method": "Driver regressions using synthetic production records and simulated remote rendering",
+  "checked": [
+    "ready language dubs while another translation is running",
+    "verified audio merges while a different locale is remotely rendering",
+    "healthy, unknown, and legacy unknown remote jobs maintain a single renderer reservation",
+    "interrupted Opus command owns the locale lock; different locale can proceed",
+    "pending Opus result blocks new provider dispatch",
+    "local stage I/O fault remains scoped to that locale",
+    "device confirmation can complete before poster approval",
+    "local fallback yields while a previous track is ready to finish"
+  ],
+  "externalModelsCalled": false
+}

@@ -31,7 +31,7 @@
 
 不要用 `gpt-5.6` 或 `gpt-5.6-sol` 做 ASR。它们用于英文校正、翻译和阅读编辑，不是 Audio Transcriptions API 的听写模型。
 
-> 2026-11-27 的 A/B 只回答“时间轴能不能换”，不改变本文其余历史实现：WhisperX 对同一份批准英文的强制对齐在 5,080 个可比较词上比 `whisper-1` 更接近 MFA，且没有零时长/重叠；但 WhisperX 自己的文本 WER 更差，所以文本仍用 `gpt-transcribe`/`gpt-4o-transcribe`。默认切换还没有发生，见[结论与限制](whisperx-layer1-timeline-ab.zh.md)。
+> 2026-11-27 的 A/B 只回答“时间轴能不能换”，不改变本文其余历史实现：WhisperX 对同一份批准英文的强制对齐在 5,080 个可比较词上比 `whisper-1` 更接近 MFA，且没有零时长/重叠；但 WhisperX 自己的文本 WER 更差，所以文本仍用 `gpt-transcribe`，见[结论与限制](whisperx-layer1-timeline-ab.zh.md)。2026-12-08 起每周自动流程改为以 `gpt-transcribe` 文本为底、用本地对齐器给这份文本打词时间，见[三层解耦](layer1-three-layer-decoupling.zh.md)。
 
 ## 每周输入
 
@@ -104,7 +104,7 @@ artifacts/<slug>/pipeline_<YYYYMMDD>_sermon_<start>_<end>_gpt55/
 
 ```text
 source_clip.m4a
-asr_gpt4o_chunks.json
+asr_reference_chunks.json
 asr_whisper_verbose.json
 segments_timed_en_raw.json
 segments_timed_en_corrected.json

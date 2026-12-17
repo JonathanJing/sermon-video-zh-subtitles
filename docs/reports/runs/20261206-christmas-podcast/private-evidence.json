@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "sermon-production-report-evidence-v1",
+  "report": "20261206-christmas-podcast",
+  "runDirs": [
+    "20261206-christmas-podcast-es",
+    "20261206-christmas-podcast-ko",
+    "20261206-christmas-podcast-publish",
+    "20261206-christmas-podcast-review",
+    "20261206-christmas-podcast-zh",
+    "layer1"
+  ],
+  "uploaded": false,
+  "bundles": []
+}

@@ -1,0 +1,26 @@
+[09:58:59] === orchestration start; waiting for any running route ===
+[10:25:03] start zh christine_caine
+[10:25:06] exit 0 zh christine_caine
+[10:25:06] start zh john_thomas
+[10:36:18] exit 0 zh john_thomas
+[10:36:18] finish zh
+[10:36:27] finish exit 0 zh
+[10:36:27] open track zh-Hans
+[10:36:28] open track exit 0 zh-Hans
+[10:36:28] start ko christine_caine
+[11:05:23] exit 0 ko christine_caine
+[11:05:23] start ko john_thomas
+[11:17:14] exit 0 ko john_thomas
+[11:17:14] finish ko
+[11:17:23] finish exit 0 ko
+[11:17:23] open track ko
+[11:17:24] open track exit 0 ko
+[11:17:24] start es christine_caine
+[11:44:58] exit 0 es christine_caine
+[11:44:58] start es john_thomas
+[12:00:46] exit 0 es john_thomas
+[12:00:46] finish es
+[12:00:55] finish exit 0 es
+[12:00:55] open track es
+[12:00:56] open track exit 0 es
+[12:00:56] === ALL DONE ===

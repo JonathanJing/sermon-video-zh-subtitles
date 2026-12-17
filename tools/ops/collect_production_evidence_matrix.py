@@ -118,17 +118,17 @@ REQUIREMENTS = [
     {
         "id": "offline_asr_fallback_plan",
         "label": "Offline ASR fallback plan",
-        "description": "No-caption archive fallback plan preserves audio extraction, gpt-4o-transcribe ASR, gpt-5.4-mini translation, and not-realtime validation.",
+        "description": "No-caption archive fallback plan preserves audio extraction, gpt-transcribe ASR, gpt-5.4-mini translation, and not-realtime validation.",
     },
     {
         "id": "offline_asr_sample_chain_contract",
         "label": "Offline ASR sample chain contract",
-        "description": "Authorized extracted-audio sample proves openai_asr, gpt-4o-transcribe, gpt-5.4-mini-shaped playback, VTT/SRT, manifest, and timeline validation without claiming production archive evidence.",
+        "description": "Authorized extracted-audio sample proves openai_asr, gpt-transcribe, gpt-5.4-mini-shaped playback, VTT/SRT, manifest, and timeline validation without claiming production archive evidence.",
     },
     {
         "id": "offline_asr_route",
         "label": "Offline ASR fallback",
-        "description": "A real no-caption archive completed gpt-4o-transcribe ASR fallback output.",
+        "description": "A real no-caption archive completed gpt-transcribe ASR fallback output.",
     },
     {
         "id": "cloud_run_gcs_manifest",
@@ -624,7 +624,7 @@ def state_from_live_1130_run_plan(report: dict[str, Any] | None, path: str | Non
     expected_model_policy = {
         "realtimeDraftModel": "gpt-realtime-translate",
         "stableCorrectionModel": "gpt-5.4-mini",
-        "offlineAsrModel": "gpt-4o-transcribe",
+        "offlineAsrModel": "gpt-transcribe",
         "offlineTranslationModel": "gpt-5.4-mini",
         "forbiddenOfflineModel": "gpt-realtime-translate",
     }
@@ -849,7 +849,7 @@ def state_from_offline_archive_preflight(report: dict[str, Any] | None, path: st
             "selectedSourceKind": route.get("selectedSourceKind"),
             "warnings": warnings,
         },
-        "nextAction": "No requested captions were found; confirm ASR fallback with gpt-4o-transcribe."
+        "nextAction": "No requested captions were found; confirm ASR fallback with gpt-transcribe."
         if route.get("decision") == "use_asr_fallback"
         else None,
     }
@@ -1331,7 +1331,7 @@ def state_from_offline_route(
             and nested(offline_chain_validation, "offlineRoute", "decision") == decision
             and nested(offline_chain_validation, "translation", "model") == "gpt-5.4-mini"
             and nested(offline_chain_validation, "asr", "used") is True
-            and nested(offline_chain_validation, "asr", "model") == "gpt-4o-transcribe"
+            and nested(offline_chain_validation, "asr", "model") == "gpt-transcribe"
             and offline_chain_check_state(offline_chain_validation, "not_realtime_chain") == "pass"
         )
         real_no_caption_archive = offline_chain_validation.get("sourceEvidence") == "real_no_caption_archive"
@@ -1344,7 +1344,7 @@ def state_from_offline_route(
                     "error": offline_asr_smoke.get("error"),
                     "offlineChainValidation": observed_chain,
                 },
-                "Fix gpt-4o-transcribe ASR fallback smoke, then rerun the no-caption offline chain validation.",
+                "Fix gpt-transcribe ASR fallback smoke, then rerun the no-caption offline chain validation.",
             )
         if chain_ok and offline_asr_smoke and offline_asr_smoke.get("status") == "ok" and real_no_caption_archive:
             return passed(
@@ -1381,14 +1381,14 @@ def state_from_offline_route(
                 "evidence": offline_chain_validation_path,
                 "observed": observed_chain,
                 "nextAction": (
-                    "Offline ASR chain validation passed. Add the matching gpt-4o-transcribe ASR smoke "
+                    "Offline ASR chain validation passed. Add the matching gpt-transcribe ASR smoke "
                     "report for the authorized extracted audio or real no-caption archive."
                 ),
             }
         return failed(
             offline_chain_validation_path,
             observed_chain,
-            "Fix the no-caption offline chain validation so it proves openai_asr, gpt-4o-transcribe, gpt-5.4-mini, and not_realtime_chain.",
+            "Fix the no-caption offline chain validation so it proves openai_asr, gpt-transcribe, gpt-5.4-mini, and not_realtime_chain.",
         )
     if offline_asr_smoke:
         if offline_asr_smoke.get("status") == "ok":
@@ -1402,7 +1402,7 @@ def state_from_offline_route(
                 },
                 "nextAction": (
                     "ASR smoke passed on extracted/authorized audio. Run the no-caption archive through "
-                    "extraction, gpt-4o-transcribe, gpt-5.4-mini translation, export zh VTT/SRT/manifest, "
+                    "extraction, gpt-transcribe, gpt-5.4-mini translation, export zh VTT/SRT/manifest, "
                     "and feed --offline-asr-chain-validation-report from validate_offline_chain.py."
                 ),
             }
@@ -1413,9 +1413,9 @@ def state_from_offline_route(
                 "model": nested(offline_asr_smoke, "asr", "model"),
                 "error": offline_asr_smoke.get("error"),
             },
-            "Fix gpt-4o-transcribe ASR fallback smoke, then rerun a real no-caption archive.",
+            "Fix gpt-transcribe ASR fallback smoke, then rerun a real no-caption archive.",
         )
-    return missing(None, "Run a real no-caption archive through gpt-4o-transcribe ASR fallback.")
+    return missing(None, "Run a real no-caption archive through gpt-transcribe ASR fallback.")
 
 
 def state_from_offline_asr_route_run(report: dict[str, Any], path: str | None) -> dict[str, Any] | None:
@@ -1464,7 +1464,7 @@ def state_from_offline_asr_route_run(report: dict[str, Any], path: str | None) -
     return failed(
         path,
         observed,
-        "Fix the no-caption ASR route runner so it proves real_no_caption_archive, gpt-4o-transcribe, gpt-5.4-mini, timeline alignment, and not_realtime_chain.",
+        "Fix the no-caption ASR route runner so it proves real_no_caption_archive, gpt-transcribe, gpt-5.4-mini, timeline alignment, and not_realtime_chain.",
     )
 
 
@@ -1476,7 +1476,7 @@ def offline_asr_route_run_checks(report: dict[str, Any]) -> dict[str, bool]:
     models = report.get("models") if isinstance(report.get("models"), dict) else {}
     return {
         "status": report.get("status") == "ok",
-        "models": models.get("offlineAsr") == "gpt-4o-transcribe"
+        "models": models.get("offlineAsr") == "gpt-transcribe"
         and models.get("offlineTranslation") == "gpt-5.4-mini"
         and models.get("forbiddenOfflineModel") == "gpt-realtime-translate",
         "offline_chain_status": offline_chain.get("status") == "ok",
@@ -1485,7 +1485,7 @@ def offline_asr_route_run_checks(report: dict[str, Any]) -> dict[str, bool]:
         "selected_source_kind": nested(offline_chain, "offlineRoute", "selectedSourceKind") == "openai_asr",
         "source_evidence": offline_chain.get("sourceEvidence") == "real_no_caption_archive",
         "asr_used": nested(offline_chain, "asr", "used") is True,
-        "asr_model": nested(offline_chain, "asr", "model") == "gpt-4o-transcribe",
+        "asr_model": nested(offline_chain, "asr", "model") == "gpt-transcribe",
         "translation_model": nested(offline_chain, "translation", "model") == "gpt-5.4-mini",
         "not_realtime_chain": offline_chain.get("notRealtimeChain") == "pass",
         "timeline_alignment": nested(offline_chain, "timelineAlignment", "zhVtt") == "pass"
@@ -1514,15 +1514,15 @@ def state_from_no_caption_asr_plan(report: dict[str, Any] | None, path: str | No
         "sourceKind": required_source.get("kind") == "youtube_live_archive",
         "captionRequirement": "No requested English caption track" in str(required_source.get("captionRequirement") or ""),
         "authorizationRequirement": bool(str(required_source.get("authorizationRequirement") or "").strip()),
-        "offlineAsrModel": required_models.get("offlineAsr") == "gpt-4o-transcribe",
+        "offlineAsrModel": required_models.get("offlineAsr") == "gpt-transcribe",
         "offlineTranslationModel": required_models.get("offlineTranslation") == "gpt-5.4-mini",
         "forbiddenOfflineModel": required_models.get("forbiddenOfflineModel") == "gpt-realtime-translate",
         "runnerCommand": "tools/ops/run_no_caption_archive_asr_route.py" in runner_text
-        and "gpt-4o-transcribe" in runner_text
+        and "gpt-transcribe" in runner_text
         and "gpt-5.4-mini" in runner_text
         and "artifacts/evidence/no-caption-asr-route-run.json" in runner_text,
         "preflightCommand": "tools/ops/run_offline_archive_preflight.py" in command_text and "use_asr_fallback" in criteria_text,
-        "audioExtractionCommand": "tools/ops/prepare_live_link_playback.py" in command_text and "gpt-4o-transcribe" in command_text,
+        "audioExtractionCommand": "tools/ops/prepare_live_link_playback.py" in command_text and "gpt-transcribe" in command_text,
         "translationCommand": "tools/ops/translate_playback_with_openai.py" in command_text and "gpt-5.4-mini" in command_text,
         "exportCommand": "tools/ops/export_playback_captions.py" in command_text and "--gcs-dry-run" in command_text,
         "offlineValidationCommand": "scripts/validate_offline_chain.py" in command_text and "not_realtime_chain" in criteria_text,
@@ -1546,7 +1546,7 @@ def state_from_no_caption_asr_plan(report: dict[str, Any] | None, path: str | No
     return failed(
         path,
         observed,
-        "Regenerate no-caption-asr-fallback-plan.json with ASR extraction, gpt-4o-transcribe, gpt-5.4-mini translation, and not-realtime validation.",
+        "Regenerate no-caption-asr-fallback-plan.json with ASR extraction, gpt-transcribe, gpt-5.4-mini translation, and not-realtime validation.",
     )
 
 
@@ -1562,7 +1562,7 @@ def state_from_offline_asr_sample_chain_contract(report: dict[str, Any] | None, 
         "source_evidence": report.get("sourceEvidence") == "authorized_extracted_audio_sample",
         "decision": nested(report, "offlineRoute", "decision") == "use_asr_fallback",
         "selected_source_kind": nested(report, "offlineRoute", "selectedSourceKind") == "openai_asr",
-        "asr_model": nested(report, "asr", "model") == "gpt-4o-transcribe",
+        "asr_model": nested(report, "asr", "model") == "gpt-transcribe",
         "asr_used": nested(report, "asr", "used") is True,
         "translation_model": nested(report, "translation", "model") == "gpt-5.4-mini",
         "not_realtime_chain": offline_chain_check_state(report, "not_realtime_chain") == "pass",
@@ -1575,7 +1575,7 @@ def state_from_offline_asr_sample_chain_contract(report: dict[str, Any] | None, 
     return failed(
         path,
         observed,
-        "Fix the ASR sample chain contract so it proves openai_asr, gpt-4o-transcribe, gpt-5.4-mini-shaped offline output, VTT/SRT timeline alignment, and not_realtime_chain.",
+        "Fix the ASR sample chain contract so it proves openai_asr, gpt-transcribe, gpt-5.4-mini-shaped offline output, VTT/SRT timeline alignment, and not_realtime_chain.",
     )
 
 

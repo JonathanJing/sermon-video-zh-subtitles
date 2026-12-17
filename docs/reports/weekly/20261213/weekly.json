@@ -1,0 +1,1098 @@
+{
+  "schemaVersion": "sermon-weekly-rollup-v1",
+  "week": "20261213",
+  "window": {
+    "from": "2026-12-07",
+    "to": "2026-12-13"
+  },
+  "generatedAt": "2026-12-14T16:01:45+00:00",
+  "generatedBy": "tools/development/weekly_rollup.py",
+  "humanApproval": false,
+  "finalized": false,
+  "previousWeek": "20261206",
+  "metrics": {
+    "reports.total": 25,
+    "reports.production": 1,
+    "time.wallSeconds": 1545.901,
+    "time.computeSeconds": 1537.611,
+    "time.waitingSeconds": 0.0,
+    "time.reworkSeconds": 0.0,
+    "time.reworkShare": 0.0,
+    "publish.failedGateEvents": 0,
+    "errors.total": 15,
+    "errors.preflight": 3,
+    "errors.afterResources": 0,
+    "errors.afterPublish": 0,
+    "errors.lateShare": 0.0,
+    "collection.unstructuredReports": 5,
+    "collection.reportsWithoutJournal": 24,
+    "collection.retrospectiveUnfilled": 5,
+    "collection.withoutPrivateEvidence": 25
+  },
+  "previousMetrics": {
+    "reports.total": 3,
+    "reports.production": 0,
+    "collection.unstructuredReports": 3,
+    "collection.reportsWithoutJournal": 3,
+    "collection.retrospectiveUnfilled": 0,
+    "collection.withoutPrivateEvidence": 3
+  },
+  "reports": [
+    {
+      "name": "20261207-cohere-transcribe2-ab",
+      "structured": false,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "missing",
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261208-mlx-pr1696",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "passed": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          }
+        ],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261208-mlx-sermon-ab",
+      "structured": true,
+      "runs": [
+        {
+          "run": "es",
+          "events": 4,
+          "openStages": []
+        },
+        {
+          "run": "ko",
+          "events": 4,
+          "openStages": []
+        },
+        {
+          "run": "zh",
+          "events": 4,
+          "openStages": []
+        }
+      ],
+      "entry": "INDEX.md",
+      "hasJournal": true,
+      "production": true,
+      "time": {
+        "firstAt": "2026-12-09T02:31:43.098865+00:00",
+        "lastAt": "2026-12-09T02:57:29+00:00",
+        "wallSeconds": 1545.901,
+        "computeSeconds": 1537.611,
+        "waitingSeconds": 0.0,
+        "reworkSeconds": 0.0
+      },
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "track_ready_for_review": 3
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "filled",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "L3 合轨",
+            "symptom": "听审页没有生成：`review player skipped: ... translations.jsonl`",
+            "timing": "preflight",
+            "fix": "未登记"
+          },
+          {
+            "stage": "L3 合轨",
+            "symptom": "视频预览没有生成",
+            "timing": "preflight",
+            "fix": "未登记"
+          },
+          {
+            "stage": "L3 渲染（环境）",
+            "symptom": "mbp14 上没有 MLX 运行时和 8bit 权重",
+            "timing": "preflight",
+            "fix": "建议登记 backlog（bootstrap 脚本）"
+          }
+        ],
+        "improvements": [
+          {
+            "category": "速度",
+            "improvement": "把 MLX 运行时与 8bit 权重的准备做成一键脚本（本机 `~/tts-runtime/mlx/venv` + `checkpoint-*-mlx8bit`）",
+            "evidence": "本次手工约 6 分钟（拷 2.9 GB、建 venv、装依赖）",
+            "expectedGain": "新机器零准备时间",
+            "tracking": "待登记 backlog"
+          },
+          {
+            "category": "速度",
+            "improvement": "若周更 L3 移到 mbp14：同一份输入再快约 35%（mbp16 MLX 约 2.5× vs 本机 3.9×）",
+            "evidence": "本节三张表",
+            "expectedGain": "每期再省约 15 分钟渲染",
+            "tracking": "需先确认驱动、权重路径与听审链接"
+          },
+          {
+            "category": "质量",
+            "improvement": "中文听审优先听长句（>1.15× 的 70 句）",
+            "evidence": "中文平均 +4.3%，maxLag 2.693 s",
+            "expectedGain": "避免长句落后被放过",
+            "tracking": "`summary.json` 已列出逐句时长比"
+          },
+          {
+            "category": "流程",
+            "improvement": "测试目录补齐 L2 产物（`translations.jsonl`、`review.json`、`slices/`）后再跑 L3，才能一起验证听审页",
+            "evidence": "错误 #1",
+            "expectedGain": "测试覆盖到“可审”而不只是“可合轨”",
+            "tracking": "未做"
+          }
+        ]
+      }
+    },
+    {
+      "name": "20261209-dev-weekly-review",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "findings_confirmed": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261209-weekly-mlx-failover",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "passed": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261209-weekly-production-efficiency",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "pass": 3
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261209-weekly-production-flow",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "pass": 4
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261209-weekly-review-reliability",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "passed": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261210-gemini-transcribe1-ab",
+      "structured": false,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "missing",
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-drift",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "completed_offline_development_replay": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-en-us-edges",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "completed_candidate_only": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-frozen-holdouts",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "completed_below_95pct_target": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-l1-rehearsal",
+      "structured": false,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "missing",
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-layer1-production-replay",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "completed_candidate_only": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          }
+        ],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-multispeaker-baseline",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "offline_baseline_complete_diarization_not_run": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-multispeaker-en-us",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "two_clips_scored_multi_speaker_production_not_enabled": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-transcribe1-test-suite",
+      "structured": false,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "missing",
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-v5-holdouts",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "rejected_zero_duration_word": 1,
+        "candidate_verified_below_target": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-v5-protocol",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "offline_preflight_verified": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-v6-development",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "machine_candidate_timing_target_met": 5,
+        "diagnostic_only_untimed_repeat": 1,
+        "machine_candidate_below_target": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-v6-holdouts",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "diagnostic_complete": 3
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-v6-saturday-deploy",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "enabled_saturday_only_awaiting_source": 1,
+        "entrypoints_deployed_legacy_failure_reproduced": 1,
+        "code_deployed_google_opt_in_pending": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          },
+          {
+            "stage": "",
+            "symptom": "",
+            "timing": "unknown",
+            "fix": ""
+          }
+        ],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-v6-weekly-default",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "weekly_default_active_with_known_legacy_failure": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-gemini-weekly-series",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "completed_candidate_only": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261211-qwen4-35b-a3b-mlx",
+      "structured": false,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "missing",
+        "errors": [],
+        "improvements": []
+      }
+    }
+  ],
+  "actions": [],
+  "candidates": [
+    {
+      "id": "C1",
+      "report": "20261208-mlx-sermon-ab",
+      "category": "速度",
+      "improvement": "把 MLX 运行时与 8bit 权重的准备做成一键脚本（本机 `~/tts-runtime/mlx/venv` + `checkpoint-*-mlx8bit`）",
+      "evidence": "本次手工约 6 分钟（拷 2.9 GB、建 venv、装依赖）",
+      "expectedGain": "新机器零准备时间",
+      "tracking": "待登记 backlog",
+      "decision": null
+    },
+    {
+      "id": "C2",
+      "report": "20261208-mlx-sermon-ab",
+      "category": "速度",
+      "improvement": "若周更 L3 移到 mbp14：同一份输入再快约 35%（mbp16 MLX 约 2.5× vs 本机 3.9×）",
+      "evidence": "本节三张表",
+      "expectedGain": "每期再省约 15 分钟渲染",
+      "tracking": "需先确认驱动、权重路径与听审链接",
+      "decision": null
+    },
+    {
+      "id": "C3",
+      "report": "20261208-mlx-sermon-ab",
+      "category": "质量",
+      "improvement": "中文听审优先听长句（>1.15× 的 70 句）",
+      "evidence": "中文平均 +4.3%，maxLag 2.693 s",
+      "expectedGain": "避免长句落后被放过",
+      "tracking": "`summary.json` 已列出逐句时长比",
+      "decision": null
+    },
+    {
+      "id": "C4",
+      "report": "20261208-mlx-sermon-ab",
+      "category": "流程",
+      "improvement": "测试目录补齐 L2 产物（`translations.jsonl`、`review.json`、`slices/`）后再跑 L3，才能一起验证听审页",
+      "evidence": "错误 #1",
+      "expectedGain": "测试覆盖到“可审”而不只是“可合轨”",
+      "tracking": "未做",
+      "decision": null
+    }
+  ],
+  "frontend": null
+}

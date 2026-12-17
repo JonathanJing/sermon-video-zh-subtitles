@@ -1,0 +1,9 @@
+{
+  "status": "enabled_saturday_only_awaiting_source",
+  "deliveryType": "test",
+  "exitCode": 0,
+  "startedAt": "2026-12-12T00:43:57+00:00",
+  "endedAt": "2026-12-12T00:44:15+00:00",
+  "productionRunStarted": false,
+  "humanApproval": false
+}

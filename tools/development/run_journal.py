@@ -198,3 +198,38 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def stage_spans(run_dir: Path) -> list[dict]:
+    """Every stage round with its startedAt/finishedAt, for the run report.
+
+    Observation only: the journal already records these events; this reads them back
+    without changing what a render or the driver writes.
+    """
+    rows = read(run_dir)
+    spans: list[dict] = []
+    open_by_stage: dict[str, dict] = {}
+    rounds: dict[str, int] = {}
+    for row in rows:
+        stage, event, at = row.get("stage"), row.get("event"), row.get("at")
+        if not stage or not at:
+            continue
+        if event == "started":
+            rounds[stage] = rounds.get(stage, 0) + 1
+            open_by_stage[stage] = {"stage": stage, "round": rounds[stage], "startedAt": at}
+        elif event in ("finished", "failed"):
+            span = open_by_stage.pop(stage, None)
+            if span is None:
+                continue
+            span["finishedAt"] = at
+            try:
+                span["seconds"] = round((datetime.fromisoformat(at) - datetime.fromisoformat(span["startedAt"])).total_seconds(), 3)
+            except ValueError:
+                span["seconds"] = None
+            span["status"] = event
+            spans.append(span)
+    for span in open_by_stage.values():
+        span["finishedAt"] = None
+        span["status"] = "open"
+        spans.append(span)
+    return spans

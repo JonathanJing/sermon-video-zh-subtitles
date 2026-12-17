@@ -9,9 +9,15 @@
 | Layer 2 回退（显式） | `gpt-6.1-sol` | `high` / `medium` | 批准的 tier（目前 `default`） | OpenAI API |
 | dev 与正式生产 Supervisor | `gpt-6-luna` | `medium` | `fast` | ChatGPT-authenticated Codex CLI |
 
+## Layer 1 单讲员 Drive 周更
+
+自 2026-12-19 起，[周更驱动](weekly-auto-production.zh.md)对指定 Drive 文件夹中新接收的单讲员正式证道默认使用 Gemini Transcribe 1。生产机的持续授权仅覆盖该文件夹和指定 Google 项目，直至取消。2026-12-12 使用原单期授权，已建档任务保留冻结路线。其他来源、播客和演练不在持续授权范围内。
+
+每期上传整段原声，向 `gemini-transcribe-1` 请求一次，使用 `en-US`、`VERBATIM` 和原生词时间。v6 在本地断句并调整时间轴。Layer 1 不调用其他 ASR、强制对齐模型或机器裁判。授权缺失或[项目预算](weekly-run-profile.zh.md)不足时停止派发，费用未知时先在原项目账本对账，不自动切换模型。开工和英文表仍须人工批准，Layer 2 策略不变。
+
 ## Layer 1 英文机器裁判：OpenAI API 或 Claude CLI（Opus 5.5）
 
-2026-10-21 用户决定第 1 层的逐句机器裁判也可以切换后端，在[统一 Source 准备](unified-source-preparation.zh.md)的 v3 配置里用 `judge.backend` 选择：`openai_api` 用 `gpt-6.1-sol`（推理强度 high），`claude_cli_opus` 用 `claude-opus-5-5`（high），经本机订阅登录的 Claude CLI 调用，不用 API key。裁判只产生机器证据，英文人工审核不变。来源 ASR 仍走 OpenAI。v1、v2 配置保持 OpenAI，不迁移；还没有 Claude 第 1 层裁判的真实运行证据。
+2026-10-21 用户决定第 1 层的逐句机器裁判也可以切换后端，在[统一 Source 准备](unified-source-preparation.zh.md)的 v3 配置里用 `judge.backend` 选择：`openai_api` 用 `gpt-6.1-sol`（推理强度 high），`claude_cli_opus` 用 `claude-opus-5-5`（high），经本机订阅登录的 Claude CLI 调用，不用 API key。裁判只产生机器证据，英文人工审核不变。该统一 Source 配置的来源 ASR 仍走 OpenAI。v1、v2 配置保持 OpenAI，不迁移；还没有 Claude 第 1 层裁判的真实运行证据。
 
 ## Layer 2 后端：DeepSeek Flash（默认）、OpenAI Sol 或 Claude CLI（Opus 5.5）
 

@@ -76,7 +76,7 @@ async function main() {
     h("dt", { text: nameOf(row.speakerId) }), h("dd", { text: t(`${row.sentences} 句 · ${fmtDuration(row.seconds)}`, `${count(row.sentences, "sentence")} · ${fmtDuration(row.seconds)}`) })]),
     h("dt", { text: t("全篇", "Whole recording") }), h("dd", { text: t(`共 ${data.sentenceCount} 句，其中 ${data.toCheck.length} 句需要确认`,
       `${count(data.sentenceCount, "sentence")}, ${data.toCheck.length} of them to check`) }));
-  decision = setupDecision(gate, { collect, onChange: () => decision && save() });
+  decision = setupDecision(gate, { collect, draft, onChange: () => decision && save() });
   if (saved) decision.restore(saved.decision);
   renderLabels(); renderRows(); decision.refresh();
 

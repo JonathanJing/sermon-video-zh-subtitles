@@ -18,7 +18,7 @@ from urllib.request import Request, urlopen
 
 
 DEFAULT_REALTIME_MODEL = "gpt-realtime-translate"
-DEFAULT_TRANSCRIPTION_MODEL = "gpt-4o-transcribe"
+DEFAULT_TRANSCRIPTION_MODEL = "gpt-transcribe"
 DEFAULT_TARGET_LANGUAGE = "zh"
 OPENAI_TRANSLATION_CLIENT_SECRET_URL = "https://api.openai.com/v1/realtime/client_secrets"
 OPENAI_TRANSLATION_CALLS_URL = "https://api.openai.com/v1/realtime/calls"

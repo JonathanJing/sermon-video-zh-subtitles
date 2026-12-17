@@ -514,11 +514,6 @@ def transcribe_reference(api_key, clip_path, outdir, chunk_seconds, model, gloss
     return chunks
 
 
-def transcribe_gpt4o_chunks(api_key, clip_path, outdir, chunk_seconds, model, glossary):
-    """Compatibility wrapper for older callers."""
-    return transcribe_reference_chunks(api_key, clip_path, outdir, chunk_seconds, model, glossary)
-
-
 def transcribe_whisper(api_key, clip_path, outdir, model, glossary):
     output = outdir / "asr_whisper_verbose.json"
     if output.exists():
@@ -554,7 +549,7 @@ def same_ids(expected, returned):
 def correct_english(
     api_key,
     segments,
-    gpt4o_chunks,
+    reference_chunks,
     outdir,
     model,
     glossary,
@@ -576,7 +571,7 @@ def correct_english(
         "inputSha256": json_sha256(
             {
                 "segments": segments,
-                "referenceChunks": gpt4o_chunks,
+                "referenceChunks": reference_chunks,
                 "glossary": glossary,
             }
         ),
@@ -600,7 +595,7 @@ def correct_english(
         while end_index < len(segments) and segments[end_index]["start"] < window_end:
             end_index += 1
         batch = segments[start_index:end_index]
-        reference = chunk_text_for_window(gpt4o_chunks, batch[0]["start"], batch[-1]["end"])
+        reference = chunk_text_for_window(reference_chunks, batch[0]["start"], batch[-1]["end"])
         payload = {
             "model": model,
             "response_format": {"type": "json_object"},
@@ -635,7 +630,7 @@ def correct_english(
                 "boundedPayload": payload,
                 "executionIdentity":execution,
                 "reference": chunk_text_for_window(
-                    gpt4o_chunks,
+                    reference_chunks,
                     batch[0]["start"],
                     batch[-1]["end"],
                 ),

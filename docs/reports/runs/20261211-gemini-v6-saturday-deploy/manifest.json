@@ -1,0 +1,112 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-v6-saturday-deploy",
+  "runs": [
+    {
+      "label": "report",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-deploy-20261212/report",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "activation",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-deploy-20261212/activation",
+      "skipped": {},
+      "stageTimes": []
+    },
+    {
+      "label": "entrypoints",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-v6-deploy-20261212/entrypoints",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "report",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 328,
+      "truncated": false,
+      "sha256": "0b0f359ea5c79518768d432b7786ae24b5c254d0f371da21c5f751e62bbeb20b",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1641,
+      "truncated": false,
+      "sha256": "1500d299c42fb8052c28341f296bf8d60ea650864f0819a69f65d5709a4b4ae8",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 256,
+      "truncated": false,
+      "sha256": "7adf8d4261ea3fc08a580ce034a7549fe494fdc7861b4bb26fa2b4fe16f33fce",
+      "redactions": {}
+    },
+    {
+      "run": "activation",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 244,
+      "truncated": false,
+      "sha256": "94263a4f4837ed3b06e7636b2cb49746cfee99cd4f56946c3ccf129e91c6ca26",
+      "redactions": {}
+    },
+    {
+      "run": "activation",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 955,
+      "truncated": false,
+      "sha256": "2a58f2a41ca3aba3b6414a000388dbb2933023fccc772920e71a612870fd934d",
+      "redactions": {}
+    },
+    {
+      "run": "activation",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 69,
+      "truncated": false,
+      "sha256": "f463c73c827b36aaae55f8136c08a6af466eb0c6ea43f17fe546fcfb36086ece",
+      "redactions": {}
+    },
+    {
+      "run": "entrypoints",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 347,
+      "truncated": false,
+      "sha256": "921580baf617ffe361e56451c385678e21210d547478f2516e559ec2229e68f8",
+      "redactions": {}
+    },
+    {
+      "run": "entrypoints",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 1687,
+      "truncated": false,
+      "sha256": "28da6cd4738a0980d5de6c714fa45640dc64784ca86320888e797f0b46876c0d",
+      "redactions": {}
+    },
+    {
+      "run": "entrypoints",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 214,
+      "truncated": false,
+      "sha256": "afe583409c286bb4928e6464c2984aeece29b982596a6f234783e6cff3dd7f45",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

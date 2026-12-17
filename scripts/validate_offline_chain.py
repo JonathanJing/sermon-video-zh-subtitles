@@ -14,7 +14,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 JS_PREFIX = "window.SERMON_PLAYBACK_SIMULATION = "
-EXPECTED_ASR_MODEL = "gpt-4o-transcribe"
+EXPECTED_ASR_MODEL = "gpt-transcribe"
 EXPECTED_TRANSLATION_MODEL = "gpt-5.4-mini"
 EXPECTED_REALTIME_MODEL = "gpt-realtime-translate"
 ALLOWED_OFFLINE_SOURCES = {"live_archive", "sermon_vod", "openai_asr"}

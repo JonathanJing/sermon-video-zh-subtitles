@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "sentence-first-test-run-summary-v1",
+  "status": "pass",
+  "delivery": "test",
+  "humanApproval": false,
+  "productionEligible": false,
+  "locale": "ko",
+  "note": "last Saturday's approved L1/L2 input reused; Layer 3 only; no publish",
+  "sentences": 413,
+  "audioSeconds": 2016.1,
+  "renderWallSeconds": 497,
+  "computeWallSeconds": 486.5,
+  "rtfIncludingLoad": 4.06,
+  "rtfCompute": 4.14,
+  "peakGiB": 3.87,
+  "memAvailableGiBFirst": 6.44,
+  "memAvailableGiBLast": 7.93,
+  "baseline": {
+    "source": "docs/reports/runs/20261205-sermon (journal + tts-run.log)",
+    "renderStageSeconds": 1594.2,
+    "audioSeconds": 2020.2,
+    "computeWallSeconds": 1558.7,
+    "rtfCompute": 1.3,
+    "gateMaxLagSeconds": 4.28
+  },
+  "speedupRenderStage": 3.21,
+  "durationRatioMlxOverTorch": {
+    "mean": 1.008,
+    "median": 1.0,
+    "over1_15": 28,
+    "over1_30": 2,
+    "max": 2.0
+  },
+  "gate": {
+    "maxLag": 2.971,
+    "over": 0,
+    "threshold": 8.0,
+    "clean": true
+  },
+  "finishStage": {
+    "exit": 0,
+    "seconds": 9.0
+  },
+  "reason": "render 497s for 2016.1s audio (4.06x realtime including model load); recorded Torch baseline stage 1594.2s; gate maxLag 2.971s over 0; finish 9.0s"
+}

@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261211-gemini-frozen-holdouts",
+  "runs": [
+    {
+      "label": "report",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/gemini-frozen-validation-20261211/report",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "report",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 267,
+      "truncated": false,
+      "sha256": "b83a831fc3082763496edccebd647306929ffff27a1b5c642b1792519acb17d6",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 36437,
+      "truncated": false,
+      "sha256": "13b7e1b53666582506080fcf21c3e089af642573c05c8dad703fc184e834e229",
+      "redactions": {}
+    },
+    {
+      "run": "report",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 244,
+      "truncated": false,
+      "sha256": "b6d95efb3e1d950d652e2ca47e68d8b0d01a2f34d8e89ae42f59d684db3153f8",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "status": "diagnostic_complete",
+  "startedAt": "2026-12-11T23:49:28.294+00:00",
+  "endedAt": "2026-12-11T23:49:48.567+00:00",
+  "humanApproval": false,
+  "productionEligible": false,
+  "translationEligible": false,
+  "exitCode": 0,
+  "sentenceEndTargetMet": null
+}

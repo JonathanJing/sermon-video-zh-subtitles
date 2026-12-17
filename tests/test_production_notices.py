@@ -14,13 +14,13 @@ FIELDS = dict(candidates=2, sunday="2026-11-29", fileName="Saturday_530pm_Live__
               attempts="3", spent="1.20", reserve="0.90", cap="50", stageName="英文转写", summary="整期 · 三语 · 同步 · 正式页",
               units="457", flagged="41", minutes="15", toCheck="21", trackMinutes="36", maxLag="4.9", locales="中文、韩语、西班牙语",
               pageId="page-20261129", deployments="3", waited="45 分钟", verdict="批准", reviewer="reviewer@example.com", next="翻译",
-              count="3", errorClass="process", message="退出码 1", age="16 分钟", available="11.2", required="15", failed="2",
-              title="示例讲题", wall="3 小时 5 分", waiting="1 小时 40 分")
+              count="3", errorClass="process", message="退出码 1", age="16 分钟", jobId="job-abc", host="jonathans-mbp-14.local", available="11.2", required="15", failed="2",
+              title="示例讲题", wall="3 小时 5 分", waiting="1 小时 40 分", who="c***@example.com", missing="英文讲题、中文讲题", problem="")
 DRIVER_EVENTS = [event for event, spec in notices.EVENTS.items() if spec[0] == "driver" and event != "gate.opened"]
 
 
 def needs_kind(event):
-    return event.startswith(("gate.", "decision."))
+    return event.startswith(("gate.", "decision.")) or notices.EVENTS[event][2] == "gate"
 
 
 @pytest.mark.parametrize("event", DRIVER_EVENTS)
@@ -92,6 +92,13 @@ def test_a_reminder_every_half_hour_and_never_in_quiet_hours():
     assert notices.reminder_due("track", opened, at("2026-11-28T23:30"), 2) is False, "quiet hours"
     assert notices.reminder_due("track", opened, at("2026-11-29T07:00"), 2) is False
     assert notices.reminder_due("track", opened, at("2026-11-29T07:31"), 2) is True
+    # The clock restarts from the reminder that went out, not from the opening: after a night in the
+    # quiet hours the morning brings one reminder at 07:31 and the next at 08:01, not one every pass.
+    last = at("2026-11-28T22:05")
+    assert notices.reminder_due("english", opened, at("2026-11-29T07:31"), 4, last_sent_at=last) is True
+    assert notices.reminder_due("english", opened, at("2026-11-29T07:36"), 5, last_sent_at=at("2026-11-29T07:31")) is False
+    assert notices.reminder_due("english", opened, at("2026-11-29T08:00"), 5, last_sent_at=at("2026-11-29T07:31")) is False
+    assert notices.reminder_due("english", opened, at("2026-11-29T08:01"), 5, last_sent_at=at("2026-11-29T07:31")) is True
     assert all(row["remindAfterMinutes"] == 30 for row in notices.table() if "remindAfterMinutes" in row)
 
 

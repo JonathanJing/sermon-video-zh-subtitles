@@ -1,0 +1,6 @@
+{
+  "revision": "8551863c1",
+  "action": "preview",
+  "evidence": "15063e9a6f30fb1b98f495ab48ab118b61359064dfd2b883791a30ff0ed13db2",
+  "note": "Duo iOS 27.2 was rejected by the local preview simulator selector. No test started."
+}

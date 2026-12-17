@@ -1,0 +1,112 @@
+{
+  "offlineOnly": true,
+  "languageCodes": [
+    "en-US"
+  ],
+  "model": "gemini-transcribe-1",
+  "fullResponse": {
+    "referenceSentences": 582,
+    "referenceSpeakers": 2,
+    "referenceTokens": 7598,
+    "hypothesisTokens": 8020,
+    "alignedTokens": 7391,
+    "editDistance": 724,
+    "wer": 0.095288,
+    "referenceChanges": 60,
+    "alignedOutgoingEdges": 57,
+    "changesAfterPunctuation": 44,
+    "alignedIncomingEdges": 58,
+    "incomingWithin200ms": 43,
+    "zeroTimeWords": 14,
+    "speakerLabels": 0,
+    "attribution": null,
+    "referenceLexicalCoverage": [
+      {
+        "reference": 5464,
+        "aligned": 5329
+      },
+      {
+        "reference": 2134,
+        "aligned": 2062
+      }
+    ],
+    "shortTurns": {
+      "total": 4,
+      "fullyMatched": 3,
+      "noneMatched": 1
+    },
+    "referenceEnd": 2311.6,
+    "differentReferenceSentences": 11,
+    "v6WordParser": "invalid zero-duration repeat"
+  },
+  "prefixResponse": {
+    "referenceSentences": 221,
+    "referenceSpeakers": 2,
+    "referenceTokens": 2911,
+    "hypothesisTokens": 3089,
+    "alignedTokens": 2818,
+    "editDistance": 311,
+    "wer": 0.106836,
+    "referenceChanges": 29,
+    "alignedOutgoingEdges": 26,
+    "changesAfterPunctuation": 21,
+    "alignedIncomingEdges": 28,
+    "incomingWithin200ms": 19,
+    "zeroTimeWords": 4,
+    "speakerLabels": 0,
+    "attribution": null,
+    "referenceLexicalCoverage": [
+      {
+        "reference": 2160,
+        "aligned": 2094
+      },
+      {
+        "reference": 751,
+        "aligned": 724
+      }
+    ],
+    "shortTurns": {
+      "total": 3,
+      "fullyMatched": 2,
+      "noneMatched": 1
+    },
+    "referenceEnd": 869.26,
+    "differentReferenceSentences": 4,
+    "v6WordParser": "invalid zero-duration repeat"
+  },
+  "preparedWindows": [
+    {
+      "referenceSpeakers": 2,
+      "clipSeconds": 870,
+      "sourceDate": "2026-11-29",
+      "completeSentences": 221,
+      "turns": 30,
+      "changes": 29,
+      "shortIncoming": 3,
+      "differentAssignments": 4,
+      "contestedShortSentences": 3,
+      "consensusChanges": 25,
+      "pcmVerified": true
+    },
+    {
+      "referenceSpeakers": 3,
+      "clipSeconds": 870,
+      "sourceDate": "2026-12-06",
+      "completeSentences": 293,
+      "turns": 94,
+      "changes": 93,
+      "shortIncoming": 24,
+      "differentAssignments": 29,
+      "contestedShortSentences": 29,
+      "consensusChanges": 68,
+      "pcmVerified": true
+    }
+  ],
+  "testsPassed": 88,
+  "implementation": "614be7e7f75f0f48a57eec646298950648d3f728",
+  "newUploads": 0,
+  "newPaidCalls": 0,
+  "productionSettingsChanged": false,
+  "diarizationEvaluated": false,
+  "elapsedSeconds": 559
+}

@@ -96,6 +96,35 @@ class EnglishReferenceTests(unittest.TestCase):
         self.assertEqual(list(reference['targets']), ['ko'])
         self.assertEqual([b['english'] for b in reference['targets']['ko']['blocks']], ['Grace to you.', 'And peace.'])
 
+    def test_native_source_requires_the_same_request_response_and_approved_words(self):
+        source = json.loads(self.source_path.read_bytes())
+        anchors = json.loads((self.private / 'anchors.json').read_bytes())
+        receipt = json.loads((self.private / 'receipt.json').read_bytes())
+        model = 'gemini-transcribe-1'
+        source['transcript'].update(model=model, textModel=model)
+        native = dict(model=model, modelVersion=model, replay=False, requestSha256='a'*64, responseSha256='b'*64)
+        anchors['input'] = dict(gemini=native)
+        binding = dict(timingKind='gemini_native_word_offsets', requestSha256='a'*64, responseSha256='b'*64,
+                       alignedWordsSha256=source['transcript']['artifact']['sha256'])
+        for field in (None, 'requestSha256', 'responseSha256', 'alignedWordsSha256', 'replay'):
+            native['replay'] = field == 'replay'
+            source['anchors']['input'] = dict(binding)
+            if field in binding:
+                source['anchors']['input'][field] = 'c'*64
+            artifact = self.evidence('anchors.json', anchors)
+            source['anchors']['artifact'] = artifact
+            receipt['anchorManifestJsonSha256'] = artifact['jsonSha256']
+            source['review']['evidence'] = self.evidence('receipt.json', receipt)
+            self.source_path.write_text(json.dumps(source))
+            self.page['sourceIdentitySha256'] = self.source_sha = canonical_sha(source)
+            self.page['targets']['ko'] = self.publish('ko', 'human_reviewed', 'human_reviewed')
+            self.save('/multilingual-v3.json', self.v3)
+            if field:
+                with self.assertRaisesRegex(ValueError, 'mismatch'):
+                    build_reference(self.public, 'week', self.source_path)
+            else:
+                self.assertEqual(build_reference(self.public, 'week', self.source_path)['reviewState'], 'human_approved')
+
     def test_v3_snapshot_rejects_machine_checked_release(self):
         target = self.publish('ko', 'machine_checked', 'machine_checked')
         self.page['targets']['ko'] = dict(self.targets['ko'], releasePackageJsonSha256=target['releasePackageJsonSha256'],

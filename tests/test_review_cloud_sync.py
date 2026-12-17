@@ -25,6 +25,7 @@ class FakeCloud:
     def __init__(self):
         self.productions, self.gates, self.objects, self.decisions = {}, {}, {}, {}
         self.puts = 0
+        self.receipts = {}
 
     def put_production(self, production, fields):
         self.productions[production] = fields
@@ -32,6 +33,9 @@ class FakeCloud:
     def put_gate(self, key, fields):
         self.puts += 1
         self.gates[key] = fields
+
+    def put_receipt(self, key, fields):
+        self.receipts[key] = fields
 
     def put_object(self, name, source, content_type):
         data = source if isinstance(source, (bytes, bytearray)) else Path(source).read_bytes()
@@ -255,7 +259,111 @@ def test_a_failed_other_notice_is_logged_and_not_retried(setup, tmp_path, monkey
     assert len(calls) == 1
 
 
+def test_the_owner_notice_is_one_email_to_every_owner(monkeypatch):
+    sent = []
+    monkeypatch.setattr(sync_module.notify, "email_credentials", lambda: ("sender@example.com", "pw", "ignored@example.com"))
+    monkeypatch.setattr(sync_module.notify, "keychain_keys", lambda *args, **kwargs: {})
+    monkeypatch.setattr(sync_module.notify, "send_email", lambda message, *, credentials: sent.append(credentials) or True)
+    monkeypatch.setattr(sync_module.notify, "local_notify", lambda message, **kwargs: False)
+    announce = sync_module.other_reviewer_notifier({"origin": "https://r.example.com"}, ["a@example.com", "b@example.com"])
+    results = announce({"production": PRODUCTION, "gateId": GATE, "kind": "english", "verdict": "approved", "rehearsal": False,
+                        "reviewer": {"login": "other@example.com", "name": "Other"}, "receivedAt": "2026-12-12T10:00:00Z",
+                        "decisionId": "d-1"})
+    assert results["email"] is True
+    assert sent == [("sender@example.com", "pw", "a@example.com, b@example.com")], "one message, every owner on it"
+
+
 def test_owner_addresses_come_from_the_config():
     assert sync_module.configured_owners({"ownerEmails": ["Me@Example.com", " me@example.com ", "bad"]}) == ["Me@Example.com"]
     assert sync_module.configured_owners({"ownerEmail": "owner@example.com"}) == ["owner@example.com"]
     assert sync_module.configured_owners({}) == []
+
+
+# ---- review events: the requests this Mac makes to the review database
+class FakeHttp:
+    def __init__(self, replies=()):
+        self.calls, self.replies = [], list(replies)
+
+    def _reply(self, value):
+        class Reply:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return value
+        return Reply()
+
+    def post(self, url, json=None, timeout=None):
+        self.calls.append(("POST", url, json))
+        return self._reply(self.replies.pop(0) if self.replies else {})
+
+    def patch(self, url, params=None, json=None, timeout=None):
+        self.calls.append(("PATCH", url, params, json))
+        return self._reply({})
+
+
+def firebase(replies=()):
+    cloud = object.__new__(sync_module.FirebaseCloud)       # no credentials here: only the requests are looked at
+    cloud.http = FakeHttp(replies)
+    cloud.base = "https://firestore.googleapis.com/v1/projects/p1/databases/sermon-review/documents"
+    return cloud
+
+
+def test_event_records_go_to_the_database_in_one_commit_that_touches_only_the_named_fields():
+    cloud = firebase()
+    cloud.put_events([])
+    assert cloud.http.calls == []
+    cloud.put_events([("a~l1.x~ev-1~m0123", {"seq": 1, "order": "a~l1.x#000000001", "queue": None, "state": "recorded", "recordJson": "{}"}),
+                      ("a~l1.x~ev-2~c4567", {"seq": 2, "order": "a~l1.x#000000002", "queue": None, "state": "recorded", "recordJson": "{}"})])
+    [(method, url, body)] = cloud.http.calls
+    assert method == "POST" and url == "https://firestore.googleapis.com/v1/projects/p1/databases/sermon-review/documents:commit"
+    first, second = body["writes"]
+    assert first["update"]["name"] == "projects/p1/databases/sermon-review/documents/reviewEvents/a~l1.x~ev-1~m0123"
+    assert first["updateMask"] == {"fieldPaths": ["order", "queue", "recordJson", "seq", "state"]}, "eventJson and reviewer are left as the site stored them"
+    assert first["update"]["fields"]["seq"] == {"integerValue": "1"} and first["update"]["fields"]["queue"] == {"nullValue": None}
+    assert second["update"]["fields"]["order"] == {"stringValue": "a~l1.x#000000002"}
+
+
+def test_waiting_events_are_read_oldest_first_and_a_handled_one_leaves_the_queue():
+    doc = lambda name, created: {"document": {"name": f"projects/p1/databases/sermon-review/documents/reviewEvents/{name}", "createTime": created,
+                                              "fields": {"state": {"stringValue": "queued"}, "eventJson": {"stringValue": "{}"}}}}
+    cloud = firebase([[doc("second", "2026-12-06T05:00:02Z"), {"readTime": "x"}, doc("first", "2026-12-06T05:00:01Z")]])
+    assert [name for name, _ in cloud.queued_events()] == ["first", "second"]
+    query = cloud.http.calls[0][2]["structuredQuery"]
+    assert query["from"] == [{"collectionId": "reviewEvents"}] and query["limit"] == cloud.EVENT_QUERY_LIMIT
+    cloud.mark_event("first", "refused", at="2026-12-06T05:00:03+00:00", refusal={"code": "invalid_event", "message": "m"})
+    method, url, params, body = cloud.http.calls[1]
+    assert method == "PATCH" and url.endswith("/reviewEvents/first") and ("currentDocument.exists", "true") in params
+    assert body["fields"]["queue"] == {"nullValue": None} and body["fields"]["state"] == {"stringValue": "refused"}
+
+
+def test_the_site_is_told_nothing_about_events_until_the_config_turns_them_on(setup, tmp_path):
+    store, cloud, sync, _ = setup
+    assert sync.hosted_events is False
+    sync.once([PRODUCTION])
+    assert "reviewersJson" not in cloud.gates[f"{PRODUCTION}~{GATE}"] and not hasattr(cloud, "events")
+
+
+def test_upgrade_backfills_the_local_receipt_even_after_a_new_revision(setup):
+    store, cloud, sync, _ = setup
+    cloud.decisions["c-1"] = {"state": "queued", "reviewer": REVIEWER, "decision": decision()}
+    sync.once([PRODUCTION])
+    local_id = cloud.decisions["c-1"]["localDecisionId"]
+    receipt_key = f"{PRODUCTION}~{GATE}~{local_id}"
+    store.record_outcome(PRODUCTION, GATE, local_id, "applied", receipt_sha256="ab" * 32)
+    store.open_gate(PRODUCTION, gate_id=GATE, kind="english", title="下一版", bindings={"new": "source"}, data=ROWS)
+    sync.once([PRODUCTION])
+    settled = cloud.receipts[receipt_key]
+    assert settled["receipt"]["revision"] == 1 and settled["receipt"]["outcome"] == "applied"
+    assert settled["receipt"]["receiptSha256"] == "ab" * 32 and "gateKey" not in settled and "state" not in settled
+    assert json.loads(cloud.gates[f"{PRODUCTION}~{GATE}"]["gateJson"])["revision"] == 2
+
+    # An earlier sync already wrote the gate and c-to-local ID mapping.
+    # The replacement sync still has to mirror historical receipts.
+    del sync.state["pushed"][receipt_key]
+    sync.save()
+    cloud.receipts.clear()
+    restarted = sync_module.Sync(store, cloud, now=sync.now)
+    report = restarted.once([PRODUCTION])
+    assert report["pushed"][0]["gatesPushed"] == []
+    assert cloud.receipts[receipt_key] == settled

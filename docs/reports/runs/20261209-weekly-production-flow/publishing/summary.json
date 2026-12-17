@@ -1,0 +1,23 @@
+{
+  "status": "pass",
+  "synthetic": true,
+  "hostingPlan": {
+    "bytes": 100663296,
+    "files": 12,
+    "pairs": 3,
+    "beforeMedianSeconds": 1.88031,
+    "afterMedianSeconds": 0.05253,
+    "freshInventoryPerPlan": true,
+    "identicalDigestsAndChanges": true,
+    "rawSha256Rechecked": true
+  },
+  "readingPdfWorker": {
+    "actualLocalProcess": true,
+    "pages": 1,
+    "scheduleSecondsApprox": 0.003,
+    "readySecondsApprox": 0.768,
+    "qaPassed": true,
+    "pdfAndBothInputsMatchSha256": true
+  },
+  "cloudWrites": false
+}

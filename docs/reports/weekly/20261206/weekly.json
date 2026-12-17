@@ -1,0 +1,154 @@
+{
+  "schemaVersion": "sermon-weekly-rollup-v1",
+  "week": "20261206",
+  "window": {
+    "from": "2026-11-30",
+    "to": "2026-12-06"
+  },
+  "generatedAt": "2026-12-07T16:01:54+00:00",
+  "generatedBy": "tools/development/weekly_rollup.py",
+  "humanApproval": false,
+  "finalized": false,
+  "previousWeek": "20261129",
+  "metrics": {
+    "reports.total": 3,
+    "reports.production": 0,
+    "collection.unstructuredReports": 3,
+    "collection.reportsWithoutJournal": 3,
+    "collection.retrospectiveUnfilled": 0,
+    "collection.withoutPrivateEvidence": 3
+  },
+  "previousMetrics": {
+    "reports.total": 13,
+    "reports.production": 5,
+    "time.wallSeconds": 81897.0,
+    "time.computeSeconds": 20825.0,
+    "time.waitingSeconds": 60833.0,
+    "time.reworkSeconds": 5466.0,
+    "time.reworkShare": 0.262,
+    "publish.deployAttempts": 10,
+    "publish.maxDeployAttemptsPerReport": 4,
+    "publish.failedGateEvents": 0,
+    "publish.gateFail": 0,
+    "errors.total": 36,
+    "errors.preflight": 4,
+    "errors.afterResources": 5,
+    "errors.afterPublish": 6,
+    "errors.lateShare": 0.306,
+    "collection.unstructuredReports": 3,
+    "collection.reportsWithoutJournal": 6,
+    "collection.retrospectiveUnfilled": 0,
+    "collection.withoutPrivateEvidence": 13
+  },
+  "reports": [
+    {
+      "name": "20261201-podcast-speakers-review-flow",
+      "structured": false,
+      "runs": [],
+      "entry": "RETROSPECTIVE.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [
+          {
+            "stage": "",
+            "symptom": "已生效的审核页报“这一页暂时打不开 sent is not a function”",
+            "timing": "unknown",
+            "fix": ""
+          }
+        ],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261201-review-source-video-path",
+      "structured": false,
+      "runs": [],
+      "entry": "RETROSPECTIVE.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261203-podcast-review-gates",
+      "structured": false,
+      "runs": [],
+      "entry": "RETROSPECTIVE.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {},
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    }
+  ],
+  "actions": [],
+  "candidates": [],
+  "frontend": null
+}

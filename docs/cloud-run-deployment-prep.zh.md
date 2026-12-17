@@ -318,7 +318,7 @@ python3 scripts/validate_offline_chain.py \
 ```
 
 通过标准：verifier 输出 `status=ok`，确认使用 caption source 或
-`gpt-4o-transcribe` ASR fallback，翻译模型是 `gpt-5.4-mini`，offline path 没有使用
+`gpt-transcribe` ASR fallback，翻译模型是 `gpt-5.4-mini`，offline path 没有使用
 `gpt-realtime-translate`，确认 `offline_route.strategy=captions_first_then_asr`，
 caption route 没有抽音频，ASR route 标记为 `no_requested_caption_track` fallback，
 中文 VTT/SRT 与已翻译 playback JS 都可读，并确认 playback JS 含有
@@ -352,7 +352,7 @@ python3 tools/ops/validate_sunday_manifest.py \
 ```
 
 通过标准：verifier 输出 `status=ok`，包含已翻译中文 VTT/SRT，playback JS 的
-`translationStatus=ready`，模型路由为离线 ASR `gpt-4o-transcribe`、离线翻译和稳定修正
+`translationStatus=ready`，模型路由为离线 ASR `gpt-transcribe`、离线翻译和稳定修正
 `gpt-5.4-mini`、实时草稿 `gpt-realtime-translate`，并且没有 raw key material 或 Secret
 Manager resource name。
 
@@ -530,7 +530,7 @@ python3 tools/ops/run_offline_archive_preflight.py \
 
 通过标准：`status=ok`，并且 `offlineRoute.strategy=captions_first_then_asr`。如果
 `offlineRoute.decision=use_caption_track`，继续 caption route；如果
-`decision=use_asr_fallback`，确认后续 ASR fallback 使用 `gpt-4o-transcribe`，且不走
+`decision=use_asr_fallback`，确认后续 ASR fallback 使用 `gpt-transcribe`，且不走
 realtime。
 
 跑离线翻译或 stable-correction 前，先用生产同款 OpenAI Responses 路径预检文本模型：

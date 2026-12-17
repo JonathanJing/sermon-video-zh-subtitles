@@ -123,12 +123,12 @@ def build_sequence(args: argparse.Namespace) -> dict[str, Any]:
             "11:30 realtime operator plan is ready and preserves browser WebRTC plus server worker options.",
             "Offline translation and stable correction routes use gpt-5.4-mini.",
             "Offline post-live subtitle evidence includes not_realtime_chain=pass.",
-            "A real authorized YouTube archive with no requested English caption track proves the gpt-4o-transcribe ASR fallback from an extracted audio artifact.",
+            "A real authorized YouTube archive with no requested English caption track proves the gpt-transcribe ASR fallback from an extracted audio artifact.",
             "Final production evidence matrix and goal readiness audit are complete.",
         ],
         "modelPolicy": {
             "realtimeDraftModel": "gpt-realtime-translate",
-            "offlineAsrModel": "gpt-4o-transcribe",
+            "offlineAsrModel": "gpt-transcribe",
             "offlineAndStableCorrectionModel": "gpt-5.4-mini",
             "doNotSubstituteAlternativeForRequiredMini": True,
         },
@@ -175,7 +175,7 @@ def live_1130_realtime_run_stage(
         or {
             "realtimeDraftModel": "gpt-realtime-translate",
             "stableCorrectionModel": "gpt-5.4-mini",
-            "offlineAsrModel": "gpt-4o-transcribe",
+            "offlineAsrModel": "gpt-transcribe",
             "offlineTranslationModel": "gpt-5.4-mini",
             "forbiddenOfflineModel": "gpt-realtime-translate",
         },
@@ -344,7 +344,7 @@ def real_no_caption_asr_validation_stage(
         "requiredSource": "Authorized YouTube live archive without requested English captions.",
         "requiredModels": no_caption_plan.get("requiredModels")
         or {
-            "offlineAsr": "gpt-4o-transcribe",
+            "offlineAsr": "gpt-transcribe",
             "offlineTranslation": "gpt-5.4-mini",
             "forbiddenOfflineModel": "gpt-realtime-translate",
         },
@@ -356,7 +356,7 @@ def real_no_caption_asr_validation_stage(
         or [
             "run_offline_archive_preflight.py reports decision=use_asr_fallback.",
             "Prepared offline report has caption_source.kind=openai_asr.",
-            "ASR model is gpt-4o-transcribe.",
+            "ASR model is gpt-transcribe.",
             "Chinese translation model is gpt-5.4-mini.",
             "validate_offline_chain.py status is ok and not_realtime_chain passes.",
         ],

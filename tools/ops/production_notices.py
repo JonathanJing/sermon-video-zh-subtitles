@@ -79,9 +79,9 @@ GATES = {
 # gate.opened takes its title and body from GATES.
 EVENTS = {
     # Saturday Drive watcher (its own process; wording lives in drive_upload_watch.py)
-    "watch.started": ("watcher", "passive", "none", "开始监控证道视频上传", "18:00–22:00 每 60s 查一次 Broadcast Message Files"),
+    "watch.started": ("watcher", "passive", "none", "开始监控证道视频上传", "18:00–23:00 每 60s 查一次 Broadcast Message Files"),
     "watch.found": ("watcher", "critical", "drive", "证道视频已上传", "文件名 · 大小 · 上传时间 · 名称标签"),
-    "watch.none": ("watcher", "active", "none", "本周未见新证道视频", "18:00–22:00 未见新文件，并列出文件夹现有文件"),
+    "watch.none": ("watcher", "active", "none", "本周未见新证道视频", "18:00–23:00 未见新文件，并列出文件夹现有文件"),
     "watch.error": ("watcher", "timeSensitive", "none", "证道视频检查失败", "连续 3 次读不到文件夹"),
     "watch.recovered": ("watcher", "passive", "none", "证道视频检查已恢复", "文件夹又能读取了"),
     # Automatic start
@@ -102,11 +102,33 @@ EVENTS = {
     "decision.rejected_stale": ("driver", "timeSensitive", "gate", "决定没有生效 · {gateName}",
                                 "你提交的时候文件刚好变了，这一版作废，没有产生批准。麻烦打开新版本再审一次。"),
     "decision.failed": ("driver", "timeSensitive", "index", "决定没能应用 · {gateName}", "{reason}。决定已经保存，不用重新提交。"),
+    # Several reviewers on one step (docs/design/multi-reviewer-review-events.zh.md)
+    "decision.reopened_by_review": ("driver", "timeSensitive", "gate", "按新意见重开 · {gateName}",
+                                    "提交之后又收到不同的审核意见，这次提交没有生效，没有产生批准。已有的审核记录都在，打开页面只需要看标出的那几处。"),
+    "decision.late_opinions": ("driver", "timeSensitive", "gate", "批准之后收到新意见 · {gateName}",
+                           "有 {count} 条审核意见是在批准之后到的。它们已保存，没有改动任何已生效的内容。发布授权之前到的，发布授权页会把它列为要确认的一项。要不要采纳由你决定：采纳英文表的意见，各语言的翻译和配音都要重做；采纳音轨的意见，这种语言要改句重配、再听审一次；开工决定和发布后确认的意见不会自动重做任何事。"),
+    "review.disagreement": ("driver", "active", "gate", "审核意见不一致 · {gateName}",
+                            "这一步有 {count} 处，审核人的意见不一样。页面上标出了这几处和各自的意见，要由负责人或名单上能裁决的人在页面上定下来，这一步才能批准。之后几分钟里再出现的分歧会合成一条通知。"),
+    "review.unlisted_reviewer": ("driver", "active", "gate", "有审核操作没有计入 · {gateName}",
+                                 "{who} 登录后在这一步保存了 {count} 条审核操作，但审核人名单没有把这个身份列为这一步的审核人，所以这些操作已保存、没有计入结果。要计入，把这个身份加进名单，已保存的会一起算上；不需要计入就不用处理。"),
     # Machine stages
     "stage.failed": ("driver", "timeSensitive", "index", "失败 · {stageName}", "{errorClass}：{message}。已停在这一步，不会自动重试。"),
     "stage.stalled": ("driver", "timeSensitive", "index", "可能卡住 · {stageName}", "最后一次进展是 {age} 前。先查进程，不要重启整条流程。"),
     "resource.blocked": ("driver", "timeSensitive", "index", "配音没有开始 · 内存不够",
                          "可用 {available} GiB，需要 {required} GiB。关掉占内存的应用后会自动再试。"),
+    "tts.remote.waiting": ("driver", "active", "index", "配音等待渲染机重新连接",
+                           "正在向 {host} 查询原任务 {jobId}。连接恢复后，生产机会自动核对进度并取回音频。"),
+    "tts.remote.fallback": ("driver", "active", "index", "该语种配音改由生产机执行",
+                            "原渲染机 {host}（{reason}）。生产机将核验已有音频并继续配音。"),
+    # The sermon title, which may arrive after the kickoff (tools/ops/weekly_title.py)
+    "title.pending": ("driver", "passive", "index", "讲题待补 · {sunday}",
+                      "还缺：{missing}。转写、翻译和配音照常进行；整轨听审结束前补上就行，用 weekly_auto.py title set。"),
+    "title.needed": ("driver", "active", "index", "只差讲题 · {sunday}",
+                     "整轨都有结论了，页面还缺：{missing}。{problem}补上之后页面会自动接着准备，不用重跑；补之前不会发布。"),
+    "title.changed": ("driver", "active", "index", "标题改了，页面重新准备 · {sunday}",
+                      "页面准备好之后标题记录有改动。页面已按新标题重新准备，发布授权会重新请你确认；之前的授权页作废。"),
+    "title.too_late": ("driver", "active", "index", "标题改动没有采用 · {pageId}",
+                       "发布已经授权，这次标题改动没有用到页面上。要改已发布的标题，需要另做一次发布。"),
     # Publishing and the end
     "publish.gate_failed": ("driver", "timeSensitive", "index", "发布门禁没过 · {pageId}", "{failed} 项不一致。已停止收尾，这一期不记为已发布。"),
     "poster.failed": ("driver", "active", "index", "海报没有做成 · {pageId}", "{reason}。页面的发布不受影响；海报可以之后按手工流程补。"),
@@ -207,12 +229,17 @@ def build(event: str, *, production: str, kind: str | None = None, locale: str |
             "linkMissing": link in ("gate", "drive") and link_url is None}
 
 
-def reminder_due(kind: str, opened_at: dt.datetime, now: dt.datetime, already_sent: int) -> bool:
+def reminder_due(kind: str, opened_at: dt.datetime, now: dt.datetime, already_sent: int,
+                 *, last_sent_at: dt.datetime | None = None) -> bool:
     """A reminder every half hour while the step waits, never in the quiet hours.
 
-    ``already_sent`` is how many reminders this gate revision already got; the next one is due
-    half an hour after the previous one (the first one half an hour after it opened)."""
-    if now - opened_at < dt.timedelta(minutes=REMIND_EVERY_MINUTES * (already_sent + 1)):
+    The next reminder is due half an hour after the previous one actually went out (the first one
+    half an hour after the step opened), so a night of quiet hours or a stopped driver is followed
+    by one reminder, not by a burst that catches up on every half hour missed. ``already_sent`` is
+    how many this gate revision already got; a record from before the sent time was kept falls
+    back to counting half hours from the opening."""
+    since = last_sent_at or opened_at + dt.timedelta(minutes=REMIND_EVERY_MINUTES * already_sent)
+    if now - since < dt.timedelta(minutes=REMIND_EVERY_MINUTES):
         return False
     local = now.astimezone(TZ).time()
     return not (local >= QUIET_START or local < QUIET_END)

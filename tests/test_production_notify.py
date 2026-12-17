@@ -1,6 +1,7 @@
 """Tests for the reusable Bark transport (no network, no keychain reads)."""
 from __future__ import annotations
 
+import smtplib
 import subprocess
 import sys
 import unittest
@@ -131,6 +132,39 @@ class EmailChannelTests(unittest.TestCase):
                                    sleep=lambda seconds: None, mail=lambda message: True)
         self.assertTrue(notify.delivered(notifier.send(notify.Message("t", "b", "active"))))
 
+    def test_the_macs_own_banner_alone_is_not_delivery(self):
+        """Every push and the email failed; the banner on the Mac reached nobody, so the notice is retried."""
+        notifier = notify.Notifier({"bark-iphone": "key", "bark-mac": "mac"}, post=lambda url, payload: {"code": 500},
+                                   local=lambda message: True, sleep=lambda seconds: None, mail=lambda message: False)
+        results = notifier.send(notify.Message("t", "b", "timeSensitive"))
+        self.assertEqual(results, {"bark-iphone": False, "bark-mac": False, "email": False, "local": True})
+        self.assertFalse(notify.delivered(results))
+
+    def test_a_malformed_bark_reply_is_a_failed_push_not_a_crash(self):
+        import http.client
+
+        def broken(url, payload):
+            raise http.client.IncompleteRead(b"")
+        notifier = notify.Notifier({"bark-iphone": "key"}, post=broken, local=lambda message: False,
+                                   sleep=lambda seconds: None, mail=lambda message: True)
+        results = notifier.send(notify.Message("t", "b", "active"))
+        self.assertEqual(results, {"bark-iphone": False, "email": True, "local": False})
+
+    def test_a_failed_quit_after_gmail_accepted_the_message_is_still_a_send(self):
+        class QuitFails:
+            def __init__(self, host, port, timeout):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                raise smtplib.SMTPResponseException(421, b"closing")
+            def login(self, user, password):
+                pass
+            def send_message(self, mail):
+                pass
+        self.assertTrue(notify.send_email(notify.Message("t", "b", "active"),
+                                          credentials=("a@example.com", "pw", "a@example.com"), smtp_factory=QuitFails))
+
     def test_send_email_builds_the_message_and_marks_urgent_ones(self):
         seen = {}
 
@@ -167,6 +201,21 @@ class EmailChannelTests(unittest.TestCase):
                 raise OSError("network down")
         self.assertFalse(notify.send_email(notify.Message("t", "b", "active"),
                                            credentials=("a@example.com", "pw", "a@example.com"), smtp_factory=Refusing))
+
+    def test_recipients_of_the_production_service_win_over_the_watchers(self):
+        """The production Mac keeps the Gmail account under the watcher's service and only the
+        recipient list under the production service: that list is the one the runbook edits."""
+        stored = {notify.SERVICE: {"gmail-to": "reviewers@example.com"},
+                  notify.EMAIL_FALLBACK_SERVICE: {"gmail-user": "sender@example.com", "gmail-app": "pw",
+                                                  "gmail-to": "watcher-list@example.com"}}
+
+        def keychain(command, **kwargs):
+            service, account = command[command.index("-s") + 1], command[command.index("-a") + 1]
+            value = stored.get(service, {}).get(account)
+            return completed(0, value + "\n") if value else completed(44)
+        self.assertEqual(notify.email_credentials(run=keychain), ("sender@example.com", "pw", "reviewers@example.com"))
+        stored[notify.SERVICE] = {}
+        self.assertEqual(notify.email_credentials(run=keychain), ("sender@example.com", "pw", "watcher-list@example.com"))
 
     def test_email_credentials_default_recipient_is_the_sender(self):
         stored = {"gmail-user": "sender@example.com", "gmail-app": "pw"}

@@ -429,8 +429,16 @@ final class WeeklyGuidePreviewUITests: XCTestCase {
     func testLandscapeUnavailableGuideKeepsListeningVisible() {
         let app = launchLandscapeGuide(withGuide: false)
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
-        XCTAssertTrue(app.scrollViews["guide-scroll"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["本周研读手册尚不可用"].waitForExistence(timeout: 10))
+        let size = app.frame.size
+        if abs(max(size.width, size.height) - 951) < 2 && abs(min(size.width, size.height) - 669) < 2 {
+            XCTAssertTrue(app.scrollViews["context-scroll"].waitForExistence(timeout: 15))
+            XCTAssertFalse(app.staticTexts["本周研读手册尚不可用"].exists)
+            XCTAssertTrue(app.staticTexts["current-subtitle"].exists)
+            XCTAssertTrue(app.buttons["context-time-cue-1"].exists)
+        } else {
+            XCTAssertTrue(app.scrollViews["guide-scroll"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.staticTexts["本周研读手册尚不可用"].waitForExistence(timeout: 10))
+        }
         XCTAssertTrue(app.scrollViews["listening-scroll"].exists)
         XCTAssertTrue(app.buttons["playback-toggle"].isHittable)
         XCTAssertFalse(app.buttons["guide-chapter-menu"].exists)

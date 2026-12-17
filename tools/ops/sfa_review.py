@@ -469,7 +469,8 @@ def open_english(work_root: Path, production: str, *, send_notice: bool = False)
     summary = {"fileName": Path(media).name if media else record["production"],
                "durationSeconds": round(end - start, 3),
                "window": {"start": start, "end": end},
-               "transcription": "OpenAI 两遍转写（whisper-1 词级时间 + gpt-4o-transcribe 文字）；播客双讲员"}
+               "transcription": "gpt-transcribe 文字 + 词级时间对齐（见本期 Layer 1 记录）；播客双讲员",
+               "transcriptionEn": "gpt-transcribe text with aligned word timings (see this episode's Layer 1 record); two podcast speakers"}
     data = {"summary": summary, "rows": [
         {"id": row["id"], "start": round(float(row["start"]), 3), "end": round(float(row["end"]), 3),
          "seconds": round(float(row["end"]) - float(row["start"]), 3), "english": row["english"],
@@ -767,8 +768,8 @@ def apply_speakers(work_root: Path, production: str, item: dict, *, dry_run: boo
     labels = labels_doc.get("labels") or {}
     if not labels:
         raise Failed(T("找不到逐句标签证据", "the per-sentence label evidence is missing"))
-    gate = store.gate(production, decision["gateId"])
-    data = read_json(store.gate_dir(production, decision["gateId"]) / "data.json")
+    gate = store.descriptor(production, decision["gateId"], item["reviewer"])
+    data = gate["data"]
     if not isinstance(data, dict) or not data.get("labels") or not data.get("speakers"):
         raise Failed(T("审核任务的数据不完整", "The gate has no page data"))
     run = Path(record["runs"][record.get("primaryLocale") or "zh-Hans"])

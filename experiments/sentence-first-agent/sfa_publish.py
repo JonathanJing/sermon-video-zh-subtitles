@@ -216,6 +216,24 @@ def static_heading_html(content: dict) -> str:
     return "".join(parts)
 
 
+def build_content_cues(window_start: float, sentences, translations) -> list[dict]:
+    """Content cues on the source clock, made safe for the iOS reader.
+
+    The ASR sentence table can carry sub-50 ms overlaps from word rounding; the reader rejects
+    any overlap (start >= previous end). Display cues therefore start no earlier than the
+    previous cue's end, and a zero-length cue gets a 1 ms tail. Captions (dub clock) come from
+    the schedule and are built separately.
+    """
+    cues, previous_end = [], 0.0
+    for s in sentences:
+        start = max(round(window_start + s["start"], 3), previous_end)
+        end = max(round(window_start + s["end"], 3), round(start + 0.001, 3))
+        cues.append({"start": start, "end": end, "sourceUnitIds": [s["sourceUnitId"]],
+                     "text": translations[s["id"]]["target"], "textGroupId": "translation-" + s["sourceUnitId"]})
+        previous_end = end
+    return cues
+
+
 def ios_cue_check(cues, duration, requires_units):
     """The iOS reader's validateCues (PublishedTranscript.swift), so a bad file never ships again."""
     contract.require(0 < len(cues) <= 10_000, "cue count")
@@ -445,7 +463,8 @@ def _receipt_checks(cfg: PageConfig) -> dict:
                              f"{locale}: review.mp3 changed after the review")
         elif entry.get("reviewMp3Sha256") and not review_mp3.is_file():
             warnings.append(f"{locale}: verdict binds a review.mp3 that is not in the run directory")
-    return {"reviewedAt": receipt.get("reviewedAt"), "reviewer": receipt.get("reviewer"), "warnings": warnings}
+    return {"reviewedAt": receipt.get("reviewedAt"), "reviewer": receipt.get("reviewer"),
+            "verdict": receipt, "warnings": warnings}
 
 
 def _decision_checks(cfg: PageConfig, *, allow_missing: bool) -> dict:
@@ -569,9 +588,49 @@ def _journal_checks(cfg: PageConfig, *, allow_missing: bool) -> list[str]:
     return warnings
 
 
+REVIEWED_BADGE = {"zh-Hans": "已人工审核", "ko": "검토 완료", "es": "revisión", "en": "reviewed"}
+AUTHORIZED_BADGE = {"zh-Hans": "提前授权", "ko": "승인 배포", "es": "autorizada", "en": "advanced authorization"}
+
+
+def _badge_checks(cfg: PageConfig, verdict: dict) -> list[dict]:
+    """Does each locale's badge state the review that actually happened?
+
+    2026-12-08 shipped a page whose Chinese badge said "已人工审核" while the Korean and Spanish
+    ones said "사용자 승인 배포 / Publicación autorizada", even though the user had listened to all
+    three tracks. The badge is hand-written config text, so nothing compared it with the receipt.
+    This does: whole_track means every locale shows the reviewed wording, and an
+    advancedAuthorizationLocales entry means that locale shows the authorized-only wording.
+    """
+    problems: list[dict] = []
+    review_mode = (verdict.get("reviewMode") or "").strip()
+    advanced = set(verdict.get("advancedAuthorizationLocales") or [])
+    meta = cfg.meta or {}
+    for locale in cfg.locales:
+        badge = ((meta.get(locale) or {}).get("badge") or "").strip()
+        if not badge:
+            problems.append({"locale": locale, "detail": "meta.<locale>.badge is empty"})
+            continue
+        reviewed = REVIEWED_BADGE.get(locale, "reviewed")
+        authorized = AUTHORIZED_BADGE.get(locale, "advanced authorization")
+        if review_mode == "whole_track" and locale not in advanced:
+            if authorized.lower() in badge.lower():
+                problems.append({"locale": locale,
+                                 "detail": f"whole-track review, but the badge says {authorized!r}: {badge!r}"})
+            elif reviewed.lower() not in badge.lower():
+                problems.append({"locale": locale,
+                                 "detail": f"whole-track review, but the badge does not say {reviewed!r}: {badge!r}"})
+        else:
+            if authorized.lower() not in badge.lower():
+                problems.append({"locale": locale,
+                                 "detail": f"no whole-track listening for this locale, so the badge must say "
+                                           f"{authorized!r}: {badge!r}"})
+    return problems
+
+
 def cmd_preflight(cfg: PageConfig, *, allow_missing_decisions: bool = False,
                   allow_missing_title_check: bool = False,
-                  allow_missing_journal_gates: bool = False) -> dict:
+                  allow_missing_journal_gates: bool = False,
+                  allow_badge_mismatch: bool = False) -> dict:
     """The publish gate before assets: identity, English approval, receipt freshness, decisions."""
     cfg.require_inputs()
     esp, esp_sha = _english_source_checks(cfg)
@@ -586,8 +645,13 @@ def cmd_preflight(cfg: PageConfig, *, allow_missing_decisions: bool = False,
         title_info = cmd_check_title(cfg)
         contract.require(title_info["ok"], "title check failed: "
                          + " | ".join(problem["detail"] for problem in title_info["problems"]))
+    badge_problems = _badge_checks(cfg, receipt["verdict"])
+    if badge_problems and not allow_badge_mismatch:
+        contract.require(False, "badge does not match the review receipt: "
+                         + " | ".join(f"{item['locale']}: {item['detail']}" for item in badge_problems))
     return {"ok": True, "pageId": cfg.page_id, "environment": cfg.environment, "origin": cfg.origin(),
             "locales": list(cfg.locales), "englishSourceJsonSha256": esp_sha,
+            "badgeCheck": {"ok": not badge_problems, "problems": badge_problems},
             "sourceMediaSha256": esp["source"]["media"]["sha256"],
             "verdict": {"reviewedAt": receipt["reviewedAt"], "reviewer": receipt["reviewer"]},
             "decisions": decision_info["decisions"],
@@ -958,6 +1022,7 @@ def cmd_assets(cfg: PageConfig, out: Path, *, allow_missing_journal_gates: bool 
                               "textGroupId": "translation-" + s["sourceUnitId"]} for s in sent]}
         write_json(out / f"public/captions/{cfg.page_id}/{locale}.json", captions)
         meta = cfg.meta[locale]
+        content_cues = build_content_cues(cfg.window_start, sent, tr)
         content = {"schemaVersion": "sermon-full-video-text-content-v2", "pageId": cfg.page_id, "locale": locale,
                    "targetLocale": locale, "sourceLocale": "en", "status": "human_reviewed",
                    "contentStatus": "human_reviewed", "audioStatus": "human_reviewed", "reviewMode": "formal",
@@ -969,10 +1034,7 @@ def cmd_assets(cfg: PageConfig, out: Path, *, allow_missing_journal_gates: bool 
                    "englishSourcePackageJsonSha256": esp_sha, "sourceMediaSha256": media,
                    "targetLanguageCandidateJsonSha256": candidate_sha,
                    "targetLanguageAudioPackageJsonSha256": audio_sha,
-                   "cues": [{"start": round(cfg.window_start + s["start"], 3),
-                             "end": round(cfg.window_start + s["end"], 3),
-                             "sourceUnitIds": [s["sourceUnitId"]], "text": tr[s["id"]]["target"],
-                             "textGroupId": "translation-" + s["sourceUnitId"]} for s in sent]}
+                   "cues": content_cues}
         ios_cue_check(content["cues"], content["durationSeconds"], True)
         ios_cue_check(captions["cues"], audio_seconds, False)
         write_json(out / f"public/content/{cfg.page_id}/{locale}.json", content)
@@ -1013,7 +1075,41 @@ def cmd_assets(cfg: PageConfig, out: Path, *, allow_missing_journal_gates: bool 
     if cfg.include_environment_in_summary:
         assets_summary["environment"] = cfg.environment
     write_json(out / "assets-summary.json", assets_summary)
+    write_json(out / "catalog-handoff.json", catalog_handoff(cfg, out, summary))
     return summary
+
+
+def catalog_handoff(cfg: PageConfig, assets: Path, summary: dict) -> dict:
+    """What the statistics catalog of another repository needs, written next to the assets.
+
+    The listening/favourites statistics live in `sermon-feedback-api`, a separate repository whose
+    `catalog.json` must carry each published track's current MP3 hash. That sync has been missed
+    three times (2026-11-08, 2026-11-22, 2026-12-06); until the repository is reachable from here,
+    the least fragile fix is to hand the operator a machine-readable entry list at build time
+    instead of asking them to copy hashes out of a snapshot by hand.
+    """
+    entries = []
+    for locale in cfg.locales:
+        mp3 = assets / "public" / "media" / cfg.page_id / f"{locale}.mp3"
+        content = json.loads((assets / "public" / "content" / cfg.page_id / f"{locale}.json").read_text(encoding="utf-8"))
+        entries.append({
+            "pageId": cfg.page_id,
+            "targetLocale": locale,
+            "title": content.get("title"),
+            "date": content.get("date"),
+            "audioUrl": f"/media/{cfg.page_id}/{locale}.mp3",
+            "audioSha256": sha_file(mp3),
+            "audioBytes": mp3.stat().st_size,
+            "durationSeconds": summary.get(locale, {}).get("audioSeconds"),
+            "contentSha256": sha_file(assets / "public" / "content" / cfg.page_id / f"{locale}.json"),
+            "captionsSha256": sha_file(assets / "public" / "captions" / cfg.page_id / f"{locale}.json"),
+        })
+    return {"schemaVersion": "sentence-first-catalog-handoff-v1",
+            "pageId": cfg.page_id, "environment": cfg.environment, "origin": cfg.origin(),
+            "note": ("Merge each entry into sermon-feedback-api's catalog.json (the statistics API "
+                     "rejects a page whose audio hash is stale), then verify /api/session returns 200 "
+                     "for every locale. This file is a hand-off, not a claim that the sync happened."),
+            "entries": entries}
 
 
 def source_window_block(window_start: float, window_end: float, media_sha256: str) -> dict:
@@ -1303,7 +1399,20 @@ def cmd_readback(cfg: PageConfig, stage2: Path) -> dict:
         status, data = reader(origin + f"/english-reference/{cfg.page_id}.json")
         results[f"english-reference/{cfg.page_id}.json"] = (
             status == 200 and hashlib.sha256(data).hexdigest() == sha_file(extra))
-    return {"ok": all(results.values()), "pass": all(results.values()), "checks": results}
+    result = {"ok": all(results.values()), "pass": all(results.values()), "checks": results}
+    paths = (f"downloads/{cfg.page_id}.json", f"pdf/{cfg.page_id}/zh-hans-en-reading.pdf")
+    targets = {rel: stage2 / "public" / rel for rel in paths}
+    if any(path.is_file() for path in targets.values()):
+        pdf_checks = {}
+        for rel, file in targets.items():
+            try:
+                status, data = reader(origin + "/" + rel) if file.is_file() else (0, b"")
+                pdf_checks[rel] = status == 200 and hashlib.sha256(data).hexdigest() == sha_file(file)
+            except OSError:
+                pdf_checks[rel] = False
+        result["readingPdf"] = {"status": "verified" if all(pdf_checks.values()) else "unverified",
+                                "checks": pdf_checks}
+    return result
 
 
 def _build_clip_reference(cfg: PageConfig, public: Path) -> dict:
@@ -1408,6 +1517,8 @@ def build_parser() -> argparse.ArgumentParser:
                            help="legacy config without a titleCheck block")
     preflight.add_argument("--allow-missing-journal-gates", action="store_true",
                            help="legacy run without the l1.preflight journal gate")
+    preflight.add_argument("--allow-badge-mismatch", action="store_true",
+                           help="page whose meta badges were written before the review receipt existed")
     title = sub.add_parser("check-title", help="check the page titles against the title table")
     title.add_argument("--allow-missing", action="store_true", help="do not fail when titleCheck is absent")
     check = sub.add_parser("publish-check", help="verify hash bindings and hunt stale hashes before a deploy")
@@ -1463,7 +1574,8 @@ def main(argv=None) -> int:
         elif args.cmd == "preflight":
             result = cmd_preflight(cfg, allow_missing_decisions=args.allow_missing_decisions,
                                    allow_missing_title_check=args.allow_missing_title_check,
-                                   allow_missing_journal_gates=args.allow_missing_journal_gates)
+                                   allow_missing_journal_gates=args.allow_missing_journal_gates,
+                                   allow_badge_mismatch=getattr(args, "allow_badge_mismatch", False))
         elif args.cmd == "check-title":
             if cfg.title_check is None and args.allow_missing:
                 result = {"ok": True, "skipped": "no titleCheck block"}

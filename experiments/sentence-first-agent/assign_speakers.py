@@ -49,6 +49,51 @@ def text_votes(rows: list[dict], segments: list[dict]) -> list[collections.Count
     return votes
 
 
+def attribute_rows(rows: list[dict], segments: list[dict], owners: dict[str, str],
+                   media_start: float, min_share: float = 0.8,
+                   use_text: bool = False) -> tuple[list[dict], collections.Counter, list[dict]]:
+    """Give every sentence the label with the most evidence, then map it to a speaker.
+
+    Pure: it rewrites the rows in place and returns them with the per-speaker count and the list
+    of sentences whose share is below `min_share`. `assign_speakers.py` and `speaker_route.py`
+    both come through here, so the two paths cannot drift apart.
+    """
+    counts, review = collections.Counter(), []
+    votes = text_votes(rows, segments) if use_text else [collections.Counter() for _ in rows]
+    for row, vote in zip(rows, votes):
+        a, b = media_start + row["start"], media_start + row["end"]
+        overlap = collections.Counter()
+        for segment in segments:
+            overlap_seconds = min(b, segment["end_time"]) - max(a, segment["start_time"])
+            if overlap_seconds > 0:
+                overlap[str(segment["speaker_id"])] += overlap_seconds
+        total = sum(overlap.values())
+        row.pop("speakerBasis", None)
+        if sum(vote.values()) > 0:
+            label, top = vote.most_common(1)[0]
+            share = top / sum(vote.values())
+            row["speakerBasis"] = "text"
+        elif total <= 0:
+            # No diarized speech inside the sentence: take the nearest segment's label.
+            nearest = min(segments, key=lambda s: min(abs(s["start_time"] - b), abs(s["end_time"] - a)))
+            label, share = str(nearest["speaker_id"]), 0.0
+        else:
+            label, top = overlap.most_common(1)[0]
+            share = top / total
+        if label not in owners:
+            raise SystemExit(f"diarization label {label!r} has no owner in the route")
+        row["speakerId"] = owners[label]
+        row["speakerShare"] = round(share, 3)
+        if share < min_share:
+            row["speakerReview"] = "check"
+            review.append({"id": row["id"], "speakerId": row["speakerId"], "share": round(share, 3),
+                           "english": row["english"]})
+        else:
+            row.pop("speakerReview", None)
+        counts[row["speakerId"]] += 1
+    return rows, counts, review
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run", type=Path, required=True)
@@ -68,38 +113,7 @@ def main() -> int:
 
     path = args.run / "sentences.jsonl"
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    counts, review = collections.Counter(), []
-    votes = text_votes(rows, segments) if args.use_text else [collections.Counter() for _ in rows]
-    for row, vote in zip(rows, votes):
-        a, b = media_start + row["start"], media_start + row["end"]
-        overlap = collections.Counter()
-        for s in segments:
-            o = min(b, s["end_time"]) - max(a, s["start_time"])
-            if o > 0:
-                overlap[str(s["speaker_id"])] += o
-        total = sum(overlap.values())
-        row.pop("speakerBasis", None)
-        if sum(vote.values()) > 0:
-            label, top = vote.most_common(1)[0]
-            share = top / sum(vote.values())
-            row["speakerBasis"] = "text"
-        elif total <= 0:
-            # No diarized speech inside the sentence: take the nearest segment's label.
-            nearest = min(segments, key=lambda s: min(abs(s["start_time"] - b), abs(s["end_time"] - a)))
-            label, share = str(nearest["speaker_id"]), 0.0
-        else:
-            label, top = overlap.most_common(1)[0]
-            share = top / total
-        if label not in owners:
-            raise SystemExit(f"diarization label {label!r} has no entry in the mapping")
-        row["speakerId"] = owners[label]
-        row["speakerShare"] = round(share, 3)
-        if share < args.min_share:
-            row["speakerReview"] = "check"
-            review.append({"id": row["id"], "speakerId": row["speakerId"], "share": round(share, 3), "english": row["english"]})
-        else:
-            row.pop("speakerReview", None)
-        counts[row["speakerId"]] += 1
+    rows, counts, review = attribute_rows(rows, segments, owners, media_start, args.min_share, args.use_text)
     with path.open("w", encoding="utf-8") as out:
         for row in rows:
             out.write(json.dumps(row, ensure_ascii=False) + "\n")

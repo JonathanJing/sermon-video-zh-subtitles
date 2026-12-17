@@ -35,7 +35,8 @@
 
   <section class="card" aria-labelledby="locales-title">
     <header><h2 id="locales-title" data-en="Look at each language">每种语言都请看一遍</h2></header>
-    <p class="default-note" data-en="Open each page from its link and look it over. Tap “Problem” only where you see one. Items you leave alone are recorded as normal when you tap “All good”, and the review record notes that they were normal by default.">点链接打开页面看一遍，只需要在发现问题的项目上点「有问题」。没点的项目会在你点「确认无误」时按正常记录，审核记录会写明这是默认正常。</p>
+    <p class="default-note" data-en="Open each page from its link and look it over. Tap “Fine” for what you looked at and found in order, and “Problem” where you see one; each tap is saved at once, with who looked. Several people can take a language each. Items nobody marks are recorded as normal by default when “All good” is submitted, and the review record keeps them apart from the ones somebody looked at.">点链接打开页面看一遍。看过没问题的点「正常」，有问题的点「有问题」；每点一下立刻保存，并记下是谁看的。可以几个人各看一种语言。没有人标的项目在提交「确认无误」时按默认正常记录，审核记录里会和有人看过的项目分开。</p>
+    <div class="review-people" id="people" aria-live="polite"></div>
     <div class="rows" id="locales"></div>
   </section>
 
@@ -48,7 +49,7 @@
     <header><h2 id="decision-title" data-en="Decision">结论</h2></header>
     <h3 data-en="Tapping “All good” confirms that">点「确认无误」即表示</h3>
     <ul class="affirms" id="affirms">
-      <li data-affirm="thisDevice"><span data-en="I saw this myself, on this device">这是我本人在这台设备上看到的<small data-en="The results above come from what I did myself, not from someone else's report.">上面的结果来自我自己的操作，不是转述他人的说法。</small></span></li>
+      <li data-affirm="thisDevice"><span data-en="Each result was seen by the person it is recorded under">每一项结果都是记在名下的人自己看到的<small data-en="What I marked comes from what I did myself on this device, not from someone else's report; what others marked is recorded under their names.">我标的结果来自我自己在这台设备上的操作，不是转述他人的说法；别人标的结果记在各自名下。</small></span></li>
     </ul>
     <label class="field"><span data-en="Note (required when reporting a problem)">备注（报告问题时必填）</span><textarea id="note"></textarea></label>
     <details class="bindings">
@@ -71,6 +72,7 @@
 <dialog id="confirm-dialog" aria-labelledby="confirm-title">
   <h2 id="confirm-title"></h2>
   <ul id="confirm-summary"></ul>
+  <button type="button" class="small" id="confirm-acknowledge" aria-pressed="false" hidden></button>
   <p class="error" id="submit-error" role="alert"></p>
   <div class="buttons">
     <button type="button" id="confirm-cancel" data-en="Back">返回</button>

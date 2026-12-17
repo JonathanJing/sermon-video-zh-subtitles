@@ -23,7 +23,22 @@ from pathlib import Path
 import subprocess
 import sys
 
+import run_paths
+
 HERE = Path(__file__).resolve().parent
+
+
+def run_directory(value) -> Path:
+    """Where --run points: a name or path under artifacts/sentence-first-agent/, never the CWD.
+
+    On 2026-12-08 this argument was given as a bare run name, the script took it as a plain path,
+    and a whole run was written into the repository root. The rule now lives in run_paths.py and is
+    shared with sfa.py start.
+    """
+    try:
+        return run_paths.resolve_run(str(value))
+    except run_paths.RunPathError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def unit_range(text: str) -> tuple[int, int]:
@@ -68,7 +83,8 @@ def main() -> int:
     parser.add_argument("--run", type=Path, required=True, help="run directory under artifacts/sentence-first-agent/")
     parser.add_argument("--margin-before", type=float, default=1.0)
     parser.add_argument("--margin-after", type=float, default=8.0)
-    parser.add_argument("--pad", type=float, default=0.08, help="slice padding, passed to slice_sentences.py")
+    parser.add_argument("--pad", type=float, default=0.25,
+                        help="slice margin, passed to slice_sentences.py; clamped to 0.08-0.50 s")
     parser.add_argument("--title", default="", help="one line for the run.md header")
     args = parser.parse_args()
 
@@ -86,7 +102,7 @@ def main() -> int:
     if media_start < 0:
         raise SystemExit("clip would start before the media; lower --margin-before")
 
-    run = args.run
+    run = run_directory(args.run)
     run.mkdir(parents=True, exist_ok=True)
     clip = run / "clip.wav"
     if not clip.exists():

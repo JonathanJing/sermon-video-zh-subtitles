@@ -58,4 +58,5 @@
   <symbol id="minus.magnifyingglass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6M7 10h6"/></symbol>
   <symbol id="plus.magnifyingglass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6M7 10h6M10 7v6"/></symbol>
   <symbol id="text.alignleft" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 10.5h10M4 15h16M4 19.5h10"/></symbol>
+  <symbol id="location.fill" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M20.4 2.5a.9.9 0 0 1 1.1 1.1l-7.6 17.6a.9.9 0 0 1-1.7-.1l-1.8-7.5-7.5-1.8a.9.9 0 0 1-.1-1.7Z"/></symbol>
 </svg>

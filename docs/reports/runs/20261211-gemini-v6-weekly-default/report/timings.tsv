@@ -1,0 +1,4 @@
+stage	status	elapsedSeconds
+standing_policy	pass	2.27
+development	pass	33.16
+pinned_production	failed	29.5

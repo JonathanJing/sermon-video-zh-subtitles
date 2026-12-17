@@ -32,7 +32,7 @@ class RunNoCaptionArchiveAsrRouteTest(unittest.TestCase):
                             "decision": "use_asr_fallback",
                             "selectedSourceKind": "openai_asr",
                         },
-                        "asr": {"used": True, "model": "gpt-4o-transcribe"},
+                        "asr": {"used": True, "model": "gpt-transcribe"},
                         "translation": {"model": "gpt-5.4-mini"},
                         "checks": [
                             {"name": "not_realtime_chain", "state": "pass"},
@@ -104,7 +104,7 @@ class RunNoCaptionArchiveAsrRouteTest(unittest.TestCase):
         self.assertFalse(report["secretResourceNamesIncluded"])
         self.assertEqual(report["validation"]["offlineChain"]["sourceEvidence"], "real_no_caption_archive")
         self.assertEqual(report["validation"]["offlineChain"]["notRealtimeChain"], "pass")
-        self.assertEqual(report["validation"]["offlineChain"]["asr"]["model"], "gpt-4o-transcribe")
+        self.assertEqual(report["validation"]["offlineChain"]["asr"]["model"], "gpt-transcribe")
         self.assertEqual(report["validation"]["offlineChain"]["translation"]["model"], "gpt-5.4-mini")
         self.assertEqual(report["validation"]["routeReadiness"]["status"], "ok")
 
@@ -122,7 +122,7 @@ class RunNoCaptionArchiveAsrRouteTest(unittest.TestCase):
                             "decision": "use_asr_fallback",
                             "selectedSourceKind": "openai_asr",
                         },
-                        "asr": {"used": True, "model": "gpt-4o-transcribe"},
+                        "asr": {"used": True, "model": "gpt-transcribe"},
                         "translation": {"model": "gpt-5.4-mini"},
                         "checks": [
                             {"name": "asr_no_requested_caption_tracks", "state": "pass"},
@@ -205,7 +205,7 @@ def args_for(root: Path, **overrides):
         "session_id": "no-caption-asr-route",
         "lang": ["en-orig", "en"],
         "sermon_start": "00:23:25",
-        "asr_model": "gpt-4o-transcribe",
+        "asr_model": "gpt-transcribe",
         "translation_model": "gpt-5.4-mini",
         "gcs_bucket": "sermon-zh-artifacts-ai-for-god",
         "gcs_prefix": "sundays/2026-06-28/runs/no-caption-asr-route",

@@ -1,0 +1,10 @@
+{
+  "status": "completed_candidate_only",
+  "exitCode": 0,
+  "productionEligible": false,
+  "humanApproval": false,
+  "translationEligible": false,
+  "startedAt": "2026-12-11T20:51:50.045+00:00",
+  "endedAt": "2026-12-11T21:04:28.132+00:00",
+  "timeBasis": "first candidate directory creation to final integrated pytest log write, includes development"
+}

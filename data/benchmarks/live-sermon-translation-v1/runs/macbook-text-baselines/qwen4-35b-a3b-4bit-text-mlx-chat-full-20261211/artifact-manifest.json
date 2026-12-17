@@ -1,0 +1,246 @@
+{
+ "algorithm": "sha256(sorted relpath + per-file sha256)",
+ "treeSha256": "3feaf33990caf4d55569ab8181b32b707c200288d56fa3988ea500b74be5efa6",
+ "files": [
+  {
+   "path": ".cache/huggingface/download/README.md.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/README.md.metadata",
+   "sha256": "9993ea3503e1caba39a47aaf3f4bb738de0da97974b869ffab74918d6a000067",
+   "bytes": 100
+  },
+  {
+   "path": ".cache/huggingface/download/chat_template.jinja.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/chat_template.jinja.metadata",
+   "sha256": "e397ad6b423bd646f21a91e45ee72e34d08b388b479b77808a3d58a3dc7af8ae",
+   "bytes": 101
+  },
+  {
+   "path": ".cache/huggingface/download/config.json.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/config.json.metadata",
+   "sha256": "4fd8a91b26f1c797211e3b3ba3a3f220b02c929f496b74248e4f13e43da3faea",
+   "bytes": 101
+  },
+  {
+   "path": ".cache/huggingface/download/generation_config.json.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/generation_config.json.metadata",
+   "sha256": "de9b50486c346efa6e1ca74380ce3650f343f5a25d2efb0d298a3e081693e4ec",
+   "bytes": 100
+  },
+  {
+   "path": ".cache/huggingface/download/merges.txt.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/merges.txt.metadata",
+   "sha256": "85f387c933afc8ae859ec6e863b875775fa165c410f4c26b538bc3fcc1726196",
+   "bytes": 100
+  },
+  {
+   "path": ".cache/huggingface/download/model-00001-of-00007.safetensors.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/model-00001-of-00007.safetensors.metadata",
+   "sha256": "83ca059971d2e0a60e05af1cdc2cbaabdfb9fed215c50b45b110269a02803a22",
+   "bytes": 124
+  },
+  {
+   "path": ".cache/huggingface/download/model-00002-of-00007.safetensors.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/model-00002-of-00007.safetensors.metadata",
+   "sha256": "134f66183519ab967af09e784b8ae2184226dcd611147d81fbf03240678fda5c",
+   "bytes": 124
+  },
+  {
+   "path": ".cache/huggingface/download/model-00003-of-00007.safetensors.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/model-00003-of-00007.safetensors.metadata",
+   "sha256": "d3f06c174e61076d959970b016be5ddca98a6ad9707b5ed52eb5cfad2fdff319",
+   "bytes": 124
+  },
+  {
+   "path": ".cache/huggingface/download/model-00004-of-00007.safetensors.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/model-00004-of-00007.safetensors.metadata",
+   "sha256": "afb3901ac10130e863ce21d472cd6c0103ed2ef499e478689d8d793621ebeb3f",
+   "bytes": 125
+  },
+  {
+   "path": ".cache/huggingface/download/model-00005-of-00007.safetensors.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/model-00005-of-00007.safetensors.metadata",
+   "sha256": "6078a556b37e1a9cbe5c3c7c828f742cb78d23c77086678651e79b4a578fde7c",
+   "bytes": 124
+  },
+  {
+   "path": ".cache/huggingface/download/model-00006-of-00007.safetensors.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/model-00006-of-00007.safetensors.metadata",
+   "sha256": "1b54bc853ee1557d42b8a06b59df173734c7f1ffdfebbef42638b54d6d5a31aa",
+   "bytes": 124
+  },
+  {
+   "path": ".cache/huggingface/download/model-00007-of-00007.safetensors.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/model-00007-of-00007.safetensors.metadata",
+   "sha256": "87de1075aef982c12f837e5a42c288c7c5fcc124e6be24f7872eb974745cf0db",
+   "bytes": 124
+  },
+  {
+   "path": ".cache/huggingface/download/model.safetensors.index.json.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/model.safetensors.index.json.metadata",
+   "sha256": "0587e00f87f9cb9d5fb06ce9cbbdebeeb0761a103a1229f6bad10530a2a91d96",
+   "bytes": 100
+  },
+  {
+   "path": ".cache/huggingface/download/tokenizer.json.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/tokenizer.json.metadata",
+   "sha256": "46149b1de828eec19298822aceec9760e93b90a4ac5389171036595218868d64",
+   "bytes": 124
+  },
+  {
+   "path": ".cache/huggingface/download/tokenizer_config.json.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/tokenizer_config.json.metadata",
+   "sha256": "1ca7361c76d40095f36455197760ebbae8e9cec043f45ca0bb47d9f7dc9ef6dc",
+   "bytes": 100
+  },
+  {
+   "path": ".cache/huggingface/download/vocab.json.lock",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": ".cache/huggingface/download/vocab.json.metadata",
+   "sha256": "a2dc860e1e39ea26797b02d77b8e51c9c49fb436c2287f768e88c6ae808feec3",
+   "bytes": 100
+  },
+  {
+   "path": "README.md",
+   "sha256": "64b0dc0c5018b70bba1368244f540755e5aaedac8133242be74eb6c2f1649d76",
+   "bytes": 1476
+  },
+  {
+   "path": "chat_template.jinja",
+   "sha256": "33d8fe1cbc49b3320af4afe54b00b9cb14dbf26745e2284fa601bbf46eb958e0",
+   "bytes": 11897
+  },
+  {
+   "path": "config.json",
+   "sha256": "6c98d643d765f5629cde25220040d47a4deced089c567901e10e6a0b3f575f45",
+   "bytes": 4273
+  },
+  {
+   "path": "generation_config.json",
+   "sha256": "fd7aeda4b1c5c23c80381ab32a06bde66a1da9a0266a3ae75eff7395c83a09fc",
+   "bytes": 201
+  },
+  {
+   "path": "merges.txt",
+   "sha256": "c816d8f77053cf52c4e3f7eca130460b3f6cc72c1eac31bb0251db38a86a75dd",
+   "bytes": 3600846
+  },
+  {
+   "path": "model-00001-of-00007.safetensors",
+   "sha256": "5e92b2bce2d6d16b1109e88368a5a9719742e28a30ff00ebe3d8fa8715ffaa46",
+   "bytes": 4840536296
+  },
+  {
+   "path": "model-00002-of-00007.safetensors",
+   "sha256": "6394247eb54b945dd0d29cd29fc77a26573575d419c73c8b8075d63b89e89cbd",
+   "bytes": 5040107375
+  },
+  {
+   "path": "model-00003-of-00007.safetensors",
+   "sha256": "677267e5808516df50aacf7ea9b388156901aac6b70c77a781708c6fe4c421bd",
+   "bytes": 5309039490
+  },
+  {
+   "path": "model-00004-of-00007.safetensors",
+   "sha256": "cab1e494c925968c31be7502034576f4046c26e71fc23ee6f59a40063317c229",
+   "bytes": 5269865294
+  },
+  {
+   "path": "model-00005-of-00007.safetensors",
+   "sha256": "cce33105d02b5ce64e8d4d45ddda0e90c760be25c1c683255510d903691ba8c2",
+   "bytes": 5266925558
+  },
+  {
+   "path": "model-00006-of-00007.safetensors",
+   "sha256": "b5d7e2e6108abaa40c663dda2b61ea10a34e82e9e82387db1c611dddbe5213cd",
+   "bytes": 5249237216
+  },
+  {
+   "path": "model-00007-of-00007.safetensors",
+   "sha256": "e67148039afee90972be78f4b73f0adcdbfc5d78d30561e8c5d018380d0ce8f9",
+   "bytes": 286064946
+  },
+  {
+   "path": "model.safetensors.index.json",
+   "sha256": "189aef351de2337359ca5f46db86de309162ced960caa1d306a557ce14d20ac2",
+   "bytes": 220793
+  },
+  {
+   "path": "tokenizer.json",
+   "sha256": "acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e",
+   "bytes": 13305274
+  },
+  {
+   "path": "tokenizer_config.json",
+   "sha256": "316eca8075beddb07a7b31357de252d0a208b9e550d44ec723459e46c8dafda9",
+   "bytes": 8645
+  },
+  {
+   "path": "vocab.json",
+   "sha256": "af00aa80af1c7596b813f6f4123ffc70791aeafcf903f66dc5506cf8d93b7b42",
+   "bytes": 6970804
+  }
+ ]
+}

@@ -1,0 +1,385 @@
+{
+  "schemaVersion": "gemini-v6-development-v1",
+  "episode": "2026-10-11",
+  "model": "gemini-transcribe-1",
+  "arm": "en-US",
+  "newRequests": 0,
+  "productionEligible": false,
+  "humanApproval": false,
+  "translationEligible": false,
+  "diagnosticOnly": true,
+  "structure": {
+    "words": 5107,
+    "units": 434,
+    "questions": 66,
+    "rawQuestions": 66,
+    "longUnits": 0,
+    "errors": {
+      "responseTextMismatch": 0,
+      "rawCountDifference": 0,
+      "rawWordMismatch": 0,
+      "invalidWordIds": 0,
+      "wordIdSequenceMismatch": 0,
+      "unitWordIdsMismatch": 0,
+      "invalidUnitIds": 0,
+      "wordBounds": 1,
+      "overlaps": 0,
+      "wordUnitEdgeMismatch": 0,
+      "unitWordTextMismatch": 0,
+      "pauseMismatch": 0,
+      "sliceContentMismatch": 0,
+      "sliceCountDifference": 0,
+      "wordFileMismatch": 0,
+      "reviewRowsMismatch": 0
+    }
+  },
+  "structurePassed": false,
+  "timing": {
+    "start": {
+      "raw": {
+        "count": 371,
+        "p50AbsMs": 40.0,
+        "p95AbsMs": 260.0,
+        "earlyOver200ms": 11,
+        "lateOver200ms": 10,
+        "within200ms": 0.943396
+      },
+      "effective": {
+        "count": 371,
+        "p50AbsMs": 40.0,
+        "p95AbsMs": 260.0,
+        "earlyOver200ms": 11,
+        "lateOver200ms": 10,
+        "within200ms": 0.943396
+      }
+    },
+    "end": {
+      "raw": {
+        "count": 381,
+        "p50AbsMs": 430.0,
+        "p95AbsMs": 2620.0,
+        "earlyOver200ms": 48,
+        "lateOver200ms": 212,
+        "within200ms": 0.317585
+      },
+      "effective": {
+        "count": 381,
+        "p50AbsMs": 50.0,
+        "p95AbsMs": 620.0,
+        "earlyOver200ms": 23,
+        "lateOver200ms": 22,
+        "within200ms": 0.88189
+      }
+    }
+  },
+  "timingReference": "MFA",
+  "guardSeconds": 0.75,
+  "sha256": {
+    "audio": "bb8d583c1b18443ffd8484211b54e2e03135e4d77396a6f55ca66af3c9152891",
+    "response": "cbf166e32010407d6c5af18061a74c2062180a34a3b13807fa4395a4f9b53c8b",
+    "receipt": "a1d23112fee9c0d63b4910ba4f48cab96d5ff060fc648afbaf4eaadb9e7b0338",
+    "request": "fba3ada6f7606c476f069f0fd8446a24db3edd98ccff44d425cb9d62002151e3",
+    "candidate": "e446ea01f3d76526a79c0282275e7c8dfa9da99d622e0cd42330e19fc9649689",
+    "package": "9cb6976063f197f37f1f37df8630ad0723aedccbf1d28d13a93f1eb088d7192c",
+    "frozen": "16c6a866198c30a3b5a9613b13c4b517d780f11dbbb463695be16b36ae3f00af",
+    "v5": "91cd6a7efccac3d6d3c473061507d9aab8ea9c4b99641095e2f80d1d14ba692a",
+    "baseline": "9045907a2cb8c9cba0611043157611da5ace27ba114d2dd16cb1217367fe8515",
+    "reference": "c43003d3925333d60fdf0f36a99980e3e32eab8f3602cf91c727164c98829a6c",
+    "guardedClock": "5048028dea88d2cd1d9716ab52855d5f77883e737cff2f224e71b7a1abe7c7b4",
+    "program": "e8c9592a1a2a14ee293cd6fad9b3675104ce40c0a7b3ea0d0d80d4922b1ee566",
+    "loader": "dcc71d7f6d51c4feb5e2e9c50640f825b5eb390e275c3c1bf437fafeb731b7bb"
+  },
+  "wordError": {
+    "strict": {
+      "referenceWords": 5076,
+      "hypothesisWords": 5122,
+      "wordCountRatio": 1.009062,
+      "substitutions": 37,
+      "deletions": 11,
+      "insertions": 57,
+      "distance": 105,
+      "wer": 0.020686
+    },
+    "production": {
+      "referenceWords": 5074,
+      "hypothesisWords": 5120,
+      "substitutions": 37,
+      "deletions": 10,
+      "insertions": 56,
+      "distance": 103,
+      "wer": 0.0203
+    },
+    "changedSpans": 83,
+    "negationSpans": 1,
+    "numberSpans": 7
+  },
+  "segmentation": {
+    "v5": {
+      "labels": "splitEvidence",
+      "all": {
+        "hits": 399,
+        "approved": 461,
+        "candidate": 441,
+        "precision": 0.904762,
+        "recall": 0.86551,
+        "f1": 0.884701
+      },
+      "sentence": {
+        "hits": 381,
+        "approved": 411,
+        "candidate": 410,
+        "precision": 0.929268,
+        "recall": 0.927007,
+        "f1": 0.928136
+      },
+      "clause": {
+        "hits": 9,
+        "approved": 50,
+        "candidate": 31,
+        "precision": 0.290323,
+        "recall": 0.18,
+        "f1": 0.222222
+      },
+      "crossType": 9,
+      "unmappedApproved": 3,
+      "unmappedCandidate": 2
+    },
+    "v6": {
+      "labels": "splitEvidence",
+      "all": {
+        "hits": 404,
+        "approved": 461,
+        "candidate": 434,
+        "precision": 0.930876,
+        "recall": 0.876356,
+        "f1": 0.902793
+      },
+      "sentence": {
+        "hits": 381,
+        "approved": 411,
+        "candidate": 410,
+        "precision": 0.929268,
+        "recall": 0.927007,
+        "f1": 0.928136
+      },
+      "clause": {
+        "hits": 14,
+        "approved": 50,
+        "candidate": 24,
+        "precision": 0.583333,
+        "recall": 0.28,
+        "f1": 0.378378
+      },
+      "crossType": 9,
+      "unmappedApproved": 3,
+      "unmappedCandidate": 2
+    }
+  },
+  "fixed": {
+    "start": {
+      "denominator": 366,
+      "before": {
+        "count": 366,
+        "p50AbsMs": 40.0,
+        "p95AbsMs": 265.0,
+        "earlyOver200ms": 11,
+        "lateOver200ms": 10,
+        "within200ms": 0.942623,
+        "inclusive": 345,
+        "strict": 344,
+        "over1s": 16
+      },
+      "after": {
+        "count": 366,
+        "p50AbsMs": 40.0,
+        "p95AbsMs": 265.0,
+        "earlyOver200ms": 11,
+        "lateOver200ms": 10,
+        "within200ms": 0.942623,
+        "missing": 0,
+        "inclusive": 345,
+        "strict": 344,
+        "over1s": 16
+      },
+      "restored": 0,
+      "regressions": 0,
+      "restoredBy": {}
+    },
+    "end": {
+      "denominator": 376,
+      "before": {
+        "count": 376,
+        "p50AbsMs": 50.0,
+        "p95AbsMs": 1992.5,
+        "earlyOver200ms": 30,
+        "lateOver200ms": 37,
+        "within200ms": 0.821809,
+        "inclusive": 309,
+        "strict": 306,
+        "over1s": 27
+      },
+      "after": {
+        "count": 376,
+        "p50AbsMs": 50.0,
+        "p95AbsMs": 620.0,
+        "earlyOver200ms": 23,
+        "lateOver200ms": 22,
+        "within200ms": 0.880319,
+        "missing": 0,
+        "inclusive": 331,
+        "strict": 328,
+        "over1s": 15
+      },
+      "restored": 22,
+      "regressions": 0,
+      "restoredBy": {
+        "quiet_decay": 16,
+        "other": 6
+      }
+    },
+    "extraEnd": {
+      "denominator": 18,
+      "before": {
+        "count": 18,
+        "p50AbsMs": 40.0,
+        "p95AbsMs": 2971.0,
+        "earlyOver200ms": 2,
+        "lateOver200ms": 3,
+        "within200ms": 0.722222,
+        "inclusive": 13,
+        "strict": 13,
+        "over1s": 3
+      },
+      "after": {
+        "count": 18,
+        "p50AbsMs": 40.0,
+        "p95AbsMs": 2673.5,
+        "earlyOver200ms": 1,
+        "lateOver200ms": 2,
+        "within200ms": 0.833333,
+        "missing": 0,
+        "inclusive": 15,
+        "strict": 15,
+        "over1s": 2
+      },
+      "restored": 2,
+      "regressions": 0,
+      "restoredBy": {
+        "quiet_decay": 2
+      }
+    },
+    "allEnds": {
+      "denominator": 394,
+      "before": {
+        "count": 394,
+        "p50AbsMs": 50.0,
+        "p95AbsMs": 2199.0,
+        "earlyOver200ms": 32,
+        "lateOver200ms": 40,
+        "within200ms": 0.817259,
+        "inclusive": 322,
+        "strict": 319,
+        "over1s": 30
+      },
+      "after": {
+        "count": 394,
+        "p50AbsMs": 45.0,
+        "p95AbsMs": 812.5,
+        "earlyOver200ms": 24,
+        "lateOver200ms": 24,
+        "within200ms": 0.878173,
+        "missing": 0,
+        "inclusive": 346,
+        "strict": 343,
+        "over1s": 17
+      },
+      "restored": 24,
+      "regressions": 0,
+      "restoredBy": {
+        "quiet_decay": 18,
+        "other": 6
+      }
+    }
+  },
+  "withoutGuard": {
+    "denominator": 386,
+    "before": {
+      "count": 386,
+      "p50AbsMs": 50.0,
+      "p95AbsMs": 2345.0,
+      "earlyOver200ms": 37,
+      "lateOver200ms": 43,
+      "within200ms": 0.792746,
+      "inclusive": 306,
+      "strict": 303,
+      "over1s": 32
+    },
+    "after": {
+      "count": 386,
+      "p50AbsMs": 50.0,
+      "p95AbsMs": 725.0,
+      "earlyOver200ms": 24,
+      "lateOver200ms": 24,
+      "within200ms": 0.875648,
+      "missing": 0,
+      "inclusive": 338,
+      "strict": 334,
+      "over1s": 17
+    },
+    "restored": 39,
+    "regressions": 7,
+    "restoredBy": {
+      "unvoiced_gap": 3,
+      "quiet_decay": 23,
+      "other": 13
+    }
+  },
+  "baseline": "v2",
+  "units": 434,
+  "maxUnitSeconds": 11.73,
+  "over12": 0,
+  "words": 5107,
+  "sourceSeconds": 2131.0,
+  "rawZeroDurationRepeats": 1,
+  "eligible": 426,
+  "status": "diagnostic_only_untimed_repeat",
+  "commit": "2c275a2d03b5641d6301f4712977c4647e77b7ff",
+  "policy": "gemini-verbatim-clauses-v6",
+  "runKind": "development_replay",
+  "residual": {
+    "sharedEndChanges": 60,
+    "added": 6,
+    "removed": 13,
+    "restoredLate": 15,
+    "longLate": 13,
+    "drift": 13,
+    "driftOver1s": 11,
+    "near": 11,
+    "restoredEarly": 7,
+    "hissLate": 11,
+    "hissEarly": 2
+  },
+  "slicesVerified": 434,
+  "contextVerified": 434,
+  "earlierDevelopmentPass": {
+    "startedAt": "2026-12-11T23:22:13.515+00:00",
+    "endedAt": "2026-12-11T23:22:18.059+00:00",
+    "times": {
+      "verify_inputs": 0.393,
+      "rebuild_and_slice": 3.21,
+      "verify_binding": 0.195,
+      "score": 0.441,
+      "review_check": 0.304
+    },
+    "at": "2026-12-11T23:22:18.059+00:00",
+    "policy": "94ae5db0822393b520b5963b4dac0fd1a8e77da0f5c4f4320eb90de01a81704f",
+    "summary": "e09aa315e9a7984432fa9d72c2ac48252b9f93180f1a8bc554a82454e07136f4",
+    "page": "e7324de19bd7028f9f2577455a52b2598d07bc2bb19c4de7430289cd5e1b7ed1",
+    "detail": "84e04dd34b3a6d3b81e4ada3e8168eb266fcb4b59232a86e6bfdea4d50d0e755",
+    "contextsVerified": 434,
+    "slicesVerified": 434
+  },
+  "reviewSha256": "8ab99d94f48a105427843c6673f0863eab63dd9da976943d91a77434ff970999",
+  "detailsSha256": "84e04dd34b3a6d3b81e4ada3e8168eb266fcb4b59232a86e6bfdea4d50d0e755",
+  "formalTimingScore": null
+}

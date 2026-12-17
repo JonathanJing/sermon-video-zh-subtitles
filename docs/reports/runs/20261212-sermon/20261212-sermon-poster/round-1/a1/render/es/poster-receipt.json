@@ -1,0 +1,105 @@
+{
+  "schemaVersion": "sermon-multilingual-poster-v1",
+  "source": {
+    "pageId": "shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213",
+    "targetLocale": "es",
+    "sourceIdentitySha256": "4e21d5716984f77a105636bf10861a49bf23c2efb89f6496dfae2878e94b6f67",
+    "catalogSha256": "48e5168f6f02c0e28f7671e78ed5aec7f66008ec361983d7013ea2d70d26088c",
+    "releasePackageSha256": "2faeb8144cd2f2d7be16eae72f7e8c7c5d9a48271ca26e6d6939b4a7eab7b980",
+    "contentSha256": "53615eed7ef059c540a0dc43781d6cc86036237a846054ba0673552d44b96cc6",
+    "brief": {
+      "locale": "es",
+      "date": "2026-12-13",
+      "origin": "https://ai-for-god-sermon-audio.web.app",
+      "title": "Nuestro Dios perfecto hace milagros con personas imperfectas",
+      "series": "Una Navidad sorprendente",
+      "scripture": "Lucas 1:26-38",
+      "speaker": "Doug Fields",
+      "tagline": "Escuchamos y caminamos juntos.",
+      "reviewLabel": "Traducción y audio revisados",
+      "labels": {
+        "brand": "Tongxing",
+        "eyebrow": "SERMÓN SEMANAL · ESPAÑOL",
+        "cta": "Lee y escucha el sermón de esta semana",
+        "serviceLine": "Audio en español · Texto en inglés · Transcripción completa",
+        "qrCaption": "Esta semana, en español",
+        "disclaimer": "Proyecto personal independiente, sin afiliación ni respaldo de Mariners Church. El audio en español sintetizado por IA y el texto preparado por IA son para consulta personal.",
+        "header": "Tongxing   ───   SERMÓN SEMANAL",
+        "web": "Versión web",
+        "caption": "Escanea para leer y escuchar",
+        "storeHeading": "Descargar Tongxing",
+        "webHeading": "Abrir sermón semanal",
+        "showReview": "false"
+      },
+      "qrURL": "https://ai-for-god-sermon-audio.web.app/?week=shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213&contentLang=es&lang=es",
+      "displayTitle": "Nuestro Dios perfecto hace milagros con personas imperfectas",
+      "storeURL": "https://apps.apple.com/app/id6809255441"
+    }
+  },
+  "status": "complete",
+  "provenance": {
+    "templateVersion": "tongxing-dual-qr-v2",
+    "templateSha256": "08b7dd24bab8a770f68b9a87822875636ff35404dfb29b85ff92ca7a3ac19c47",
+    "badgeHashes": {
+      "zh-Hans": "65191b2d1182a194e510b27c9985b1367b60ed6ef565f86fc492f585a27bc932",
+      "ko": "fc82d5344d0f2919a7ae697e677fc9c62872f1ee47bd70e24a581245423de9c1",
+      "es": "e4d7c2c1606454536482735c96b933b04ea86a2e72701b3319ae1f3a369b0479"
+    },
+    "artSha256": "83752ec32ccaa9c4533c752ca47ff91ef5f3c9b2f5977cc2a83df8f64433cacd",
+    "promptSha256": "ba98ff751d5b5e5b1b90e42bef7989e9ffe72db1c4bc60c867a90b39ceefbfff",
+    "rendererSha256": "fe00fc45dbf8ffcbf8b8f7de4411ec6126722fcc379b96b9f40678da7e8d97ac",
+    "builderSha256": "4c70d50d5763df604deb522ef556acb85a5e7a92d6eff685c81ef2c322e43e20"
+  },
+  "outputs": {
+    "poster.png": "5bde2bcc2428b7c71274756c5f5e5389ca86aea95324eb15ab81da8593c0d50c",
+    "poster-preview.png": "0c19b3af34d804f758eedb51dd0ba10ae15c6409c62776dd4fa6beb5c4af22c4",
+    "qr-validation.json": "6d7c5826cf9586b5a70239119be3a50592563a09939631e3ec17fd2d1c042ef6"
+  },
+  "publicVerification": {
+    "checkedAt": "2026-12-13T08:07:45.874956+00:00",
+    "origin": "https://ai-for-god-sermon-audio.web.app",
+    "status": "pass",
+    "checks": [
+      {
+        "path": "/multilingual-v5.json",
+        "sha256": "48e5168f6f02c0e28f7671e78ed5aec7f66008ec361983d7013ea2d70d26088c",
+        "status": 200
+      },
+      {
+        "path": "/releases-v2/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/zh-Hans.json",
+        "sha256": "b7f29ce827268a7489aa475859342f776feb819a5145d4f13a457bef174fe974",
+        "status": 200
+      },
+      {
+        "path": "/content/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/zh-Hans.json",
+        "sha256": "d5f39e68177c2b1599f07fadb7bd480a8ea2146a324012d678e76397cb61e8c8",
+        "status": 200
+      },
+      {
+        "path": "/releases-v2/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/ko.json",
+        "sha256": "806f3ffde04c419dec9ccf2f8a5659783b09052ccec41f4b28e005dd68f7a469",
+        "status": 200
+      },
+      {
+        "path": "/content/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/ko.json",
+        "sha256": "7ca093c7a5e96c513feb1b9c44de0638408d6dcfd6527df96a739ae3e88c941a",
+        "status": 200
+      },
+      {
+        "path": "/releases-v2/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/es.json",
+        "sha256": "2faeb8144cd2f2d7be16eae72f7e8c7c5d9a48271ca26e6d6939b4a7eab7b980",
+        "status": 200
+      },
+      {
+        "path": "/content/shocking-our-perfect-god-does-the-miraculous-with-imperfect-people-20261213/es.json",
+        "sha256": "53615eed7ef059c540a0dc43781d6cc86036237a846054ba0673552d44b96cc6",
+        "status": 200
+      }
+    ]
+  },
+  "visualReview": {
+    "reviewer": "Jonathan Jing (review page, decision d-20261213T080741-83e33724)",
+    "humanApproval": true
+  },
+  "visualReviewedAt": "2026-12-13T08:07:45.901328+00:00"
+}

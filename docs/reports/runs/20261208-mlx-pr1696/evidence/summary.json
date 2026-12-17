@@ -1,0 +1,134 @@
+{
+  "schemaVersion": "mlx-renderer-regression-v1",
+  "delivery": "test",
+  "humanApproval": false,
+  "productionEligible": false,
+  "checks": [
+    {
+      "case": "weekly-dry-run",
+      "exitCode": 0,
+      "expectedRejection": false,
+      "passed": true,
+      "seconds": 1.416
+    },
+    {
+      "case": "wrong-pin",
+      "exitCode": 1,
+      "expectedRejection": true,
+      "passed": true,
+      "seconds": 0.108
+    },
+    {
+      "case": "three-languages",
+      "exitCode": 0,
+      "expectedRejection": false,
+      "passed": true,
+      "seconds": 6.126
+    },
+    {
+      "case": "resume",
+      "exitCode": 0,
+      "expectedRejection": false,
+      "passed": true,
+      "seconds": 1.419
+    },
+    {
+      "case": "seed-drift",
+      "exitCode": 1,
+      "expectedRejection": true,
+      "passed": true,
+      "seconds": 1.396
+    },
+    {
+      "case": "complete-wrong-pin",
+      "exitCode": 1,
+      "expectedRejection": true,
+      "passed": true,
+      "seconds": 0.109
+    },
+    {
+      "case": "new-review-take",
+      "exitCode": 0,
+      "expectedRejection": false,
+      "passed": true,
+      "seconds": 4.645
+    },
+    {
+      "case": "same-review-retry",
+      "exitCode": 0,
+      "expectedRejection": false,
+      "passed": true,
+      "seconds": 1.471
+    },
+    {
+      "case": "token-cap",
+      "exitCode": 1,
+      "expectedRejection": true,
+      "passed": true,
+      "seconds": 3.746
+    },
+    {
+      "case": "nonpositive-cap",
+      "exitCode": 2,
+      "expectedRejection": true,
+      "passed": true,
+      "seconds": 0.055
+    },
+    {
+      "case": "two-voices-eric_geiger",
+      "exitCode": 0,
+      "expectedRejection": false,
+      "passed": true,
+      "seconds": 4.74
+    },
+    {
+      "case": "two-voices-steve_bang_lee",
+      "exitCode": 0,
+      "expectedRejection": false,
+      "passed": true,
+      "seconds": 4.341
+    }
+  ],
+  "initial": {
+    "s0001": {
+      "frames": 59520,
+      "sha256": "f18f77ff24992bdfe20067c1d00ceb033804e5c2a2c1e4c8ea5a0c99ca420a41",
+      "bytes": 119084
+    },
+    "s0002": {
+      "frames": 42240,
+      "sha256": "7531f8927334094008a221847075558638047d06d8112b9b39fb093b9364cb95",
+      "bytes": 84524
+    },
+    "s0003": {
+      "frames": 44160,
+      "sha256": "580eb51ac2bec7350909483d01e2edddbf08133a72c6d0b3ad9db3b95980458d",
+      "bytes": 88364
+    }
+  },
+  "modelSha256": "a5dc8be7874851406a357ba8b57cc5ed9bcc2e44345170ecca57623eb180bf28",
+  "mlx": "0.32.5",
+  "mlxAudio": "0.6.10",
+  "repaired": {
+    "frames": 67200,
+    "sha256": "0a53ea862288e8915c5a3a8509d234ff84f8b0704b53ee77503c5fbe235654b1",
+    "bytes": 134444
+  },
+  "initialSeed": 1303813140,
+  "repairSeed": 931121316,
+  "dualVoiceCount": 2,
+  "codeCommit": "1ea556ad41cc5d58a6a56399642b4a028f4e6262",
+  "sampleRateHz": 24000,
+  "model": "Qwen3-TTS 8-bit (affine group 64)",
+  "independentRegressionTests": {
+    "total": 199,
+    "passed": 198,
+    "failed": 1,
+    "alsoFailedOnDev": "bd6eea3c0f1ea95b8ed5fd2b2f88c3e2a3b2dfe0",
+    "failure": "test_an_unclear_paid_result_stops_paid_work_until_it_is_reconciled"
+  },
+  "dualVoiceModelHashes": [
+    "9bb89a3f6dbf4b944fa42020e09ebdb8098044428a8d39ed21aeed2aa5ee3a48",
+    "a5dc8be7874851406a357ba8b57cc5ed9bcc2e44345170ecca57623eb180bf28"
+  ]
+}

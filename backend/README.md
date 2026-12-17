@@ -225,7 +225,7 @@ call. Treat that as artifact recovery evidence, not proof that new
 `gpt-5.4-mini` access succeeded.
 
 For YouTube live archives, the planned offline route is explicit:
-`gpt-4o-transcribe` is used only when captions/VTT are unavailable, and
+`gpt-transcribe` is used only when captions/VTT are unavailable, and
 `gpt-5.4-mini` translates the aligned text. The translated playback JS is then
 exported to `artifacts/sermon.zh.live-aligned.vtt` and
 `artifacts/sermon.zh.live-aligned.srt`, and the archive path does not use
@@ -243,7 +243,7 @@ python3 scripts/validate_offline_chain.py \
 ```
 
 This gate fails if the offline archive path uses `gpt-realtime-translate`, if
-the ASR fallback uses anything other than `gpt-4o-transcribe`, if the report
+the ASR fallback uses anything other than `gpt-transcribe`, if the report
 does not include `offline_route.strategy=captions_first_then_asr`, if a caption
 route claims audio extraction, if an ASR route is missing the
 `no_requested_caption_track` fallback reason, if Chinese segments are still
@@ -272,7 +272,7 @@ python3 tools/ops/validate_sunday_manifest.py \
 ```
 
 This gate requires translated Chinese VTT/SRT, a ready translated playback JS,
-the expected model routing (`gpt-4o-transcribe`, `gpt-5.4-mini`, and
+the expected model routing (`gpt-transcribe`, `gpt-5.4-mini`, and
 `gpt-realtime-translate`), readiness state, and clean secret flags.
 
 When offline artifacts, the promoted Sunday manifest, and realtime JSONL are all

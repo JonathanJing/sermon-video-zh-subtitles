@@ -1,0 +1,261 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261206-christmas-podcast",
+  "runs": [
+    {
+      "label": "layer1",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/podcasts/our-loving-god-wants-the-unwanted/layer1",
+      "skipped": {
+        ".json": 19,
+        ".py": 4,
+        ".csv": 1,
+        ".txt": 2,
+        ".mp3": 9
+      }
+    },
+    {
+      "label": "20261206-christmas-podcast-es",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/sentence-first-agent/20261206-christmas-podcast-es",
+      "skipped": {
+        "(none)": 1,
+        ".json": 12,
+        ".jsonl": 15,
+        ".mp4": 2,
+        ".html": 1,
+        ".mp3": 1,
+        ".md": 1,
+        ".wav": 2181,
+        ".ndjson": 1
+      }
+    },
+    {
+      "label": "20261206-christmas-podcast-ko",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/sentence-first-agent/20261206-christmas-podcast-ko",
+      "skipped": {
+        "(none)": 1,
+        ".json": 12,
+        ".jsonl": 15,
+        ".mp4": 2,
+        ".html": 1,
+        ".mp3": 1,
+        ".md": 1,
+        ".wav": 2166,
+        ".ndjson": 1
+      }
+    },
+    {
+      "label": "20261206-christmas-podcast-publish",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/sentence-first-agent/20261206-christmas-podcast-publish",
+      "skipped": {
+        ".json": 985,
+        ".mp3": 306,
+        ".js": 46,
+        ".html": 201,
+        "(none)": 3,
+        ".mjs": 99,
+        ".png": 183,
+        ".svg": 9,
+        ".srt": 6,
+        ".pdf": 15,
+        ".jpg": 3,
+        ".css": 9,
+        ".lock": 2
+      }
+    },
+    {
+      "label": "20261206-christmas-podcast-review",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/sentence-first-agent/20261206-christmas-podcast-review",
+      "skipped": {
+        ".json": 1,
+        ".html": 1,
+        ".csv": 3
+      }
+    },
+    {
+      "label": "20261206-christmas-podcast-zh",
+      "source": "~/SynologyDrive/GitHub/Active/sermon-video-zh-subtitles/artifacts/sentence-first-agent/20261206-christmas-podcast-zh",
+      "skipped": {
+        "(none)": 1,
+        ".json": 15,
+        ".jsonl": 15,
+        ".wav": 2108,
+        ".mp4": 2,
+        ".html": 1,
+        ".mp3": 1,
+        ".md": 1,
+        ".ndjson": 1
+      }
+    }
+  ],
+  "files": [
+    {
+      "run": "layer1",
+      "path": "english-approval-receipt.json",
+      "kind": "whole",
+      "bytes": 7887,
+      "truncated": false,
+      "sha256": "619eebb0b403cb5676791b1de2fde2047e14ea7162f2381804910f801355a4bd",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-es",
+      "path": "journal.ndjson",
+      "kind": "whole",
+      "bytes": 1306,
+      "truncated": false,
+      "sha256": "3f1cdad64d86ceae815754f518b6bb2ab442e70dc9ccdc6fe7d2ace4c4e46945",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-es",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 685,
+      "truncated": false,
+      "sha256": "6aae6760a63e050e9852bd6181a19499d04565e94aa9c6707c985d771a969862",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-es",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 144,
+      "truncated": false,
+      "sha256": "4d3aa4e450ab36d97d777f190b83efcd8aea59278e6570e768d1b1cf3a8caaa1",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-ko",
+      "path": "journal.ndjson",
+      "kind": "whole",
+      "bytes": 1553,
+      "truncated": false,
+      "sha256": "b7b7d61305e1708111c429c6ca8ab1234a5232214e3a20ecbf9c9c2547e28774",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-ko",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 685,
+      "truncated": false,
+      "sha256": "5b87f29b7ee22da7676de505c71e2b6d3ff02a13da37eeb9c6a290efe0cac6d3",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-ko",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 148,
+      "truncated": false,
+      "sha256": "bf2948a21006e105ddc2219bc1064865aa72a8e1766e6001105e9c04e6aa8cb1",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-publish",
+      "path": "baseline/baseline-receipt.json",
+      "kind": "whole",
+      "bytes": 226585,
+      "truncated": false,
+      "sha256": "0fcff79cb05949da406ab96bcc74cf49ed86f00164415323ce9c3c8276cd1266",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-publish",
+      "path": "http-verification.json",
+      "kind": "whole",
+      "bytes": 3043,
+      "truncated": false,
+      "sha256": "755450e46112f5526a5262b124181daf56246c74333a66ac5ea757fbe51e287d",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-publish",
+      "path": "stage1/baseline-receipt.json",
+      "kind": "whole",
+      "bytes": 226585,
+      "truncated": false,
+      "sha256": "0fcff79cb05949da406ab96bcc74cf49ed86f00164415323ce9c3c8276cd1266",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-publish",
+      "path": "stage1/deployment-attempt-v2.json",
+      "kind": "whole",
+      "bytes": 1497,
+      "truncated": false,
+      "sha256": "eb117bbb9886d1f018d3c2558789b64417090c21cefff989e1c856b57f409e34",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-publish",
+      "path": "stage1/hosting-publish.log",
+      "kind": "log",
+      "bytes": 0,
+      "truncated": false,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-publish",
+      "path": "stage2/baseline-receipt.json",
+      "kind": "whole",
+      "bytes": 226585,
+      "truncated": false,
+      "sha256": "0fcff79cb05949da406ab96bcc74cf49ed86f00164415323ce9c3c8276cd1266",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-publish",
+      "path": "stage2/deployment-attempt-v2.json",
+      "kind": "whole",
+      "bytes": 1497,
+      "truncated": false,
+      "sha256": "b452629c421bcf89ad85dcc1f504ff2d556c00bb8bf60c3f57f8664a9f0449b2",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-publish",
+      "path": "stage2/hosting-publish.log",
+      "kind": "log",
+      "bytes": 0,
+      "truncated": false,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-zh",
+      "path": "journal.ndjson",
+      "kind": "whole",
+      "bytes": 5476,
+      "truncated": false,
+      "sha256": "4fe07518c6e5e8ddf2fb15db539bedf591d458939f98e8b528ef293139c15629",
+      "redactions": {
+        "home_dir": 1
+      }
+    },
+    {
+      "run": "20261206-christmas-podcast-zh",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 689,
+      "truncated": false,
+      "sha256": "1ced0f9c062c920edfc335c575eedd9a203ed891d16f374079f8e02f53c64448",
+      "redactions": {}
+    },
+    {
+      "run": "20261206-christmas-podcast-zh",
+      "path": "timings.tsv",
+      "kind": "whole",
+      "bytes": 121,
+      "truncated": false,
+      "sha256": "e5311cb17cb2c55e3563816c078eba7fffac94dedfbab314b3429f8b76bb39d7",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

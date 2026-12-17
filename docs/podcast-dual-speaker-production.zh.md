@@ -1,6 +1,6 @@
-# 双人播客制作规范
+# 播客制作规范（双人及多人）
 
-状态：2026-10-21 起，新的双人（两位讲员对谈）播客按本页制作。交付类型为 `four_layer_release`，不是 `live_session`。本页只写双人播客和单讲员周更的不同之处；四层名称、门禁、模型、预算和质检规则以各自的主文档为准，本页不抄录它们的数值。
+状态：2026-10-21 起，新的双人播客按本页制作；2026-12-08 起三人及以上也按本页，差别见「三人及以上」一节。交付类型为 `four_layer_release`，不是 `live_session`。本页只写双人播客和单讲员周更的不同之处；四层名称、门禁、模型、预算和质检规则以各自的主文档为准，本页不抄录它们的数值。
 
 2026-10-03 那一期《如果我有更多时间 · 耶稣配得》（`if-i-had-more-time-jesus-is-worthy`）保留它冻结时的身份，不按本页迁移。它暴露的问题和修复建议见[播客 Layer 1–4 复盘](reports/20261003-podcast-layer1-4-retrospective.zh.md)，本页的门禁都由那些问题倒推出来。
 
@@ -40,9 +40,27 @@
 4. **发布计划。** 写明目标语言、每种语言用人工审核还是机器质检豁免、只发音频还是也发视频（视频要遵守发行合同的文件数配置），以及多语言页面要不要等齐了再一起发。
 5. **预算。** 按运行配置为当前阶段写预算文件。付费阶段没有已批准的预算就不派发。
 
+## 三人及以上
+
+2026-12-08 的圣诞第一期（Eric Geiger · John Thomas · Esther Chung）是第一次三人生产。四层合同不变，下面这些和双人不同；没有提到的部分照双人做法。
+
+| 环节 | 双人 | 三人及以上 |
+|---|---|---|
+| 匿名标签归属 | 用 API 的已知声音参考直接点名 | 已知讲员仍用参考音；新讲员没有参考音，按**中位基频**把匿名标签聚到一簇，再由人确认。用 `experiments/sentence-first-agent/speaker_route.py`：它测每个标签的基频、按锚点匹配、拒绝在还有标签未定人时继续，并写出 `speaker-route.json`（标签、基频、样本数、映射依据、逐句归属、待确认队列、输入哈希） |
+| 路由收据 | `sermon-podcast-speaker-route-v1`（未在 dev） | `sentence-first-speaker-route-v1`：`status=proposed` 直到有人签字；签了才写 `confirmedBy`/`confirmedAt` |
+| 句表切分 | 换人处切开 | 同双人；三人抢话更多，`--min-share 0.8` 下的待确认句会明显变多（本期 24 句 / 620 句） |
+| Layer 3 渲染 | 每语两位讲员各一路 | 每语 N 路；本机仍然单路串行（`render_lock`），一位讲员一个 checkpoint，按 `--only-speaker` 分开跑 |
+| 时长预算 | 按讲员分别拟合 | 同双人，但句数按人分摊后每人的语速样本更少，`build_speech` 的 `budget` 只能当粗估 |
+| 页面披露 | 两位讲员 + 各自审核状态 | 讲员栏写全 N 位；「AI 合成配音」说明写 N 位；徽章文案要与听审收据一致（`sfa_publish preflight` 现在会核对，见下） |
+| 训练 | 已登记讲员复用 checkpoint | 新讲员按下面的「新讲员音色」走；训练入口 `experiments/sentence-first-agent/train_speaker_voice.py`（本地盘暂存、固定 seed、写训练报告） |
+
+**徽章与听审收据必须一致。** `sfa_publish.py preflight` 会读审核收据的 `reviewMode` 与 `advancedAuthorizationLocales`：整轨听完的语言，徽章要写「已人工审核 / 검토 완료 / revisión」；没有整轨听审的语言要写「提前授权 / 승인 배포 / autorizada」。2026-12-08 上线时三条整轨都听完，韩语和西语徽章却写成了「用户批准发布」，检查补上后才被发现；旧配置可用 `--allow-badge-mismatch` 放行。
+
 ## Layer 1：英文源文、说话人与锚点
 
 ### 1. 窗口与英文转写
+
+- **2026-12-07 起默认首轮词时间用本地 Cohere ASR**（`tools/ops/cohere_asr_runtime.py`，Apache 2.0、无 API 费；M1 Max 上整期实测 43× 实时、约 54 秒），不再需要 OpenAI `whisper-1`。英文文本仍走 gpt-transcribe + 人工校正；`whisper-1` 只用于复现 2026-12-07 之前的 run。实测同一期只换首轮时间源：切出 580 单元（原 582）、7,544 词不变、90.4% 的句首差异在 0.5 秒内——句界本来就每周重新人工审，门禁不变。
 
 - 窗口由人工批准；片头片尾的纯音乐和赞助口播是否进窗口，由操作员明确决定并写进收据。
 - 英文转写与词时间走正式入口：`tools/ops/run.py source.unified_stage` 加上既有 MFA，按计算策略 Spark 优先。不用说话人区分模型输出的文字代替正式 ASR。正式 ASR 若返回说话人轮次，只是按每个 180 秒分块各自编号的匿名标签，不能跨分块判断是不是同一人；整期的说话人归属由下面的独立说话人区分提供。
@@ -75,6 +93,39 @@
 - English Source Package 和锚点照常生成，schema 不改。
 - 说话人归属写在单独的**说话人路由**文件里，绑定源包、锚点、说话人区分产物和映射收据的哈希。它是 Layer 1 的产物：路由改变时，源包身份不变，但依赖路由的 Layer 3 要作废。
 - 英文人工审核在同一轮里加审说话人归属；审核收据绑定路由文件的哈希。
+
+### 7. 时间轴修订：用 Cohere 强制对齐重排词时间
+
+播客 Layer 1 的默认顺序（两遍 Cohere，全本地）：
+
+```bash
+# 1. 首轮：粗词时间（替代 whisper-1），产出 build_anchor_manifest.py 需要的 raw
+<cohere-runtime>/bin/python tools/ops/cohere_asr_runtime.py --media <source>/episode.mp4 \
+  --out <layer1>/cohere-raw.json
+# 2. 用 gpt-transcribe 文本 + 上一步词时间建锚点（脚本照常）
+python3 <layer1>/build_anchor_manifest.py --raw <layer1>/cohere-raw.json \
+  --text <layer1>/raw-gpt-transcribe.txt --segments <layer1>/diarization/segments-wrapped.json \
+  --mapping <layer1>/mapping.json --media <source>/episode.mp4 --out <layer1> \
+  --source-url <url> --date <date>
+# 3. 英文听审后，用批准文本做第二遍强制对齐（见下）
+```
+
+文本、单元、说话人、窗口都不变，只换词级时间轴时走[三层解耦](layer1-three-layer-decoupling.zh.md)的 S 层。播客 Layer 1 通常只有锚点清单、没有 English Source Package，所以用 `--anchor-manifest` 模式：
+
+```bash
+PYTHONPATH=packages/production/src python3 -m tongxing_production.source.whisperx_timeline \
+  --anchor-manifest <layer1>/anchor-manifest.json \
+  --media <source>/episode.mp4 \
+  --out <layer1>/layer1-cohere \
+  --runtime-python <cohere-runtime>/bin/python --device mps
+```
+
+- 该校验父清单的 `input.mediaSha256`、schema、单元文本与 `sourceUnitId`；任何不一致即失败退出。
+- 产物：候选 `anchor-manifest.json`、`cohere-words.json`、`cohere-timeline-receipt.json`、`timeline-review.csv/.html`。先跑 `--check`，通过后再听审。
+- 听审页 `timeline-review.html` 列出全部单元，每句原声按新边界精确切出；逐句判断、听完点「导出」得到 `timeline-listening.json`。`--approve "<reviewer>" --approved-at "<带时区 ISO-8601>" --review-file <timeline-listening.json>` 写 `anchor-manifest.approved.json` 与 `timeline-approval-receipt.json`；有问题句、必听句没听完或听过的句子太少都拒绝，收据绑定这个文件的哈希并写明实际听过哪些句子（2026-12-08 起，见[时间轴生产手册](whisperx-layer1-timeline-production.zh.md#2-检查与听审)）。12-07 生成的候选要重新生成才有新听审页。
+- 开工时把 `prepare_clip.py --anchor`（或 `sfa.py start --anchor`）指向**批准副本**，不要指向候选清单。
+- 规则：词级归一化必跑；`--snap` 默认关闭（会改首/末词时间）。
+- 失效与回滚：时间轴变化等于新的 Layer 1 身份，已翻译或配音的 locale 必须重做；回滚即继续用父 `anchor-manifest.json`。
 
 ## Layer 2：翻译
 
@@ -123,7 +174,7 @@
 
 | 需要的能力 | 现状 | 跟踪 |
 |---|---|---|
-| 说话人区分作为 Layer 1 的独立 producer | 仓库已有 `assign_speakers.py`；区分模型仍是试跑，不是正式 producer | 新增项（待登记） |
+| 说话人区分作为 Layer 1 的独立 producer | 仓库已有 `assign_speakers.py`；区分模型仍是试跑，不是正式 producer。2026-12-08 起标签归属有 `speaker_route.py`（基频匹配 + 人工签字 + `sentence-first-speaker-route-v1` 收据），但区分本身仍不是正式 producer | `DEV-POD-001` |
 | 映射收据的正式入口 | 2026-12-01 起走审核页 `sfa_review.py`（决定 → 哈希核对 → 逐语句表 → `sentence-first-speaker-mapping-v1` 收据）；对话收据仍可用 | `DEV-POD-001` |
 | 说话人路由和按讲员切锚点 | `codex/stage2-activation-packet` 上有 `sermon-podcast-speaker-route-v1`；dev 上没有 | `DEV-L3-001/004`、`DEV-DIAG-017`（复盘 F01、R06） |
 | 多讲员 speech job、双 worker 渲染、播客音频包 | 同一分支上有 job v3/v4-podcast、dual-worker manifest、audio package v2/v3-podcast；dev 的 renderer 和 Spark 8×8 路径都拒绝多讲员 | 同上 |

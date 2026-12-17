@@ -7,7 +7,8 @@
 - 某周来源确认后，按英文原标题和经文在本表找到该篇；英文标题与官方页面一致时，直接采用本表三语标题作为已批准的本篇标题，不再单独请用户批准标题。讲员、日期、经文等其他元数据仍按[每周发布](tongxing-weekly-release.zh.md)流程核对。
 - 页面名称仍按「系列名 · 本篇标题」组合，例如「启示录：耶稣带来的安慰与盼望 · 耶稣得胜」。
 - 实际英文标题、经文或排期与本表不符时，不套用本表，按原流程向用户确认，并在这里更新。
-- 本表只是生产参考，没有接入任何生产程序；登记在这里不证明某个运行已经读取它。
+- 周六自动周产（`tools/ops/weekly_auto.py`）按主日日期读本表，作为开工页的讲题默认值和页面的系列、经文来源；`publish-intent.json` 的 `title.fromTable` 为真才说明那一次运行的页面取自本表。其他生产路线没有接入本表，登记在这里不证明它们读取过。
+- 本表不是开工的前提。某一周还没登记时照常开工，讲题在发布授权之前补进那一期的标题记录（[周更生产 · 讲题可以后补](weekly-auto-production.zh.md#讲题可以后补)）；发布之后再把那一篇补进本表，供海报和后续各周使用。
 
 ## 启示录：耶稣带来的安慰与盼望（`revelation-comfort-and-hope`）
 
@@ -44,3 +45,16 @@
 | 4 | 耶稣审判，也保守 | 耶稣审判并保守 |
 | 5 | 耶稣发出警戒 | 耶稣警告 |
 | 6 | 耶稣差遣属祂的人，并使他们复活 | 耶稣差遣并使属祂的人复活 |
+
+## 意想不到的圣诞（`shocking-christmas`）
+
+来源：[官方系列页](https://www.marinerschurch.org/series/shocking-christmas/)（2026-12-03–13）与 2026-12-05 官方 Week 1 小组教材（路加福音 2:8–12，Main Point「God is for the unwanted and the unworthy」）。三语系列名由用户 2026-12-05 审定：中文「意想不到的圣诞」、韩语「뜻밖의 크리스마스」、西语「Una Navidad sorprendente」。
+
+英文本篇标题目前来自 2026-12-05 19:00 PT 发布的 If I Had More Time 第 190 集与系列简介，官网 `/message/` 页面尚未上线；讲员与经文范围也待官网核对。若上线后的英文标题与本表不符，按「使用方式」重新确认，不静默套用。
+
+| 周次 | 日期 | 英文原标题 | 经文 | 讲员 | 中文 | 韩文 | 西班牙语 |
+|---|---|---|---|---|---|---|---|
+| 1 | 2026-12-06 | Our loving God wants the unwanted | 路 2:8–12 | 待核 | 爱我们的神看重被轻看的人 | 사랑의 하나님은 아무도 원하지 않는 사람들을 원하십니다 | Nuestro Dios de amor quiere a quienes nadie quiere |
+| 2 | 2026-12-13 | Our perfect God does the miraculous with imperfect people | 路 1:26–38 | Doug Fields | 我们完美的神借着不完美的人行神迹 | 완전하신 우리 하나님은 불완전한 사람들을 통해 기적을 행하십니다 | Nuestro Dios perfecto hace milagros con personas imperfectas |
+
+2026-12-12：第 2 周按当晚 17:30 场的 Drive 来源开工（Saturday_530pm_Live__1080.mp4，1847.14 秒）。用户在同一次对话确认讲员是 Doug Fields、英文本篇标题为 Our perfect God does the miraculous with imperfect people；经文范围取转录里直接读经的路加福音 1:26–38（天使加百列向马利亚报信，读到「因为，出于神的话，没有一句不带能力的」）。三语标题由助手拟出、用户 2026-12-12 同意：中文「我们完美的神借着不完美的人行神迹」、韩语「완전하신 우리 하나님은 불완전한 사람들을 통해 기적을 행하십니다」、西语「Nuestro Dios perfecto hace milagros con personas imperfectas」。

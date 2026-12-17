@@ -27,7 +27,7 @@ class RunOfflineAsrFallbackSmokeTest(unittest.TestCase):
             args = SimpleNamespace(
                 audio_file=audio,
                 api_key_secret="projects/p/secrets/openai-api-key/versions/latest",
-                model="gpt-4o-transcribe",
+                model="gpt-transcribe",
                 fallback_duration_ms=None,
                 out_dir=root / "out",
             )
@@ -43,7 +43,7 @@ class RunOfflineAsrFallbackSmokeTest(unittest.TestCase):
 
             rendered = json.dumps(report)
             self.assertEqual(report["status"], "ok")
-            self.assertEqual(report["asr"]["model"], "gpt-4o-transcribe")
+            self.assertEqual(report["asr"]["model"], "gpt-transcribe")
             self.assertEqual(report["cueCount"], 1)
             self.assertTrue((root / "out" / "asr-smoke.en.vtt").is_file())
             self.assertTrue((root / "out" / "asr-smoke.en.srt").is_file())
@@ -58,7 +58,7 @@ class RunOfflineAsrFallbackSmokeTest(unittest.TestCase):
             args = SimpleNamespace(
                 audio_file=audio,
                 api_key_secret="projects/p/secrets/openai-api-key/versions/latest",
-                model="gpt-4o-transcribe",
+                model="gpt-transcribe",
                 fallback_duration_ms=None,
                 out_dir=root / "out",
             )

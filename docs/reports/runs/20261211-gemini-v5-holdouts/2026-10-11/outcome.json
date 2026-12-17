@@ -1,0 +1,9 @@
+{
+  "startedAt": "2026-12-11T22:57:37.476+00:00",
+  "endedAt": "2026-12-11T22:59:41.579+00:00",
+  "status": "rejected_zero_duration_word",
+  "exitCode": 1,
+  "qualityTargetMet": null,
+  "humanApproval": false,
+  "productionEligible": false
+}

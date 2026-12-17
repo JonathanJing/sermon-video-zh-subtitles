@@ -54,19 +54,39 @@ def test_wave_slicing_writes_pcm16_mono_slices_with_the_loop_bounds(tmp_path):
     report = json.loads((out / "slices.json").read_text(encoding="utf-8"))
     assert [row["id"] for row in report] == ["s0001", "s0002", "s0003"]
     first = report[0]
-    # pad 0.08, clamped by the neighbour on the right only (s0002 starts at 2.0)
-    assert first["sliceStart"] == 0.42
-    assert first["sliceEnd"] == 1.58
+    # default pad 0.25 s (Layer 1 timing evidence); the right edge still stops at
+    # the neighbour, and the margins are recorded on the row
+    assert first["sliceStart"] == 0.25
+    assert first["sliceEnd"] == 1.75
+    assert first["leftMarginSeconds"] == 0.25
+    assert first["rightMarginSeconds"] == 0.25
     assert first["budgetSeconds"] == 1.2
-    assert abs(first["sliceSeconds"] - 1.16) <= 0.001
+    assert abs(first["sliceSeconds"] - 1.5) <= 0.001
     with wave.open(str(out / "s0001.wav"), "rb") as handle:
         assert (handle.getnchannels(), handle.getsampwidth(), handle.getframerate()) == (1, 2, 16000)
         frames = handle.readframes(handle.getnframes())
-    expected = samples[round(0.42 * 16000):round(1.58 * 16000)]
+    expected = samples[round(0.25 * 16000):round(1.75 * 16000)]
     assert frames == b"".join(sample.to_bytes(2, "little", signed=True) for sample in expected)
     # the first slice is clamped at zero, the last one at the clip end
     assert report[0]["sliceStart"] >= 0
     assert report[-1]["sliceEnd"] <= 6.0
+
+
+def test_pad_is_clamped_to_the_evidence_range(tmp_path):
+    mod = load("slice_sentences")
+    audio = tmp_path / "clip.wav"
+    write_wav(audio)
+    sentences = tmp_path / "sentences.jsonl"
+    write_sentences(sentences, three_sentences())
+    out = tmp_path / "slices"
+    assert mod.main(["--audio", str(audio), "--sentences", str(sentences), "--out", str(out)]) == 0
+    small = tmp_path / "slices-small"
+    assert mod.main(["--audio", str(audio), "--sentences", str(sentences), "--out", str(small),
+                     "--pad", "0.01"]) == 0
+    report = json.loads((small / "slices.json").read_text(encoding="utf-8"))
+    # 0.01 clamps up to the 0.08 floor, so the old tight bounds come back
+    assert report[0]["sliceStart"] == 0.42
+    assert report[0]["sliceEnd"] == 1.58
 
 
 def test_existing_slices_are_kept(tmp_path):

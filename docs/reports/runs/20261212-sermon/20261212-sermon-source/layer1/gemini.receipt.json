@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "gemini-transcribe-receipt-v1",
+  "projectAlias": "gemini-ab-experiment",
+  "credentialVersion": "project-env-v1",
+  "authorizationId": "20261212-weekly-sermon-v6",
+  "perRequestCapUsd": 3.2768,
+  "weeklyCapUsd": 20,
+  "source": {
+    "sourceId": "1Mzmtb4iHajKmLEgH7KxUNChAeylD-DIE",
+    "sourceUrlHash": "805f3f2382a4412698b516c4016541312ce7715fbdf478d3cdcfc049b9a050c0",
+    "mediaSha256": "470315168515fee7b0cee6db3c86622bc54b4b4f559e31b378bdf3afd60372d8",
+    "date": "2026-12-13",
+    "windowStart": 0.0,
+    "windowEnd": 1847.14
+  },
+  "audioSha256": "37929588f846e2fac3cd7c4e812752d9779077f1c166a0663ade41e7579be80d",
+  "frames": 29553664,
+  "implementationSha256": "71b7969e6d728cd34c09ca5a8f89f78a380699113db5ee13e27edd84d6e2b382",
+  "request": {
+    "model": "gemini-transcribe-1",
+    "endpoint": "/v1beta/models/gemini-transcribe-1:generateContent",
+    "mimeType": "audio/wav",
+    "temperature": 0,
+    "audioTranscriptionConfig": {
+      "mode": "VERBATIM",
+      "languageCodes": [
+        "en-US"
+      ],
+      "wordTimestamp": true,
+      "diarization": false
+    },
+    "vocabularySha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "requestSha256": "f0ec5c176ddbba85654be7b55918d80271ec20cd32dca8ea1e2c976137a13346",
+  "model": "gemini-transcribe-1",
+  "modelVersion": "gemini-transcribe-1",
+  "responseSha256": "a307c5a3f4d24424d2c993ceef90c8ead39a9febd327950a9e52b7815bca8f57",
+  "usage": {
+    "promptTokenCount": 46179,
+    "candidatesTokenCount": 6461,
+    "totalTokenCount": 52640,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 1
+      },
+      {
+        "modality": "AUDIO",
+        "tokenCount": 46178
+      }
+    ]
+  },
+  "estimatedCostMicrousd": 106182,
+  "invoiceVerified": false,
+  "cleanup": "deleted",
+  "requestedAt": "2026-12-13T06:17:36.406538+00:00"
+}
