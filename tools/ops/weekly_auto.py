@@ -2032,7 +2032,10 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                 raise tts_remote.RemoteUnavailable("渲染机缺少这位讲员的已登记权重")
             base = self.tts_command(record, locale, profile=profile, checkpoint=checkpoint)
             command = self.audio_command(base, run, locale, profile, ids, repair_round)
-            status = host.prepare_job(jid, run, command, dry_command=base, speech_sha256=speech_sha)
+            if job.get("freshSelection"):
+                status = host.prepare_job(jid, run, command, dry_command=base, speech_sha256=speech_sha, fresh_ids=ids)
+            else:
+                status = host.prepare_job(jid, run, command, dry_command=base, speech_sha256=speech_sha)
         if status.get("jobId") != jid:
             raise tts_remote.RemoteIdentityError("渲染机返回了其他任务的状态")
         if status["state"] != "prepared" and not job.get("submitIntent"):
@@ -2129,12 +2132,27 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
             route = routes[scope]
             if route["speechSha256"] != speech_sha or route["profileSha256"] != json_sha(profile):
                 raise StageError("identity", "派发后口播稿或配音身份发生变化", stageName=f"{locale_name(locale)}配音")
+            # A local worker may have yielded at a committed sentence. This selection stays
+            # frozen across submission, reconciliation and retries, even after more WAVs arrive.
+            if route.get("localIds"):
+                local_ids = route["localIds"]
+                try:
+                    if repair_round or tts_receive.verified_ids(run, profile, local_ids) != local_ids:
+                        raise tts_receive.ValidationError("missing committed local takes")
+                except (tts_receive.ValidationError, OSError) as exc:
+                    raise StageError("identity", f"配音交接前本机音频核验失败：{exc}", stageName="配音") from exc
+                finished = set(local_ids)
+                ids = [sid for sid in ids if sid not in finished]
+                if not ids:
+                    raise StageError("identity", "配音交接没有待配句子", stageName="配音")
             job_key = ids[0] if repair_round else "render"
             job = route["jobs"].get(job_key)
             attempt = job.get("attempt", 1) if job else 1
             jid = tts_remote.job_id(record["production"], locale, repair_round, ids, speech_sha, profile, attempt=attempt)
             if job is None:
                 job = route["jobs"][job_key] = {"jobId": jid, "host": route["host"], "state": "selected"}
+                if route.get("localIds"):
+                    job["freshSelection"] = True
             if job["jobId"] != jid:
                 raise StageError("identity", "本轮配音的句子与已派发任务不一致", stageName=f"{locale_name(locale)}配音")
             self.save(record)
@@ -2197,11 +2215,44 @@ class Driver(weekly_auto_publish.PublishStages, weekly_auto_publish.PosterStages
                             once=f"tts-fallback:{scope}")
             job.update(localStarted=True, state="running")
             self.save(record)
-        def progress():
-            count = sum((run / "tts" / f"{sid}.wav").is_file() for sid in ids)
-            return T(f"{count} / {len(ids)} 句", f"{count} / {len(ids)} sentences")
-        with self.heartbeat(record, T(f"{locale_name(locale)}配音", "Dubbing"), progress):
-            stdout = self.step(record, label, command, cwd=self.work_root)
+        # Only a first local fallback before any remote submit can yield. Repairs and
+        # recovery of a submitted job remain on their reconciled host.
+        handoff = (job and not repair_round and job.get("fallbackReason") and not job.get("submitIntent")
+                   and not route.get("localIds") and self.local.get("ttsResumeOnRemote") is True)
+        with tempfile.TemporaryDirectory(prefix=".tts-yield-", dir=run) as scratch:
+            request = Path(scratch) / "yield"
+            if handoff:
+                command = [*command, "--yield-request", request]
+
+            def progress():
+                count = sum((run / "tts" / f"{sid}.wav").is_file() for sid in ids)
+                if handoff and count < len(ids) and not request.exists():
+                    # Use a new SSH session, never the checkpoint cached at kickoff.
+                    probe = self.render_mac(route["remote"])
+                    try:
+                        if probe.find_checkpoint(profile["sourceCheckpointSha256"]):
+                            request.touch()
+                    except tts_remote.RemoteUnavailable:
+                        pass
+                return T(f"{count} / {len(ids)} 句", f"{count} / {len(ids)} sentences")
+
+            with self.heartbeat(record, T(f"{locale_name(locale)}配音", "Dubbing"), progress):
+                stdout = self.step(record, label, command, cwd=self.work_root)
+            if handoff and request.exists() and json.loads(stdout.strip().splitlines()[-1]).get("yielded") is True:
+                try:
+                    done = tts_receive.verified_ids(run, profile, ids)
+                    if not 0 < len(done) < len(ids) or sha256_file(run / "speech.jsonl") != speech_sha:
+                        raise tts_receive.ValidationError("unexpected local progress or changed speech")
+                except (tts_receive.ValidationError, OSError) as exc:
+                    raise StageError("identity", f"配音交接核验失败：{exc}", stageName=label) from exc
+                # The subset gets its own job ID. A previously prepared full job cannot run.
+                route.update(localIds=done, localJob=route["jobs"].pop(job_key), host=route["remote"]["host"])
+                route["localJob"]["state"] = "yielded"
+                self.save_submit_intent(record)
+                self.log(record["production"], "tts.remote.handoff", locale=locale, completed=len(done), remaining=len(ids)-len(done))
+                with (run / "tts-run.log").open("a", encoding="utf-8") as handle:
+                    handle.write(stdout)
+                return self.render_units(record, locale, profile, ids, speech_sha=speech_sha)
         if repair_round:
             self.repair_receipt(stdout, ids)
         if job is not None:

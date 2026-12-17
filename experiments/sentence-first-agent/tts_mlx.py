@@ -364,7 +364,11 @@ def run_locked(args) -> int:
     if pending:
         manifest.pop("finishedAt", None)
         save_manifest(args.out, manifest)
-        render_pending(args, pending, manifest, model_info)
+        rendered = render_pending(args, pending, manifest, model_info)
+        if rendered < len(pending):
+            # No finishedAt until every selected take is committed.
+            print(json.dumps({"yielded": True, "rendered": rendered, "remaining": len(pending) - rendered}), flush=True)
+            return 0
     manifest["sentencesRendered"] = len(manifest["sentences"])
     manifest.setdefault("finishedAt", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     save_manifest(args.out, manifest)
@@ -375,7 +379,7 @@ def run_locked(args) -> int:
     return 0
 
 
-def render_pending(args, pending: list[dict], manifest: dict, model_info: dict) -> None:
+def render_pending(args, pending: list[dict], manifest: dict, model_info: dict) -> int:
     mx = _import_mlx()
     model = load_model(Path(model_info["checkpoint"]))
     if int(model.sample_rate) != manifest["sampleRate"]:
@@ -410,7 +414,11 @@ def render_pending(args, pending: list[dict], manifest: dict, model_info: dict) 
         save_manifest(args.out, manifest)
         finish_pending(args.out, manifest)
         print(json.dumps(entry), flush=True)
+        if index < len(pending) and args.yield_request and args.yield_request.is_file():
+            journal_render(run_dir, "finished", message=f"yielded after {index} sentences for {label} on MLX")
+            return index
     journal_render(run_dir, "finished", message=f"{len(pending)} sentences for {label} on MLX")
+    return len(pending)
 
 
 def main(argv=None) -> int:
@@ -425,6 +433,7 @@ def main(argv=None) -> int:
     parser.add_argument("--max-tokens", type=int, default=768)
     parser.add_argument("--streaming-interval", type=float, default=1.0, help="seconds of audio per streamed chunk")
     parser.add_argument("--only-speaker", help="render only rows of this speaker (Registry speakerId or speech key)")
+    parser.add_argument("--yield-request", type=Path, help="weekly coordinator: yield after a committed sentence when this file appears")
     parser.add_argument("--only-ids-file", type=Path, help="JSON list of ids to render")
     parser.add_argument("--repair-round", help="review round to replace the selected takes, e.g. r1")
     parser.add_argument("--min-available-gib", type=float, default=DEFAULT_MIN_AVAILABLE_GIB)
@@ -433,6 +442,8 @@ def main(argv=None) -> int:
     parser.add_argument("--expect-model-sha256", help="required model.safetensors hash in addition to registry pin")
     parser.add_argument("--allow-concurrent", action="store_true", help="skip the single-renderer lock (tests only)")
     args = parser.parse_args(argv)
+    if args.yield_request and (args.repair_round or args.only_ids_file or args.only_speaker):
+        parser.error("--yield-request is only for a full first render")
     if args.repair_round is not None and (not args.repair_round.strip() or not args.only_ids_file):
         parser.error("a non-empty --repair-round requires --only-ids-file")
     if args.max_tokens <= 0 or not math.isfinite(args.streaming_interval) or args.streaming_interval <= 0:

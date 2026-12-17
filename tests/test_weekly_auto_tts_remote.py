@@ -189,10 +189,18 @@ class FakeRemoteBox:
                 "sourceSha256": tts_identity.source_sha_for_speaker(speaker), "voice": speaker,
                 "checkpoint": self._arg(argv, "--checkpoint")}}, "sentences": {}}
         pending = [row for row in rows if row["id"] not in manifest["sentences"]]
+        if "--only-ids-file" in argv:
+            selected = json.loads(self.path(self._arg(argv, "--only-ids-file")).read_text())
+            pending = [row for row in pending if row["id"] in selected]
+        yielding = "--yield-request" in argv and Path(self._arg(argv, "--yield-request")).exists()
+        if yielding:
+            pending = pending[:1]
         for row in pending:
             manifest["sentences"][row["id"]] = self.write_take(out, row, model_sha, None)
         manifest["sentencesRendered"] = len(manifest["sentences"])
         manifest_path.write_text(json.dumps(manifest))
+        if yielding:
+            return self._done(argv, 0, '{"yielded":true}\n')
         return self._done(argv, 0, json.dumps({"rendered": len(pending), "skipped": len(rows) - len(pending)}) + "\n")
 
     def _repair(self, argv):
@@ -674,3 +682,72 @@ def test_repair_pull_outage_keeps_original_audio_and_reuses_completed_remote_job
     assert recovered.run_stage(recovered.store.production(NAME), "l3.repair.zh-Hans") == "done"
     assert not backup.exists() and len(box.submits) == len(box.renders) == 2
     assert (run / "tts" / "s0001.wav").read_bytes() == box.take("s0001", "r1")
+
+
+@pytest.mark.parametrize("interrupt", ["none", "before_submit", "after_submit"])
+def test_live_return_finishes_local_sentence_and_sends_only_the_rest(both_macs, box, monkeypatch, interrupt):
+    from contextlib import contextmanager
+    driver, record, run = both_macs
+    driver.local["ttsResumeOnRemote"] = True
+    # A full job was prepared but never submitted. The link recovers on the local heartbeat.
+    real_dry, real_submit = driver.remote.dry_job, driver.remote.submit_job
+    def down(*args):
+        raise tts_remote.RemoteUnavailable("offline")
+    monkeypatch.setattr(driver.remote, "dry_job", down)
+
+    @contextmanager
+    def tick(record, stage, detail):
+        if interrupt != "before_submit":
+            monkeypatch.setattr(driver.remote, "dry_job", real_dry)
+        detail()
+        yield
+
+    def submit(identifier):
+        result = real_submit(identifier)
+        if interrupt == "after_submit":
+            down()
+        return result
+
+    monkeypatch.setattr(driver, "heartbeat", tick)
+    monkeypatch.setattr(driver.remote, "submit_job", submit)
+    stage = "l3.tts.zh-Hans"
+    state = driver.run_stage(record, stage)
+    route = record["ttsDispatch"]["zh-Hans:render"]
+    assert route["localIds"] == ["s0001"] and route["localJob"]["state"] == "yielded"
+    job = route["jobs"]["render"]
+    assert job["jobId"] != route["localJob"]["jobId"]
+    folder = Path(driver.remote.job_dir(job["jobId"]))
+    assert json.loads((folder / "remaining.json").read_text()) == ["s0002"]
+    assert not (folder / "run/tts/s0001.wav").exists()
+    if interrupt == "after_submit":
+        assert state == "waiting" and len(box.submits) == 1
+        assert not (run / "tts/s0002.wav").exists()
+        driver = make_driver(driver.work_root, box)
+        record = driver.store.production(NAME)
+        state = driver.run_stage(record, stage)
+    assert state == "done"
+    assert len(box.renders) == 2 and not was_remote(box.renders[0], box)
+    assert was_remote(box.renders[1], box) == (interrupt != "before_submit")
+    assert len(box.submits) == int(interrupt != "before_submit")
+    assert driver.run_stage(record, stage) == "done" and len(box.renders) == 2
+    assert [json.loads(line)["id"] for line in (run / "tts/tts-log.jsonl").read_text().splitlines()] == ["s0001", "s0002"]
+
+
+def test_new_locale_uses_returned_mac_without_redoing_previous_locale(both_macs, box, monkeypatch):
+    driver, record, run = both_macs
+    with monkeypatch.context() as patch:
+        patch.setattr(driver.remote, "find_checkpoint", lambda sha: None)
+        assert driver.run_stage(record, "l3.tts.zh-Hans") == "done"
+    following = driver.locale_run(record, "ko")
+    following.mkdir(parents=True)
+    (following / "speech.jsonl").write_text((run / "speech.jsonl").read_text().replace("zh-Hans", "ko"))
+    assert driver.run_stage(record, "l3.tts.ko") == "done"
+    assert driver.run_stage(record, "l3.tts.zh-Hans") == "done"
+    assert [was_remote(command, box) for command in box.renders] == [False, True]
+
+
+def test_newly_available_checkpoint_is_not_hidden_by_an_earlier_miss(remote, box):
+    source = tts_identity.source_sha_for_speaker("eric_pilot")
+    assert remote.find_checkpoint(source) is None
+    name, _ = install_remote_voice(box)
+    assert remote.find_checkpoint(source) == name

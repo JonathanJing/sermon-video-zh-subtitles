@@ -240,7 +240,7 @@ def test_full_final_chunk_and_language_names_pass_through_to_mlx(tmp_path, monke
 
 
 def test_production_conversions_are_bound_to_the_registry_sources():
-    for speaker, prefix in (("eric_pilot", "a5dc8be7"), ("steve_bang_lee", "9bb89a3f"), ("john_thomas", "b68223ca")):
+    for speaker, prefix in (("eric_pilot", "a5dc8be7"), ("steve_bang_lee", "9bb89a3f"), ("john_thomas", "b68223ca"), ("doug_fields", "4d14fbe5")):
         source = M.tts_identity.source_sha_for_speaker(speaker)
         model = M.tts_identity.mlx_model_sha256(source)
         assert len(model) == 64 and model.startswith(prefix) and model != source
@@ -398,3 +398,18 @@ def test_interrupted_commit_recovered_once_through_dry_run(tmp_path, monkeypatch
     assert "pending" not in manifest(tmp_path)
     assert M.file_sha256(out / "s0001.wav") == pending["wavSha256"]
     assert len(M.read_rows(out / "tts-log.jsonl")) == 1
+
+
+def test_yield_only_after_committing_a_whole_take_then_resume(tmp_path, monkeypatch, capsys):
+    install_fake_runtime(monkeypatch)
+    request = tmp_path / "yield"
+    request.touch()
+    rows = make_rows(3)
+    assert run_main(monkeypatch, tmp_path, rows, "--yield-request", str(request)) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"yielded": True, "rendered": 1, "remaining": 2}
+    saved = manifest(tmp_path)
+    assert list(saved["sentences"]) == ["s0001"] and not {"pending", "finishedAt"} & saved.keys()
+    assert run_main(monkeypatch, tmp_path, rows) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["skipped"] == 1
+    assert manifest(tmp_path)["sentences"]["s0001"] == saved["sentences"]["s0001"]
+    assert manifest(tmp_path)["finishedAt"]

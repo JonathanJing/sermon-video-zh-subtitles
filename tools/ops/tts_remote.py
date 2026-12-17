@@ -211,7 +211,7 @@ class RemoteTts:
 
     def has_checkpoint(self, name: str) -> bool:
         name = self.checkpoint_name(name)
-        if name not in self._checkpoints:
+        if not self._checkpoints.get(name):
             done = self.ssh(["test", "-f", f"{self.runtime}/{name}/model.safetensors"], env=False)
             if done.returncode not in (0, 1):
                 raise RemoteIdentityError(f"无法确认渲染机上的权重：{name}")
@@ -242,7 +242,9 @@ class RemoteTts:
                 continue
             if best is None or len(prefix) > len(best.removeprefix("checkpoint-").removesuffix("-mlx8bit")):
                 best = name
-        self._by_source[source_sha] = best
+        # A returning worker may install a missing voice while this driver is still alive.
+        if best:
+            self._by_source[source_sha] = best
         return best
 
     def sync_in(self, run: Path) -> None:
@@ -365,7 +367,7 @@ class RemoteTts:
         return result
 
     def prepare_job(self, identifier: str, run: Path, command: list, *, dry_command: list | None = None,
-                    speech_sha256: str | None = None) -> dict:
+                    speech_sha256: str | None = None, fresh_ids: list[str] | None = None) -> dict:
         """Upload to a fresh directory, verify the bytes and atomically install one frozen job."""
         run, folder = Path(run).resolve(), self.job_dir(identifier)
         inputs = {"worker.py": HERE / "tts_remote_worker.py",
@@ -376,6 +378,12 @@ class RemoteTts:
         if Path(dry[1]).name != "tts_mlx.py":
             raise RemoteIdentityError("a repair job requires the matching dry_command for admission")
         repair_id = None
+        if fresh_ids is not None:
+            if not fresh_ids or Path(argv[1]).name != "tts_mlx.py" or "--only-ids-file" in argv:
+                raise RemoteIdentityError("expected a fresh selection of outstanding sentences")
+            inputs["remaining.json"] = json.dumps(fresh_ids).encode()
+            for args in (argv, dry):
+                args += ["--only-ids-file", f"{folder}/remaining.json"]
         if Path(argv[1]).name == "repair_sentence.py":
             if "--id" not in argv or "--repair-round" not in argv:
                 raise RemoteIdentityError("remote repair requires an explicit sentence and round")
@@ -409,7 +417,10 @@ class RemoteTts:
                     shutil.copyfile(source, target)
             # Include the transaction journal and raw backups, even after a prior interrupted take.
             (bundle / "run/tts").mkdir()
-            if repair_id:
+            if fresh_ids is not None:
+                # The completed local takes stay on the coordinator, even on a slow link.
+                files = ()
+            elif repair_id:
                 manifest = run / "tts" / MANIFEST
                 pending = json.loads(manifest.read_text()).get("pending", {}) if manifest.is_file() else {}
                 if pending and pending.get("id") != repair_id:
