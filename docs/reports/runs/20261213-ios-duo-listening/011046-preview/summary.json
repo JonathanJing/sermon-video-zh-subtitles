@@ -1,0 +1,10 @@
+{
+  "revision": "dd719c8af5eacd48c52959fc05921c5c77d5d81d",
+  "action": "preview",
+  "evidence": "63fbaeb6c16d5e62caa280318d67c7cc845df878ed7e2ab050df1ec62e34ee25",
+  "note": "Updated SwiftUI render on the unfolded Duo, synthetic media only.",
+  "tests": "TongxingTests/SwiftUIPreviewTests/testRenderRequestedViews",
+  "passedTests": 1,
+  "skippedTests": 0,
+  "failedTests": 0
+}

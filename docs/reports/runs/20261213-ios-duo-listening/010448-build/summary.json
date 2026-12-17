@@ -1,0 +1,6 @@
+{
+  "revision": "tree 96f2f004",
+  "action": "build",
+  "evidence": "76b7339ebd5a44211fb77c5d24ec8d6bb9ce468957a3b7f1278d1859f1b7e079",
+  "note": "xcodebuild terminated by signal 9 during startup. No compilation result."
+}

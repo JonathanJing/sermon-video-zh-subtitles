@@ -1,0 +1,6 @@
+{
+  "revision": "dd719c8af5eacd48c52959fc05921c5c77d5d81d",
+  "action": "build",
+  "evidence": "31a6a3204ba88fc89b80af5855107fd596314deccec1ea5968c2fc75013d09e5",
+  "note": "Generic simulator build with pinned undo, selection-scoped confirmation and long synthetic fixture."
+}

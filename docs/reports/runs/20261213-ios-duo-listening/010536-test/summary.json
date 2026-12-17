@@ -1,0 +1,19 @@
+{
+  "revision": "tree 96f2f004",
+  "action": "test",
+  "evidence": "b5033b86d2e6339b175868397cf71cc8e7ed017567f75444890962f90c166754",
+  "note": "4 passed, 2 failed. XCTest portrait request did not actually rotate the Duo. Screenshot delay outlasted undo. Replaced that timing-sensitive check with direct undo, separated rotation from the long-scroll check.",
+  "tests": [
+    "TongxingUITests/ListeningFlowUITests/testDuoLandscapeContextSeeksUndoesAndTogglesEnglish",
+    "TongxingUITests/ListeningFlowUITests/testDuoLandscapeContextReturnsWithoutSeekingAndRestoresTranscript",
+    "TongxingUITests/ListeningFlowUITests/testDuoLandscapeContextKeepsPlayingDuringFreeReading",
+    "TongxingUITests/ListeningFlowUITests/testDuoInnerLandscapeUsesTrailingPlayerRail",
+    "TongxingUITests/WeeklyGuidePreviewUITests/testLandscapeUnavailableGuideKeepsListeningVisible",
+    "TongxingUITests/WeeklyGuidePreviewUITests/testLandscapeLargeTextKeepsChaptersAndPlayerReachable"
+  ],
+  "passedTests": 4,
+  "skippedTests": 0,
+  "failedTests": 2,
+  "totalTestCount": 6,
+  "runtimeWarningCount": 0
+}

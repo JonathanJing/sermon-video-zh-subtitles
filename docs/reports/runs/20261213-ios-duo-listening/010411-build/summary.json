@@ -1,0 +1,6 @@
+{
+  "revision": "tree 96f2f004",
+  "action": "build",
+  "evidence": "8ec3917a9fd029f915f1e0b864c532fb8270597926cd43ba907c1f312e45a815",
+  "note": "Initial generic simulator compile failed on nested generic row type inference. Moved the row type out of the generic view."
+}

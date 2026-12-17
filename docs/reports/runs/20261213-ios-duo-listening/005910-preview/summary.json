@@ -1,0 +1,10 @@
+{
+  "revision": "8551863c1",
+  "action": "preview",
+  "evidence": "72fb4d18efca808239c09afc5c8ac9b5c31927929e6a0e38107b84f036113f0c",
+  "note": "Baseline SwiftUI light and dark using the closed Duo on iOS 27.1. Landscape baseline captured separately on the open display.",
+  "tests": "TongxingTests/SwiftUIPreviewTests/testRenderRequestedViews",
+  "passedTests": 1,
+  "skippedTests": 0,
+  "failedTests": 0
+}
