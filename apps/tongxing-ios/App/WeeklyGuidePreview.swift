@@ -21,6 +21,56 @@ private func guideImage(_ image: GuidePlatformImage) -> Image {
     #endif
 }
 
+extension AppModel {
+    var weeklyGuideSelection: WeeklyGuideSelection {
+        let locale = selectedContentLocale
+        if let week = selectedWeek {
+            guard let legacy = WeeklyGuideRepository.legacyIdentity(week: week) else {
+                return WeeklyGuideSelection(pageID: week.id, locale: locale)
+            }
+            return WeeklyGuideSelection(pageID: week.id, locale: locale, legacy: legacy)
+        }
+        guard let page = selectedMultilingualPage, page.id == selectedPageID,
+              let target = page.targets[locale], let source = try? target.sourceBinding(in: page) else {
+            return WeeklyGuideSelection(pageID: selectedPageID, locale: locale)
+        }
+        return WeeklyGuideSelection(pageID: page.id, locale: locale, editionId: source.editionId,
+                                    sourceIdentitySha256: source.sourceIdentitySha256,
+                                    releasePackageJsonSha256: target.releasePackageJsonSha256)
+    }
+}
+
+/// A nil result is still loading. Only a completed lookup for this exact
+/// selection may replace the embedded guide with listening context.
+struct WeeklyGuideResult {
+    let selection: WeeklyGuideSelection
+    let guide: WeeklyGuide?
+
+    @MainActor
+    static func load(_ requested: WeeklyGuideSelection, model: AppModel) async -> Self? {
+        let origin = model.mediaOrigin
+        #if DEBUG
+        if UITestLaunch.isEnabled && ProcessInfo.processInfo.arguments.contains("--ui-testing-study-guide"),
+           requested.pageID == "ui-test-week" {
+            let fixture = WeeklyGuide(id: "ui-test-week", week: 7, title: "测试讲道", scripture: "测试经文",
+                sections: [.init(id: "group", title: "生活小组", subtitle: "测试目录", symbol: "person.2",
+                                 body: "测试用讨论内容，不代表教会手册。")])
+            return Self(selection: requested, guide: fixture)
+        }
+        if UITestLaunch.isEnabled && !ProcessInfo.processInfo.arguments.contains("--ui-testing-remote-guide") {
+            return Self(selection: requested, guide: nil)
+        }
+        #endif
+        let result = await WeeklyGuideRepository.loadRemote(selection: requested, origin: origin)
+        guard !Task.isCancelled, model.weeklyGuideSelection == requested else { return nil }
+        let guide = WeeklyGuideRepository.resolvedGuide(result, selection: requested, origin: origin,
+                                                         ledger: WeeklyGuideDenyLedger()) {
+            WeeklyGuideRepository.loadBundled(selection: requested, origin: origin)
+        }
+        return Self(selection: requested, guide: guide)
+    }
+}
+
 /// The guide is independent of the sermon release package and is only shown
 /// for an explicitly mapped sermon and supported language.
 struct WeeklyGuidePreview: View {
@@ -33,60 +83,15 @@ struct WeeklyGuidePreview: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingMore = false
     @AccessibilityFocusState private var focusedSection: String?
-    @State private var remoteGuide: WeeklyGuide?
-    @State private var remoteSelection: WeeklyGuideSelection?
-    @State private var loadingSelection: WeeklyGuideSelection?
     @State private var expandedImage: WeeklyGuideExpandedImage?
 
-    private var selection: WeeklyGuideSelection {
-        let locale = model.selectedContentLocale
-        if let week = model.selectedWeek {
-            guard let legacy = WeeklyGuideRepository.legacyIdentity(week: week) else {
-                return WeeklyGuideSelection(pageID: week.id, locale: locale)
-            }
-            return WeeklyGuideSelection(pageID: week.id, locale: locale, legacy: legacy)
-        }
-        guard let page = model.selectedMultilingualPage, page.id == model.selectedPageID,
-              let target = page.targets[locale], let source = try? target.sourceBinding(in: page) else {
-            return WeeklyGuideSelection(pageID: model.selectedPageID, locale: locale)
-        }
-        return WeeklyGuideSelection(pageID: page.id, locale: locale, editionId: source.editionId,
-                                    sourceIdentitySha256: source.sourceIdentitySha256,
-                                    releasePackageJsonSha256: target.releasePackageJsonSha256)
-    }
+    var embeddedResult: WeeklyGuideResult?
+    @State private var standaloneResult: WeeklyGuideResult?
 
+    private var selection: WeeklyGuideSelection { model.weeklyGuideSelection }
+    private var result: WeeklyGuideResult? { embedded ? embeddedResult : standaloneResult }
     private var guide: WeeklyGuide? {
-        #if DEBUG
-        if UITestLaunch.isEnabled && ProcessInfo.processInfo.arguments.contains("--ui-testing-study-guide"),
-           model.selectedPageID == "ui-test-week" {
-            return WeeklyGuide(id: "ui-test-week", week: 7, title: "测试讲道", scripture: "测试经文",
-                sections: [.init(id: "group", title: "生活小组", subtitle: "测试目录", symbol: "person.2",
-                                 body: "测试用讨论内容，不代表教会手册。")])
-        }
-        #endif
-        return WeeklyGuideRepository.matchingRemote(remoteGuide, resultFor: remoteSelection, current: selection)
-    }
-
-    private func refreshGuide(for requested: WeeklyGuideSelection) async {
-        loadingSelection = requested
-        remoteGuide = nil
-        remoteSelection = nil
-        let origin = model.mediaOrigin
-        #if DEBUG
-        if UITestLaunch.isEnabled && !ProcessInfo.processInfo.arguments.contains("--ui-testing-remote-guide") {
-            remoteSelection = requested
-            loadingSelection = nil
-            return
-        }
-        #endif
-        let result = await WeeklyGuideRepository.loadRemote(selection: requested, origin: origin)
-        guard !Task.isCancelled, selection == requested else { return }
-        remoteGuide = WeeklyGuideRepository.resolvedGuide(result, selection: requested, origin: origin,
-                                                          ledger: WeeklyGuideDenyLedger()) {
-            WeeklyGuideRepository.loadBundled(selection: requested, origin: origin)
-        }
-        remoteSelection = requested
-        loadingSelection = nil
+        WeeklyGuideRepository.matchingRemote(result?.guide, resultFor: result?.selection, current: selection)
     }
 
     private var translationNotice: String {
@@ -106,7 +111,12 @@ struct WeeklyGuidePreview: View {
             }
         }
         .task(id: selection) {
-            await refreshGuide(for: selection)
+            guard !embedded else { return }
+            standaloneResult = nil
+            let requested = selection
+            let loaded = await WeeklyGuideResult.load(requested, model: model)
+            guard !Task.isCancelled, requested == selection else { return }
+            standaloneResult = loaded
         }
         .sheet(item: $expandedImage) { image in
             WeeklyGuideImageSheet(image: image, closeLabel: localization.text("关闭"),
@@ -216,7 +226,7 @@ struct WeeklyGuidePreview: View {
                                 .id(section.id)
                                 .accessibilityIdentifier("guide-content-\(section.id)")
                             }
-                        } else if remoteSelection != selection || loadingSelection == selection {
+                        } else if result?.selection != selection {
                             ProgressView(localization.text("正在加载研读手册…"))
                                 .accessibilityIdentifier("guide-loading")
                         } else {

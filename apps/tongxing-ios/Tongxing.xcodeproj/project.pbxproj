@@ -14,6 +14,7 @@
 		17719995BCE43C60385DB306 /* PlaybackControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE58D0C358A74F0BDE595617 /* PlaybackControllerTests.swift */; };
 		1922373411A3F2980F9E9B7A /* AppStoreScreenshotUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D941F809567228C8BDF94B2 /* AppStoreScreenshotUITests.swift */; };
 		1F287CC791B5CA1037903C80 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDD37841E68B061E39E91375 /* Localization.swift */; };
+		22A581D06EF1E73C42D34D1C /* ListeningContextPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30E95907F2A7982324142628 /* ListeningContextPane.swift */; };
 		23FBE0C19259FFC619DE3B8B /* PrivacySupportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E53066E0326AFD8370B5145 /* PrivacySupportView.swift */; };
 		23FDF718141336A8978A8DB3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 07B59FA4533A491CF4AA2D83 /* Assets.xcassets */; };
 		272F205288C38B205D9DE540 /* TongxingApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61FE1B88425139B2F592ED0A /* TongxingApp.swift */; };
@@ -123,6 +124,7 @@
 		239227789D17BF0B1B0A1614 /* ListeningFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningFlowUITests.swift; sourceTree = "<group>"; };
 		270C99CB4AFCBD470C0E1B75 /* VoiceDemoSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceDemoSection.swift; sourceTree = "<group>"; };
 		3080F1D3CD5A0A770935EFD2 /* WeeklyGuidePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeeklyGuidePreview.swift; sourceTree = "<group>"; };
+		30E95907F2A7982324142628 /* ListeningContextPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningContextPane.swift; sourceTree = "<group>"; };
 		31BF35CC679A65F678EA91AF /* ListeningActivityCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningActivityCard.swift; sourceTree = "<group>"; };
 		3258F6BBF467D18B238176B8 /* Tongxing.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Tongxing.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		34B67E7FE8944242C03C8904 /* PlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackController.swift; sourceTree = "<group>"; };
@@ -259,6 +261,7 @@
 				BC6D116D3A73A078D6FA5218 /* DesignSystem.swift */,
 				60B5965D89078D4AF93AD218 /* DownloadBackgroundAssertion.swift */,
 				6FEF8605856DB0FE84A04EC2 /* EnglishLocateSheet.swift */,
+				30E95907F2A7982324142628 /* ListeningContextPane.swift */,
 				FD504056359930D928DD8069 /* ListeningLiveActivity.swift */,
 				BDD37841E68B061E39E91375 /* Localization.swift */,
 				1EB48128E58E88F812DC4214 /* MicrophoneCapture.swift */,
@@ -595,6 +598,7 @@
 				32B58C5985220B581D4CF45B /* ListeningActivityAttributes.swift in Sources */,
 				97DAC43194A8678823249118 /* ListeningActivityCard.swift in Sources */,
 				2DD4B90788915C7E33D9F618 /* ListeningActivityIslandContent.swift in Sources */,
+				22A581D06EF1E73C42D34D1C /* ListeningContextPane.swift in Sources */,
 				9D37A5E9084A59C6C69B0EEA /* ListeningLiveActivity.swift in Sources */,
 				1F287CC791B5CA1037903C80 /* Localization.swift in Sources */,
 				BB468865C54870860F167EA8 /* MicrophoneCapture.swift in Sources */,

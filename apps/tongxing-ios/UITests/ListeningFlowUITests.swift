@@ -277,10 +277,7 @@ final class ListeningFlowUITests: XCTestCase {
         screenshot("duo-outer-player", app: app)
     }
 
-    func testDuoInnerLandscapeUsesTrailingPlayerRail() throws {
-        XCUIDevice.shared.orientation = .landscapeLeft
-        defer { XCUIDevice.shared.orientation = .portrait }
-        let app = launchFixture()
+    private func rotateDuoInnerToLandscape(_ app: XCUIApplication) throws {
         // XCUITest reports the Duo inner screen in its physical (portrait) size
         // even while the UI runs landscape, so accept either orientation and
         // distinguish the inner screen from the 466x678 outer one by size.
@@ -290,11 +287,23 @@ final class ListeningFlowUITests: XCTestCase {
         let shortEdge = min(app.frame.width, app.frame.height)
         try XCTSkipUnless(abs(longEdge - 951) < 2 && abs(shortEdge - 669) < 2,
                           "This geometry check targets the iPhone Duo inner display; observed \(app.frame)")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        // A portrait dock can still exist briefly after the orientation change.
+        // Wait for the player to reach the actual landscape edge.
         let play = app.buttons["playback-toggle"]
-        XCTAssertTrue(play.waitForExistence(timeout: 5))
-        XCTAssertGreaterThan(play.frame.minX, app.frame.midX)
-        XCTAssertGreaterThanOrEqual(play.frame.midX, app.frame.maxX - 84,
-                                    "播放栏应进入状态栏下方的系统侧边区域")
+        let onRail = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            play.exists && play.frame.midX >= longEdge - 84
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [onRail], timeout: 10), .completed,
+                       "播放栏应进入横屏右侧系统区域")
+    }
+
+    func testDuoInnerLandscapeUsesTrailingPlayerRail() throws {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launchFixture()
+        try rotateDuoInnerToLandscape(app)
+        XCTAssertGreaterThan(app.buttons["playback-toggle"].frame.minX, app.frame.midX)
         assertNavigationActionsAbovePlayer(in: app)
         let more = app.buttons["playback-more"]
         XCTAssertTrue(more.isHittable)
@@ -304,6 +313,117 @@ final class ListeningFlowUITests: XCTestCase {
         screenshot("duo-inner-more-popover", app: app)
         dismissPlaybackMore(in: app)
         screenshot("duo-inner-trailing-player", app: app)
+    }
+
+    private func launchDuoContext(longContext: Bool = false) throws -> XCUIApplication {
+        let app = launchFixture(locateFlow: true, longContext: longContext)
+        try waitFor(app.buttons["playback-toggle"], "exists == true AND enabled == true")
+        let mode = app.segmentedControls["listening-display"]
+        try rotateDuoInnerToLandscape(app)
+        let context = app.scrollViews["context-scroll"]
+        XCTAssertTrue(context.waitForExistence(timeout: 10))
+        let current = app.staticTexts["published-current-subtitle"]
+        try waitFor(current, "exists == true AND hittable == true")
+        XCTAssertLessThanOrEqual(context.frame.maxX, current.frame.minX + 1)
+        try waitFor(app.buttons["context-follow"], "exists == true AND label == '跟随播放'")
+        XCTAssertEqual(app.staticTexts["context-title"].label, "字幕全文")
+        XCTAssertFalse(mode.exists, "左侧全文与右侧当前字幕同时可见时无需再切换模式")
+        XCTAssertFalse(app.staticTexts["本周研读手册尚不可用"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "playback-toggle").count, 1)
+        return app
+    }
+
+    func testDuoLandscapeContextSeeksUndoesAndTogglesEnglish() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = try launchDuoContext()
+        let play = app.buttons["playback-toggle"]
+        let current = app.staticTexts["published-current-subtitle"]
+        let english = app.staticTexts["published-current-english"]
+        let toggle = app.buttons["context-english-toggle"]
+        let context = app.scrollViews["context-scroll"]
+        let firstText = context.staticTexts["context-text-published-caption-g1"]
+        let firstEnglish = context.staticTexts["context-english-published-caption-g1"]
+        XCTAssertEqual(current.label, "中文第一句：开始收听。")
+        XCTAssertTrue(english.isHittable)
+        XCTAssertTrue(context.buttons["context-time-published-caption-g1"].isSelected)
+        XCTAssertTrue(firstText.isHittable && firstEnglish.isHittable)
+        XCTAssertEqual(firstText.label, current.label)
+        XCTAssertEqual(firstEnglish.label, "First synthetic source sentence for the opening.")
+        XCTAssertLessThanOrEqual(firstText.frame.maxY, firstEnglish.frame.minY)
+        screenshot("duo-context-bilingual", app: app)
+        toggle.tap()
+        try waitFor(english, "exists == false")
+        XCTAssertTrue(current.isHittable)
+        XCTAssertTrue(firstEnglish.isHittable, "右侧隐藏英文不应折叠左侧全文的英文")
+        XCTAssertEqual(firstEnglish.label, "First synthetic source sentence for the opening.")
+        toggle.tap()
+        try waitFor(english, "exists == true AND hittable == true")
+        XCTAssertEqual(firstEnglish.label, english.label)
+        try waitFor(play, "value BEGINSWITH '00:00' AND label == '开始播放'")
+
+        let second = app.buttons["context-time-published-caption-g2"]
+        try waitFor(second, "exists == true AND enabled == true AND hittable == true")
+        second.tap()
+        try waitFor(play, "value BEGINSWITH '00:12' AND label == '开始播放'")
+        XCTAssertEqual(current.label, "中文第二句：灯塔在港口旁。")
+        XCTAssertEqual(english.label, "Listen for the lighthouse beside the harbor.")
+        let undo = app.buttons["context-undo"]
+        try waitFor(undo, "exists == true AND hittable == true")
+        undo.tap()
+        try waitFor(play, "value BEGINSWITH '00:00' AND label == '开始播放'")
+        XCTAssertEqual(current.label, "中文第一句：开始收听。")
+    }
+
+    func testDuoLandscapeContextReturnsWithoutSeeking() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = try launchDuoContext(longContext: true)
+        let play = app.buttons["playback-toggle"]
+        let follow = app.buttons["context-follow"]
+        let context = app.scrollViews["context-scroll"]
+        let first = app.buttons["context-time-published-caption-g1"]
+        XCTAssertTrue(first.isHittable)
+        // Scroll far enough to move the first row out of the viewport, even
+        // when a single swipe stops partway through a tall bilingual row.
+        for _ in 0..<3 where first.exists && first.isHittable { context.swipeUp() }
+        try waitFor(follow, "label == '回到当前句' AND hittable == true")
+        XCTAssertFalse(first.exists && first.isHittable)
+        try waitFor(play, "value BEGINSWITH '00:00' AND label == '开始播放'")
+        screenshot("duo-context-free-reading", app: app)
+        follow.tap()
+        try waitFor(follow, "label == '跟随播放'")
+        try waitFor(first, "exists == true AND hittable == true")
+        try waitFor(play, "value BEGINSWITH '00:00' AND label == '开始播放'")
+        XCTAssertFalse(app.buttons["context-undo"].exists)
+    }
+
+    func testDuoLandscapeContextKeepsPlayingDuringFreeReading() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = try launchDuoContext()
+        let play = app.buttons["playback-toggle"]
+        let follow = app.buttons["context-follow"]
+        play.tap()
+        try waitFor(play, "label == '暂停播放' AND NOT (value BEGINSWITH '00:00')")
+        app.scrollViews["context-scroll"].swipeUp()
+        try waitFor(follow, "label == '回到当前句'")
+        // The synthetic audio advances to g2 at 00:12 while the left pane stays detached.
+        try waitFor(app.staticTexts["published-current-subtitle"],
+                    "label == '中文第二句：灯塔在港口旁。' AND hittable == true", timeout: 25)
+        XCTAssertEqual(follow.label, "回到当前句")
+        follow.tap()
+        try waitFor(follow, "label == '跟随播放'")
+        XCTAssertEqual(play.label, "暂停播放")
+        play.tap()
+        try waitFor(play, "label == '开始播放'")
+        let context = app.scrollViews["context-scroll"]
+        let secondText = context.staticTexts["context-text-published-caption-g2"]
+        let secondEnglish = context.staticTexts["context-english-published-caption-g2"]
+        try waitFor(secondText, "exists == true AND hittable == true")
+        try waitFor(secondEnglish, "exists == true AND hittable == true")
+        XCTAssertTrue(context.buttons["context-time-published-caption-g2"].isSelected)
+        XCTAssertEqual(secondText.label, "中文第二句：灯塔在港口旁。")
+        XCTAssertEqual(secondText.label, app.staticTexts["published-current-subtitle"].label)
+        XCTAssertEqual(secondEnglish.label, "Listen for the lighthouse beside the harbor.")
+        XCTAssertLessThanOrEqual(secondText.frame.maxY, secondEnglish.frame.minY)
     }
 
     func testAnonymousStatisticsDefaultOffAndOptInOut() throws {
@@ -1512,7 +1632,7 @@ final class ListeningFlowUITests: XCTestCase {
     private func launchFixture(largeText: Bool = false, offline: Bool = false,
                                dualScript: Bool = false,
                                independentDefault: Bool = false,
-                               locateFlow: Bool = false,
+                               locateFlow: Bool = false, longContext: Bool = false,
                                slowPublishedAudio: Bool = false,
                                delayedTranscript: Bool = false, alignmentFailure: Bool = false,
                                immediateFailure: Bool = false, voiceClips: Bool = false) -> XCUIApplication {
@@ -1528,6 +1648,7 @@ final class ListeningFlowUITests: XCTestCase {
             + (alignmentFailure ? ["--ui-testing-alignment-failure"] : [])
             + (immediateFailure ? ["--ui-testing-alignment-failure-immediate"] : [])
             + (voiceClips ? ["--ui-testing-voice-clips"] : [])
+        if longContext { app.launchArguments.append("--ui-testing-long-context") }
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launchEnvironment["TONGXING_TEST_HOST"] = "0"
         app.launchEnvironment["TONGXING_UI_TEST_RUN_ID"] = UUID().uuidString
