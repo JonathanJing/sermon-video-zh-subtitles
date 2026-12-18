@@ -14,18 +14,18 @@
       "run": "ios-release-1-26-37",
       "path": "outcome.json",
       "kind": "whole",
-      "bytes": 436,
+      "bytes": 465,
       "truncated": false,
-      "sha256": "4357c97c7ac0aa4051782a099260c15ac1835e44c2806406f2d898b791b09fb7",
+      "sha256": "adea02f93aba3ce98d5f378acc38868cf20d04467883a3cbc625761d3d4be1f4",
       "redactions": {}
     },
     {
       "run": "ios-release-1-26-37",
       "path": "summary.json",
       "kind": "whole",
-      "bytes": 8827,
+      "bytes": 18236,
       "truncated": false,
-      "sha256": "56b609f0eff4b2dd32a822f265131c108134dc2e0546e01c016e813078780bb2",
+      "sha256": "f29762ffbbb52c45811687eb29ae6847dc621707d9a52f8c7d49013ea80b9135",
       "redactions": {}
     }
   ],
