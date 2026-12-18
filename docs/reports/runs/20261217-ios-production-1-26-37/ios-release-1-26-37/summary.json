@@ -57,8 +57,8 @@
       "build": "82",
       "state": "READY_FOR_SALE"
     },
-    "upload": "not_run",
-    "appReview": "not_submitted",
+    "upload": "COMPLETE",
+    "appReview": "WAITING_FOR_REVIEW",
     "device": "not_run",
     "venue": "not_run",
     "guideReview": "machine_translation_not_human_reviewed",
@@ -548,5 +548,48 @@
   "diagnosticSourceSHA256": {
     "WeeklyGuidePreviewUITests.swift": "96e1bdc829c4ab18cff875722438b437d8a6f339e51d51227d14709a753f0f0f",
     "ListeningFlowUITests.swift": "0926646ee80f4b7327e9b82a153da05ff0e34b41c06ea36e7217cd90ae376ff4"
+  },
+  "appStoreConnect": {
+    "version": "1.26.37",
+    "build": "83",
+    "releaseType": "MANUAL",
+    "submissionState": "WAITING_FOR_REVIEW",
+    "submittedDate": "2026-12-18T02:04:51.066Z",
+    "appStoreState": "WAITING_FOR_REVIEW",
+    "buildState": "VALID",
+    "checkedAt": "2026-12-18T02:04:54+00:00",
+    "itemState": "READY_FOR_REVIEW",
+    "appleUploadedAt": "2026-12-17T18:03:08-08:00",
+    "uploadState": "COMPLETE",
+    "errors": 0,
+    "warnings": 0,
+    "whatsNewLocales": [
+      "en-US",
+      "es-MX",
+      "ko",
+      "vi",
+      "zh-Hans"
+    ],
+    "contactAndReviewNotesVerified": true,
+    "matchedInheritedScreenshots": {
+      "es-MX": {},
+      "ko": {},
+      "vi": {},
+      "en-US": {
+        "APP_IPAD_PRO_3GEN_129": 8,
+        "APP_IPHONE_61": 2,
+        "APP_IPHONE_DUO": 2,
+        "APP_IPHONE_67": 3
+      },
+      "zh-Hans": {
+        "APP_IPHONE_61": 2,
+        "APP_IPHONE_DUO": 2,
+        "APP_IPAD_PRO_3GEN_129": 8,
+        "APP_IPHONE_67": 3
+      }
+    },
+    "releaseStatus": "not_released",
+    "internalTesting": "not_run",
+    "ipaSHA256": "cbb04e6586d216adf30b4dce88c7fd17be6906f23eded36e8b150935fe228c70"
   }
 }

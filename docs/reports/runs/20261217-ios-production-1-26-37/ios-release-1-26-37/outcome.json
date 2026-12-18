@@ -1,12 +1,17 @@
 {
-  "status": "signed_ipa_exported",
+  "status": "submitted_for_review",
   "version": "1.26.37",
   "build": "83",
   "productionCommit": "9345d80c95a12e716dc9a987961851538988d336",
   "archiveManifestSHA256": "cc2cf6f985b57e4d95b19b3b068fb3e32dc81d7db7efbed038afd89edefc2b68",
   "ipaSHA256": "cbb04e6586d216adf30b4dce88c7fd17be6906f23eded36e8b150935fe228c70",
-  "upload": "not_run",
-  "appReview": "not_submitted",
+  "upload": "COMPLETE",
+  "appReview": "WAITING_FOR_REVIEW",
   "innerScreen": "landscape_core_passed_rotation_unverified",
-  "hardware": "not_run"
+  "hardware": "not_run",
+  "buildState": "VALID",
+  "versionState": "WAITING_FOR_REVIEW",
+  "releaseType": "MANUAL",
+  "submittedAt": "2026-12-18T02:04:51.066Z",
+  "release": "not_released"
 }

@@ -4,7 +4,7 @@
   "runs": [
     {
       "label": "ios-release-1-26-37",
-      "source": "~/.codex/worktrees/tongxing-production-1.26.37/artifacts/tongxing-ios/1.26.37-local/ios-release-1-26-37",
+      "source": "~/.codex/worktrees/tongxing-production-1.26.37/artifacts/tongxing-ios/1.26.37-local/review-submit/ios-release-1-26-37",
       "skipped": {},
       "stageTimes": []
     }
@@ -14,18 +14,18 @@
       "run": "ios-release-1-26-37",
       "path": "outcome.json",
       "kind": "whole",
-      "bytes": 465,
+      "bytes": 638,
       "truncated": false,
-      "sha256": "adea02f93aba3ce98d5f378acc38868cf20d04467883a3cbc625761d3d4be1f4",
+      "sha256": "0fda0c1a85dfedd1918b7a350b9a11a59284f4db6e4b02e9da85fb26cfea2145",
       "redactions": {}
     },
     {
       "run": "ios-release-1-26-37",
       "path": "summary.json",
       "kind": "whole",
-      "bytes": 18236,
+      "bytes": 19398,
       "truncated": false,
-      "sha256": "f29762ffbbb52c45811687eb29ae6847dc621707d9a52f8c7d49013ea80b9135",
+      "sha256": "59b20a6d7e2842ac00ca5f1727af413d405d7258f0350cc61ee464bfc6985f00",
       "redactions": {}
     }
   ],
