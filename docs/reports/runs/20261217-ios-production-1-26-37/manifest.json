@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "sermon-run-digest-v1",
+  "name": "20261217-ios-production-1-26-37",
+  "runs": [
+    {
+      "label": "ios-release-1-26-37",
+      "source": "~/.codex/worktrees/tongxing-production-1.26.37/artifacts/tongxing-ios/1.26.37-local/ios-release-1-26-37",
+      "skipped": {},
+      "stageTimes": []
+    }
+  ],
+  "files": [
+    {
+      "run": "ios-release-1-26-37",
+      "path": "outcome.json",
+      "kind": "whole",
+      "bytes": 436,
+      "truncated": false,
+      "sha256": "4357c97c7ac0aa4051782a099260c15ac1835e44c2806406f2d898b791b09fb7",
+      "redactions": {}
+    },
+    {
+      "run": "ios-release-1-26-37",
+      "path": "summary.json",
+      "kind": "whole",
+      "bytes": 8827,
+      "truncated": false,
+      "sha256": "56b609f0eff4b2dd32a822f265131c108134dc2e0546e01c016e813078780bb2",
+      "redactions": {}
+    }
+  ],
+  "limits": {
+    "maxWholeBytes": 262144,
+    "logHead": 40,
+    "logTail": 200
+  }
+}

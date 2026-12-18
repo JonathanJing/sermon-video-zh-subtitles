@@ -1,0 +1,254 @@
+{
+  "build": {
+    "productionCommit": "9345d80c95a12e716dc9a987961851538988d336",
+    "validatedBetaCommit": null,
+    "configurationDiff": "Direct build from main b8f7dd579, Release app and extension 1.26.36 (82) -> 1.26.37 (83). BetaRelease unchanged at 1.26.34 (79).",
+    "channel": "production",
+    "configuration": "Release",
+    "version": "1.26.37",
+    "build": "83",
+    "iosModuleTree": "8da676754637576d968a0c003d2d947cf41686a2",
+    "scheme": "Tongxing",
+    "sdk": {
+      "name": "iphoneos",
+      "version": "27.1",
+      "build": "24A94232"
+    },
+    "xcode": "Xcode 27.1\nBuild version 27A9275",
+    "archiveManifestSHA256": "cc2cf6f985b57e4d95b19b3b068fb3e32dc81d7db7efbed038afd89edefc2b68",
+    "archiveFiles": 33,
+    "exportMethod": "app-store-connect",
+    "destination": "export",
+    "appAndExtensionUUIDsMatchArchiveAndDSYMs": true,
+    "ipa": {
+      "kind": "ipa",
+      "appAndExtension": [
+        {
+          "CFBundleIdentifier": "com.jonathanjing.tongxing.dev",
+          "CFBundleShortVersionString": "1.26.37",
+          "CFBundleVersion": "83",
+          "DTSDKName": "iphoneos27.1",
+          "MinimumOSVersion": "17.0",
+          "signing": "distribution",
+          "getTaskAllow": false,
+          "profileMatch": "exact",
+          "apns": "production"
+        },
+        {
+          "CFBundleIdentifier": "com.jonathanjing.tongxing.dev.listening-activity",
+          "CFBundleShortVersionString": "1.26.37",
+          "CFBundleVersion": "83",
+          "DTSDKName": "iphoneos27.1",
+          "MinimumOSVersion": "17.0",
+          "signing": "distribution",
+          "getTaskAllow": false,
+          "profileMatch": "exact"
+        }
+      ],
+      "contentOrigin": "https://ai-for-god-sermon-audio.web.app",
+      "guideAssetsMatch": true,
+      "audioBackground": true,
+      "liveActivities": true,
+      "ipaSHA256": "cbb04e6586d216adf30b4dce88c7fd17be6906f23eded36e8b150935fe228c70",
+      "sizeBytes": 11001399
+    },
+    "storeReadbackBeforeBuild": {
+      "version": "1.26.36",
+      "build": "82",
+      "state": "READY_FOR_SALE"
+    },
+    "upload": "not_run",
+    "appReview": "not_submitted",
+    "device": "not_run",
+    "venue": "not_run",
+    "guideReview": "machine_translation_not_human_reviewed",
+    "humanApproval": false
+  },
+  "baseline": "b8f7dd5792b7fbcd7d8f5017eab1c83d4df201f8",
+  "previousIOSModuleTree": "2e0e44b8f09d1cbfeb803b6f200384b501954dbc",
+  "sourceDiff": "Only Release MARKETING_VERSION and CURRENT_PROJECT_VERSION in project.yml and the regenerated project. No runtime Swift changes from main.",
+  "coreHeadingPassed": 5,
+  "releaseSimulatorBuild": "passed",
+  "releaseSimulatorBundle": {
+    "kind": "simulator",
+    "appAndExtension": [
+      {
+        "CFBundleIdentifier": "com.jonathanjing.tongxing.dev",
+        "CFBundleShortVersionString": "1.26.37",
+        "CFBundleVersion": "83",
+        "DTSDKName": "iphonesimulator27.1",
+        "MinimumOSVersion": "17.0"
+      },
+      {
+        "CFBundleIdentifier": "com.jonathanjing.tongxing.dev.listening-activity",
+        "CFBundleShortVersionString": "1.26.37",
+        "CFBundleVersion": "83",
+        "DTSDKName": "iphonesimulator27.1",
+        "MinimumOSVersion": "17.0"
+      }
+    ],
+    "contentOrigin": "https://ai-for-god-sermon-audio.web.app",
+    "guideAssetsMatch": true,
+    "audioBackground": true,
+    "liveActivities": true
+  },
+  "simulatorRuns": {
+    "20261217T171238-test-376f9158": {
+      "result": "Failed",
+      "passedTests": 3,
+      "failedTests": 2,
+      "skippedTests": 3,
+      "expectedFailures": 0,
+      "totalTestCount": 8,
+      "testFailures": [
+        "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()",
+        "testLandscapeUnavailableGuideKeepsListeningVisible()"
+      ],
+      "summarySHA256": "740e0125462db308e235afa1c4198f3961af3bf0fe31a11414a7b9c3aadef209",
+      "executedCases": [
+        [
+          "testContentCapabilityLabelIsLocalizedInEveryInterfaceLanguage()",
+          "Passed"
+        ],
+        [
+          "testDuoLandscapeContextKeepsPlayingDuringFreeReading()",
+          "Skipped"
+        ],
+        [
+          "testDuoLandscapeContextReturnsWithoutSeeking()",
+          "Skipped"
+        ],
+        [
+          "testDuoLandscapeContextSeeksUndoesAndTogglesEnglish()",
+          "Skipped"
+        ],
+        [
+          "testSermonHeadingAndPickerUseTitleSeriesDateSpeakerWithoutSeeking()",
+          "Passed"
+        ],
+        [
+          "testSermonHeadingLargeTextKeepsLongSeriesAndPickerReachable()",
+          "Passed"
+        ],
+        [
+          "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()",
+          "Failed"
+        ],
+        [
+          "testLandscapeUnavailableGuideKeepsListeningVisible()",
+          "Failed"
+        ]
+      ]
+    },
+    "20261217T171754-test-9caf85c2": {
+      "result": "Passed",
+      "passedTests": 2,
+      "failedTests": 0,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 2,
+      "testFailures": [],
+      "summarySHA256": "34dcde108bd47e5f6781f7904f1a6d3da985949617b6130ea5936cee60c98d6c",
+      "executedCases": [
+        [
+          "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()",
+          "Passed"
+        ],
+        [
+          "testLandscapeUnavailableGuideKeepsListeningVisible()",
+          "Passed"
+        ]
+      ]
+    },
+    "20261217T172012-test-6d70eef1": {
+      "result": "Failed",
+      "passedTests": 0,
+      "failedTests": 1,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 1,
+      "testFailures": [
+        "testDuoOuterPlayerKeepsReadingAreaWhenMoreOpens()"
+      ],
+      "summarySHA256": "f27accb04dd3588d1dbc46030a4efba01adc54582a27cc59055e9dc3462c80f9",
+      "executedCases": [
+        [
+          "testDuoOuterPlayerKeepsReadingAreaWhenMoreOpens()",
+          "Failed"
+        ]
+      ]
+    },
+    "diag-test": {
+      "result": "Passed",
+      "passedTests": 4,
+      "failedTests": 0,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 4,
+      "testFailures": [],
+      "summarySHA256": "5fe68afb75ecea21cc052e618109e91a6543183c8ecc6933cee9e4fb6e84eab5",
+      "executedCases": [
+        [
+          "testDuoOuterPlayerKeepsReadingAreaWhenMoreOpens()",
+          "Passed"
+        ],
+        [
+          "testSelectTrackDownloadPlayPauseAndSeekToSubtitle()",
+          "Passed"
+        ],
+        [
+          "testOuterNarrowGuideFallback()",
+          "Passed"
+        ],
+        [
+          "testOuterRailDownloadAndRotate()",
+          "Passed"
+        ]
+      ]
+    },
+    "duo272": {
+      "result": "Failed",
+      "passedTests": 0,
+      "failedTests": 2,
+      "skippedTests": 3,
+      "expectedFailures": 0,
+      "totalTestCount": 5,
+      "testFailures": [
+        "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()",
+        "testLandscapeUnavailableGuideKeepsListeningVisible()"
+      ],
+      "summarySHA256": "5d45a9160552a966b445456f81f3c3a39dd5bfe0c09f5973d7f99cea95ebc4c9",
+      "executedCases": [
+        [
+          "testDuoLandscapeContextKeepsPlayingDuringFreeReading()",
+          "Skipped"
+        ],
+        [
+          "testDuoLandscapeContextReturnsWithoutSeeking()",
+          "Skipped"
+        ],
+        [
+          "testDuoLandscapeContextSeeksUndoesAndTogglesEnglish()",
+          "Skipped"
+        ],
+        [
+          "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()",
+          "Failed"
+        ],
+        [
+          "testLandscapeUnavailableGuideKeepsListeningVisible()",
+          "Failed"
+        ]
+      ]
+    }
+  },
+  "testContext": {
+    "simulator": "Debug with synthetic fixtures; archive and IPA checked separately",
+    "preflight": "ios.sh did not recognize the iOS 27.2 hardware-specific runtime suffix; used xcodebuild with explicit destination.",
+    "ios27.1": "Duo outer layout. Localization and two heading checks passed. Two wide-screen assertions failed. Three inner cases skipped. A new attempt was canceled when the runtime disappeared.",
+    "ios27.0": "iPhone 17 Pro. Both landscape guide cases passed.",
+    "duo272": "Duo outer display. Three inner checks skipped, one lower dock assertion failed, another runner reported an app crash. Runtime logs reported SFSymbols.framework had no CoreGlyphs bundle. Runtime disk reads also failed.",
+    "diag-test": "iOS 27.2 outer diagnostic copy. Same app source with two additional test methods. Download and playback passed, as did narrow manual access, playback rotation and the outer rail test. Width 466 points, below the 620-point split threshold. Download maxX 346 and play minX 396. No overlap.",
+    "history": "The 20261213-ios-duo-transcript report for revision 907825ca8 contains inner-screen tests. It is not counted as a local result for this candidate."
+  }
+}
