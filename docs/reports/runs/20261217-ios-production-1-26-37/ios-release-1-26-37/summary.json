@@ -1,0 +1,595 @@
+{
+  "build": {
+    "productionCommit": "9345d80c95a12e716dc9a987961851538988d336",
+    "validatedBetaCommit": null,
+    "configurationDiff": "Direct build from main b8f7dd579, Release app and extension 1.26.36 (82) -> 1.26.37 (83). BetaRelease unchanged at 1.26.34 (79).",
+    "channel": "production",
+    "configuration": "Release",
+    "version": "1.26.37",
+    "build": "83",
+    "iosModuleTree": "8da676754637576d968a0c003d2d947cf41686a2",
+    "scheme": "Tongxing",
+    "sdk": {
+      "name": "iphoneos",
+      "version": "27.1",
+      "build": "24A94232"
+    },
+    "xcode": "Xcode 27.1\nBuild version 27A9275",
+    "archiveManifestSHA256": "cc2cf6f985b57e4d95b19b3b068fb3e32dc81d7db7efbed038afd89edefc2b68",
+    "archiveFiles": 33,
+    "exportMethod": "app-store-connect",
+    "destination": "export",
+    "appAndExtensionUUIDsMatchArchiveAndDSYMs": true,
+    "ipa": {
+      "kind": "ipa",
+      "appAndExtension": [
+        {
+          "CFBundleIdentifier": "com.jonathanjing.tongxing.dev",
+          "CFBundleShortVersionString": "1.26.37",
+          "CFBundleVersion": "83",
+          "DTSDKName": "iphoneos27.1",
+          "MinimumOSVersion": "17.0",
+          "signing": "distribution",
+          "getTaskAllow": false,
+          "profileMatch": "exact",
+          "apns": "production"
+        },
+        {
+          "CFBundleIdentifier": "com.jonathanjing.tongxing.dev.listening-activity",
+          "CFBundleShortVersionString": "1.26.37",
+          "CFBundleVersion": "83",
+          "DTSDKName": "iphoneos27.1",
+          "MinimumOSVersion": "17.0",
+          "signing": "distribution",
+          "getTaskAllow": false,
+          "profileMatch": "exact"
+        }
+      ],
+      "contentOrigin": "https://ai-for-god-sermon-audio.web.app",
+      "guideAssetsMatch": true,
+      "audioBackground": true,
+      "liveActivities": true,
+      "ipaSHA256": "cbb04e6586d216adf30b4dce88c7fd17be6906f23eded36e8b150935fe228c70",
+      "sizeBytes": 11001399
+    },
+    "storeReadbackBeforeBuild": {
+      "version": "1.26.36",
+      "build": "82",
+      "state": "READY_FOR_SALE"
+    },
+    "upload": "COMPLETE",
+    "appReview": "WAITING_FOR_REVIEW",
+    "device": "not_run",
+    "venue": "not_run",
+    "guideReview": "machine_translation_not_human_reviewed",
+    "humanApproval": false
+  },
+  "baseline": "b8f7dd5792b7fbcd7d8f5017eab1c83d4df201f8",
+  "previousIOSModuleTree": "2e0e44b8f09d1cbfeb803b6f200384b501954dbc",
+  "sourceDiff": "Only Release MARKETING_VERSION and CURRENT_PROJECT_VERSION in project.yml and the regenerated project. No runtime Swift changes from main.",
+  "coreHeadingPassed": 5,
+  "releaseSimulatorBuild": "passed",
+  "releaseSimulatorBundle": {
+    "kind": "simulator",
+    "appAndExtension": [
+      {
+        "CFBundleIdentifier": "com.jonathanjing.tongxing.dev",
+        "CFBundleShortVersionString": "1.26.37",
+        "CFBundleVersion": "83",
+        "DTSDKName": "iphonesimulator27.1",
+        "MinimumOSVersion": "17.0"
+      },
+      {
+        "CFBundleIdentifier": "com.jonathanjing.tongxing.dev.listening-activity",
+        "CFBundleShortVersionString": "1.26.37",
+        "CFBundleVersion": "83",
+        "DTSDKName": "iphonesimulator27.1",
+        "MinimumOSVersion": "17.0"
+      }
+    ],
+    "contentOrigin": "https://ai-for-god-sermon-audio.web.app",
+    "guideAssetsMatch": true,
+    "audioBackground": true,
+    "liveActivities": true
+  },
+  "simulatorRuns": {
+    "20261217T171238-test-376f9158": {
+      "result": "Failed",
+      "passedTests": 3,
+      "failedTests": 2,
+      "skippedTests": 3,
+      "expectedFailures": 0,
+      "totalTestCount": 8,
+      "testFailures": [
+        "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()",
+        "testLandscapeUnavailableGuideKeepsListeningVisible()"
+      ],
+      "summarySHA256": "740e0125462db308e235afa1c4198f3961af3bf0fe31a11414a7b9c3aadef209",
+      "executedCases": [
+        [
+          "testContentCapabilityLabelIsLocalizedInEveryInterfaceLanguage()",
+          "Passed"
+        ],
+        [
+          "testDuoLandscapeContextKeepsPlayingDuringFreeReading()",
+          "Skipped"
+        ],
+        [
+          "testDuoLandscapeContextReturnsWithoutSeeking()",
+          "Skipped"
+        ],
+        [
+          "testDuoLandscapeContextSeeksUndoesAndTogglesEnglish()",
+          "Skipped"
+        ],
+        [
+          "testSermonHeadingAndPickerUseTitleSeriesDateSpeakerWithoutSeeking()",
+          "Passed"
+        ],
+        [
+          "testSermonHeadingLargeTextKeepsLongSeriesAndPickerReachable()",
+          "Passed"
+        ],
+        [
+          "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()",
+          "Failed"
+        ],
+        [
+          "testLandscapeUnavailableGuideKeepsListeningVisible()",
+          "Failed"
+        ]
+      ]
+    },
+    "20261217T171754-test-9caf85c2": {
+      "result": "Passed",
+      "passedTests": 2,
+      "failedTests": 0,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 2,
+      "testFailures": [],
+      "summarySHA256": "34dcde108bd47e5f6781f7904f1a6d3da985949617b6130ea5936cee60c98d6c",
+      "executedCases": [
+        [
+          "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()",
+          "Passed"
+        ],
+        [
+          "testLandscapeUnavailableGuideKeepsListeningVisible()",
+          "Passed"
+        ]
+      ]
+    },
+    "20261217T172012-test-6d70eef1": {
+      "result": "Failed",
+      "passedTests": 0,
+      "failedTests": 1,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 1,
+      "testFailures": [
+        "testDuoOuterPlayerKeepsReadingAreaWhenMoreOpens()"
+      ],
+      "summarySHA256": "f27accb04dd3588d1dbc46030a4efba01adc54582a27cc59055e9dc3462c80f9",
+      "executedCases": [
+        [
+          "testDuoOuterPlayerKeepsReadingAreaWhenMoreOpens()",
+          "Failed"
+        ]
+      ]
+    },
+    "context-proof": {
+      "result": "Passed",
+      "passedTests": 1,
+      "failedTests": 0,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 1,
+      "testFailures": [],
+      "summarySHA256": "d3f15bc424a88cb4a8e3668b7f3f330dc94dd06831d6b4431862bc93726bdd67",
+      "executedCases": [
+        [
+          "testDuoLandscapeContextKeepsPlayingDuringFreeReading()",
+          "Passed"
+        ]
+      ]
+    },
+    "diag-test": {
+      "result": "Passed",
+      "passedTests": 4,
+      "failedTests": 0,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 4,
+      "testFailures": [],
+      "summarySHA256": "5fe68afb75ecea21cc052e618109e91a6543183c8ecc6933cee9e4fb6e84eab5",
+      "executedCases": [
+        [
+          "testDuoOuterPlayerKeepsReadingAreaWhenMoreOpens()",
+          "Passed"
+        ],
+        [
+          "testSelectTrackDownloadPlayPauseAndSeekToSubtitle()",
+          "Passed"
+        ],
+        [
+          "testOuterNarrowGuideFallback()",
+          "Passed"
+        ],
+        [
+          "testOuterRailDownloadAndRotate()",
+          "Passed"
+        ]
+      ]
+    },
+    "duo272": {
+      "result": "Failed",
+      "passedTests": 0,
+      "failedTests": 2,
+      "skippedTests": 3,
+      "expectedFailures": 0,
+      "totalTestCount": 5,
+      "testFailures": [
+        "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()",
+        "testLandscapeUnavailableGuideKeepsListeningVisible()"
+      ],
+      "summarySHA256": "5d45a9160552a966b445456f81f3c3a39dd5bfe0c09f5973d7f99cea95ebc4c9",
+      "executedCases": [
+        [
+          "testDuoLandscapeContextKeepsPlayingDuringFreeReading()",
+          "Skipped"
+        ],
+        [
+          "testDuoLandscapeContextReturnsWithoutSeeking()",
+          "Skipped"
+        ],
+        [
+          "testDuoLandscapeContextSeeksUndoesAndTogglesEnglish()",
+          "Skipped"
+        ],
+        [
+          "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()",
+          "Failed"
+        ],
+        [
+          "testLandscapeUnavailableGuideKeepsListeningVisible()",
+          "Failed"
+        ]
+      ]
+    },
+    "gap-before": {
+      "result": "Passed",
+      "passedTests": 1,
+      "failedTests": 0,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 1,
+      "testFailures": [],
+      "summarySHA256": "33d055514e51cc1dbc8a510ec8091c433798ed3dd71e6b0b01ca4db85bcac9d5",
+      "executedCases": [
+        [
+          "testInnerSpacingAfterRotation()",
+          "Passed"
+        ]
+      ]
+    },
+    "guide-inner-check": {
+      "result": "Failed",
+      "passedTests": 0,
+      "failedTests": 1,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 1,
+      "testFailures": [
+        "testInnerGuideRailAndRotation()"
+      ],
+      "summarySHA256": "80412e029d3203b3ebb787e37de9a3bab7f620470b673111325e07cd0cdf6224",
+      "executedCases": [
+        [
+          "testInnerGuideRailAndRotation()",
+          "Failed"
+        ]
+      ]
+    },
+    "guide-inner-size": {
+      "result": "Failed",
+      "passedTests": 0,
+      "failedTests": 1,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 1,
+      "testFailures": [
+        "testInnerGuideRailAndRotation()"
+      ],
+      "summarySHA256": "baeaee6feb86e737dc60489791f959af46853124323ef60b0ba22fc6fd97a58f",
+      "executedCases": [
+        [
+          "testInnerGuideRailAndRotation()",
+          "Failed"
+        ]
+      ]
+    },
+    "inner272": {
+      "result": "Failed",
+      "passedTests": 4,
+      "failedTests": 2,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 6,
+      "testFailures": [
+        "testDuoInnerLandscapeUsesTrailingPlayerRail()",
+        "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()"
+      ],
+      "summarySHA256": "43ca13f32039ac4a97b1453101ec656198adf06846e8d33f3bfe9cede84d09e6",
+      "executedCases": [
+        [
+          "testDuoInnerLandscapeUsesTrailingPlayerRail()",
+          "Failed"
+        ],
+        [
+          "testDuoLandscapeContextKeepsPlayingDuringFreeReading()",
+          "Passed"
+        ],
+        [
+          "testDuoLandscapeContextReturnsWithoutSeeking()",
+          "Passed"
+        ],
+        [
+          "testDuoLandscapeContextSeeksUndoesAndTogglesEnglish()",
+          "Passed"
+        ],
+        [
+          "testLandscapeAutomaticallyShowsGuideAndRotationKeepsPlayback()",
+          "Failed"
+        ],
+        [
+          "testLandscapeUnavailableGuideKeepsListeningVisible()",
+          "Passed"
+        ]
+      ]
+    },
+    "rail-retry": {
+      "result": "Passed",
+      "passedTests": 1,
+      "failedTests": 0,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 1,
+      "testFailures": [],
+      "summarySHA256": "664201bc2b82594eb32738d36835593b91cb383918f8664a73c01591dfd2dc74",
+      "executedCases": [
+        [
+          "testDuoInnerLandscapeUsesTrailingPlayerRail()",
+          "Passed"
+        ]
+      ]
+    },
+    "study-82": {
+      "result": "Passed",
+      "passedTests": 1,
+      "failedTests": 0,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 1,
+      "testFailures": [],
+      "summarySHA256": "e4985dffaa1a69e2fc0210fb025edb3ff04610cf4fe7e2e48e76bb0760dd4a0e",
+      "executedCases": [
+        [
+          "testInnerStudyWhilePlaying()",
+          "Passed"
+        ]
+      ]
+    },
+    "study-83-detail": {
+      "result": "Passed",
+      "passedTests": 1,
+      "failedTests": 0,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 1,
+      "testFailures": [],
+      "summarySHA256": "9a01d5cda0586c6557151020e09c04c8102f27bdcb4c04300482131d52d5e233",
+      "executedCases": [
+        [
+          "testInnerStudyWhilePlaying()",
+          "Passed"
+        ]
+      ]
+    },
+    "study-83": {
+      "result": "Passed",
+      "passedTests": 1,
+      "failedTests": 0,
+      "skippedTests": 0,
+      "expectedFailures": 0,
+      "totalTestCount": 1,
+      "testFailures": [],
+      "summarySHA256": "047f5feb73dc3b9c3b2ba76210d87476f9a50c8169b69038c069ed76b0cca642",
+      "executedCases": [
+        [
+          "testInnerStudyWhilePlaying()",
+          "Passed"
+        ]
+      ]
+    }
+  },
+  "testContext": {
+    "simulator": "Debug with synthetic fixtures; archive and IPA checked separately",
+    "preflight": "ios.sh did not recognize the iOS 27.2 hardware-specific runtime suffix; used xcodebuild with explicit destination.",
+    "ios27.1": "Duo outer layout. Localization and two heading checks passed. Two wide-screen assertions failed. Three inner cases skipped. A new attempt was canceled when the runtime disappeared.",
+    "ios27.0": "iPhone 17 Pro. Both landscape guide cases passed.",
+    "duo272": "Duo outer display. Three inner checks skipped, one lower dock assertion failed, another runner reported an app crash. Runtime logs reported SFSymbols.framework had no CoreGlyphs bundle. Runtime disk reads also failed.",
+    "diag-test": "iOS 27.2 outer diagnostic copy. Same app source with two additional test methods. Download and playback passed, as did narrow manual access, playback rotation and the outer rail test. Width 466 points, below the 620-point split threshold. Download maxX 346 and play minX 396. No overlap.",
+    "history": "The 20261213-ios-duo-transcript report for revision 907825ca8 contains inner-screen tests. It is not counted as a local result for this candidate.",
+    "inner272": "Open Duo, iOS 27.2. The 3 new transcript interactions and the missing-guide fallback passed. The rail gap and the bottom-dock precondition in a generic guide test failed. Original failures and skipped tests retained.",
+    "gap-before": "Test-only instrumentation measured a 14 point gap at all 3 samples with both controls hittable. The first run had a 1.33 point overlap. A separate unmodified rail-retry passed. The cause of the first observation was not established.",
+    "guide-inner-check": "Diagnostic with side-rail download precondition. A width-first demand for 951x669 failed because XCTest reports the physical portrait bounds on Duo.",
+    "guide-inner-size": "Using sorted display edges revealed that after scrolling to Download the toolbar and chapter menu were not in the accessibility tree. The text was visible.",
+    "study-83": "Test-only probe confirmed an open two-pane layout, advancing playback and successful chapter selection after scrolling back. Phase strings in this first log were not interpolated. Rechecked below.",
+    "study-83-detail": "Test-only probe using the full chapter menu on the unfolded Duo. Swipe down in the right reading pane restored the system toolbar. Selecting a chapter from the menu worked before playback and after pausing. The horizontal frame remained the same despite requested orientation changes. No verified portrait transition on Duo.",
+    "study-82": "Same test-only probe using the iOS tree of 1.26.36, same simulator and fixtures. The same menu behavior occurred.",
+    "context-proof": "Unmodified candidate free-reading test repeated to record the active inner display directly with simctl. The default screenshot display was inactive."
+  },
+  "guideProbe": {
+    "baseline": [
+      {
+        "phase": "download",
+        "guide": true,
+        "menu": false,
+        "timeSeconds": 0,
+        "single": false
+      },
+      {
+        "phase": "listeningTop",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 0,
+        "single": false
+      },
+      {
+        "phase": "top",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 0,
+        "single": false
+      },
+      {
+        "phase": "orientation-1",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 3,
+        "single": false
+      },
+      {
+        "phase": "orientation-4",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 4,
+        "single": false
+      },
+      {
+        "phase": "orientation-3",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 6,
+        "single": false
+      },
+      {
+        "phase": "paused",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 8,
+        "single": false
+      }
+    ],
+    "candidate": [
+      {
+        "phase": "download",
+        "guide": true,
+        "menu": false,
+        "timeSeconds": 0,
+        "single": false
+      },
+      {
+        "phase": "listeningTop",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 0,
+        "single": false
+      },
+      {
+        "phase": "top",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 0,
+        "single": false
+      },
+      {
+        "phase": "orientation-1",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 3,
+        "single": false
+      },
+      {
+        "phase": "orientation-4",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 4,
+        "single": false
+      },
+      {
+        "phase": "orientation-3",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 6,
+        "single": false
+      },
+      {
+        "phase": "paused",
+        "guide": true,
+        "menu": true,
+        "timeSeconds": 8,
+        "single": false
+      }
+    ],
+    "baselineRevision": "90e61df6",
+    "orientationRequestedOnly": true
+  },
+  "simulatorEvidenceSHA256": {
+    "inner-caption-follow.png": "c3c7239d110642511deb563d477f6554d57339fcf499d3121ad190ee7310a34c",
+    "inner-caption-return.png": "6fa7a0528f3cfdc8649afa411ae6edadb6cc0fb86fb3cc91216807121f101880",
+    "inner-caption-scroll.png": "666e97de690712504b1a524bdd04ed23582c6da604d4750463d1859a3710daef",
+    "inner-guide.png": "d1bf6ca7497eda217fb9f100f6422f6240aec6af53f1901de31cdc6446f5e86d",
+    "inner-study-orientation-3.png": "fa5a38bbb3ebac79a1b202e9e9ddec16f36b2026d9e767cd98aa6c7e45d3cee8",
+    "inner-study-paused.png": "8a191ef693ec01efa0777a8f5a29428a97f372d1d249702b2494cb9dfb78ecc8",
+    "inner-study-top.png": "8a487837d5a249a4323d288e00ef293ed73f651f1bbe697e03be9845c7d664a6"
+  },
+  "diagnosticSourceSHA256": {
+    "WeeklyGuidePreviewUITests.swift": "96e1bdc829c4ab18cff875722438b437d8a6f339e51d51227d14709a753f0f0f",
+    "ListeningFlowUITests.swift": "0926646ee80f4b7327e9b82a153da05ff0e34b41c06ea36e7217cd90ae376ff4"
+  },
+  "appStoreConnect": {
+    "version": "1.26.37",
+    "build": "83",
+    "releaseType": "MANUAL",
+    "submissionState": "WAITING_FOR_REVIEW",
+    "submittedDate": "2026-12-18T02:04:51.066Z",
+    "appStoreState": "WAITING_FOR_REVIEW",
+    "buildState": "VALID",
+    "checkedAt": "2026-12-18T02:04:54+00:00",
+    "itemState": "READY_FOR_REVIEW",
+    "appleUploadedAt": "2026-12-17T18:03:08-08:00",
+    "uploadState": "COMPLETE",
+    "errors": 0,
+    "warnings": 0,
+    "whatsNewLocales": [
+      "en-US",
+      "es-MX",
+      "ko",
+      "vi",
+      "zh-Hans"
+    ],
+    "contactAndReviewNotesVerified": true,
+    "matchedInheritedScreenshots": {
+      "es-MX": {},
+      "ko": {},
+      "vi": {},
+      "en-US": {
+        "APP_IPAD_PRO_3GEN_129": 8,
+        "APP_IPHONE_61": 2,
+        "APP_IPHONE_DUO": 2,
+        "APP_IPHONE_67": 3
+      },
+      "zh-Hans": {
+        "APP_IPHONE_61": 2,
+        "APP_IPHONE_DUO": 2,
+        "APP_IPAD_PRO_3GEN_129": 8,
+        "APP_IPHONE_67": 3
+      }
+    },
+    "releaseStatus": "not_released",
+    "internalTesting": "not_run",
+    "ipaSHA256": "cbb04e6586d216adf30b4dce88c7fd17be6906f23eded36e8b150935fe228c70"
+  }
+}
