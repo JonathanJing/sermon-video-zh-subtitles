@@ -1,0 +1,115 @@
+{
+  "schemaVersion": "sermon-weekly-rollup-v1",
+  "week": "20261220",
+  "window": {
+    "from": "2026-12-14",
+    "to": "2026-12-20"
+  },
+  "generatedAt": "2026-12-21T16:01:52+00:00",
+  "generatedBy": "tools/development/weekly_rollup.py",
+  "humanApproval": false,
+  "finalized": false,
+  "previousWeek": "20261213",
+  "metrics": {
+    "reports.total": 2,
+    "reports.production": 0,
+    "collection.unstructuredReports": 0,
+    "collection.reportsWithoutJournal": 2,
+    "collection.retrospectiveUnfilled": 0,
+    "collection.withoutPrivateEvidence": 2
+  },
+  "previousMetrics": {
+    "reports.total": 25,
+    "reports.production": 1,
+    "time.wallSeconds": 1545.901,
+    "time.computeSeconds": 1537.611,
+    "time.waitingSeconds": 0.0,
+    "time.reworkSeconds": 0.0,
+    "time.reworkShare": 0.0,
+    "publish.failedGateEvents": 0,
+    "errors.total": 15,
+    "errors.preflight": 3,
+    "errors.afterResources": 0,
+    "errors.afterPublish": 0,
+    "errors.lateShare": 0.0,
+    "collection.unstructuredReports": 5,
+    "collection.reportsWithoutJournal": 24,
+    "collection.retrospectiveUnfilled": 5,
+    "collection.withoutPrivateEvidence": 25
+  },
+  "reports": [
+    {
+      "name": "20261217-listening-location-icon",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "passed": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    },
+    {
+      "name": "20261217-weekly-remote-readiness",
+      "structured": true,
+      "runs": [],
+      "entry": "INDEX.md",
+      "hasJournal": false,
+      "production": false,
+      "failedEvents": {},
+      "repeats": [],
+      "publish": {
+        "deployAttempts": 0,
+        "deployStatuses": {},
+        "gateStatuses": [],
+        "gateFailedChecks": 0,
+        "smokeStatuses": {}
+      },
+      "outcomes": {
+        "passed_scoped_checks": 1
+      },
+      "cost": {
+        "estimatedMicrousd": 0,
+        "requests": 0,
+        "ledgers": 0
+      },
+      "privateEvidence": {
+        "uploaded": false,
+        "bundles": 0
+      },
+      "retrospective": {
+        "status": "unstructured",
+        "unfilled": 0,
+        "errors": [],
+        "improvements": []
+      }
+    }
+  ],
+  "actions": [],
+  "candidates": [],
+  "frontend": null
+}
