@@ -669,6 +669,30 @@ class ContentCueTest(unittest.TestCase):
         self.assertEqual(cues[0]["end"], 2.5)
         self.publish.ios_cue_check(cues, 10.0, True)
 
+    def test_synced_mp3_filter_pads_a_short_track_and_keeps_a_long_one(self):
+        # A synchronized dub can end before the window (pad with silence) or past it
+        # (2026-12-27 ko/es: keep the reviewed tail; audioDurationSeconds carries it).
+        self.assertEqual(self.publish.synced_mp3_filter(10.0), "apad=whole_dur=10.000")
+        import shutil
+        import wave
+        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            self.skipTest("ffmpeg and ffprobe are needed for the duration check")
+        with tempfile.TemporaryDirectory() as tmp:
+            for source_seconds, expected in ((0.5, 10.0), (10.5, 10.5)):
+                source, output = Path(tmp) / f"{source_seconds}.wav", Path(tmp) / f"{source_seconds}.mp3"
+                with wave.open(str(source), "wb") as handle:
+                    handle.setnchannels(1)
+                    handle.setsampwidth(2)
+                    handle.setframerate(8000)
+                    handle.writeframes(b"\x00\x00" * int(source_seconds * 8000))
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(source),
+                                "-af", self.publish.synced_mp3_filter(10.0),
+                                "-c:a", "libmp3lame", "-b:a", "64k", str(output)], check=True)
+                duration = float(subprocess.run(
+                    ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(output)],
+                    capture_output=True, text=True, check=True).stdout)
+                self.assertAlmostEqual(duration, expected, delta=0.08)
+
 
 if __name__ == "__main__":
     unittest.main()

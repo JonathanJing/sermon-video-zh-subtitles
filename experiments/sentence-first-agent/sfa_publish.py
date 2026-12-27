@@ -234,6 +234,17 @@ def build_content_cues(window_start: float, sentences, translations) -> list[dic
     return cues
 
 
+def synced_mp3_filter(window_end: float) -> str:
+    """Silence-pad a synchronized track up to the source window end, without cutting it short.
+
+    A dub can end a few seconds before the window (trimmed sentences) or a fraction of a
+    second after it (the last sentence's tail, e.g. 2026-12-27 Korean 1811.938 vs 1811.483).
+    whole_dur only pads to a minimum: a longer reviewed track stays intact and
+    audioDurationSeconds carries its real length.
+    """
+    return f"apad=whole_dur={window_end:.3f}"
+
+
 def ios_cue_check(cues, duration, requires_units):
     """The iOS reader's validateCues (PublishedTranscript.swift), so a bad file never ships again."""
     contract.require(0 < len(cues) <= 10_000, "cue count")
@@ -987,14 +998,16 @@ def cmd_assets(cfg: PageConfig, out: Path, *, allow_missing_journal_gates: bool 
         # A synchronized dub may end a few seconds before the source window when the last
         # sentences were trimmed; the published track still has to cover the video, so pad it
         # with silence to the window end (the run's track.wav, which the review receipt binds,
-        # is left untouched).
+        # is left untouched). A sentence can also run a fraction of a second past the window;
+        # do not cut that reviewed audio at the window end (audioDurationSeconds then reports
+        # the longer published track and the caption cues stay valid for iOS).
         ffmpeg_mp3 = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(run / "track.wav")]
         if cfg.independent_audio():
             # Natural-rate podcast track: keep the whole dub, do not pad or truncate it to the
             # source window; the content cues stay on the source clock and captions use the dub.
             ffmpeg_mp3 += ["-c:a", "libmp3lame", "-b:a", "192k", str(mp3)]
         else:
-            ffmpeg_mp3 += ["-af", "apad", "-t", f"{cfg.window_end:.3f}",
+            ffmpeg_mp3 += ["-af", synced_mp3_filter(cfg.window_end),
                            "-c:a", "libmp3lame", "-b:a", "192k", str(mp3)]
         subprocess.run(ffmpeg_mp3, check=True)
         audio_seconds = round(float(subprocess.run(
