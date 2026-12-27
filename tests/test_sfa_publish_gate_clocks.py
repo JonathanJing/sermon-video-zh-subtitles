@@ -75,6 +75,18 @@ class ClockTest(unittest.TestCase):
         for duration, audio in ((0, 100), (100, 0), (-1, 100), (100, -1)):
             self.assertFalse(self.gate.content_clock(page, target, duration, audio)[0], (duration, audio))
 
+    def test_alignment_drift_accepts_the_same_positive_overrun_as_the_content_clock(self):
+        # 2026-12-27: the last sentence (u0414) pushes ko to 1811.938 s and es to 1811.863 s
+        # against a 1811.483 s window. content_clock accepted +0.455 s; alignment.drift did not.
+        window = 1811.483
+        for track in (1811.483, 1811.863, 1811.938):
+            ok, drift = self.gate.alignment_clock(window, track)
+            self.assertTrue(ok, drift)
+        self.assertAlmostEqual(self.gate.alignment_clock(window, 1811.938)[1], 0.455)
+        self.assertFalse(self.gate.alignment_clock(window, window + 1.2)[0])
+        self.assertFalse(self.gate.alignment_clock(window, window - 0.2)[0])
+        self.assertFalse(self.gate.alignment_clock(window, window + 5.0)[0])
+
 
 
 if __name__ == "__main__":

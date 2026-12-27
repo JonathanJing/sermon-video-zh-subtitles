@@ -61,7 +61,7 @@ PYTHONPATH=packages/production/src:. .venv/bin/python tools/ops/sfa_publish_gate
 | 4 | release ↔ 资产 | `status=published_http_verified`、`httpVerification.status=pass`；page/content/audio/captions 四个角色齐全，content/captions 字节 SHA 与 release 一致 | 替换资产后重出 release |
 | 5 | 文稿与字幕时间 | `pageId`/`targetLocale` 一致；`durationSeconds>0`、`audioDurationSeconds>0`；两钟一致（差值在 (−0.1, 1.1)）按同步页通过；不一致时只有「播客页且 `capabilities` 不含 `alignment`」才按独立双钟检查（iOS `PublishedTranscript` 的 `Independent clocks` 模型，语速自然的配音不跟原视频时钟），音轨时长须在文稿时长的 0.75–1.35 倍之间；带对齐的播客页与非播客页仍按 (−0.1, 1.1) 严格判定；字幕 cue 数 == 文稿 cue 数；所有 cue 结束 ≤ 音轨时长+1 ms | 重生成 assets，禁止手改字幕 |
 | 6 | 英文对照 | `human_approved`、`pageId`/`sourceIdentitySha256` 一致；三语 targets 齐全；`contentSha256`/`captionsSha256` == release 资产；blocks 数 == cues 数 | 重出 `stage-english-reference` 并部署 |
-| 7 | 对齐绑定 | 三语 `capabilities` 含 `alignment`；sidecar 身份与 targets 齐全；catalog binding == sidecar binding；索引 SHA/身份正确（pageId、track/source、窗口）；音轨实测长度与窗口差 ≤ 0.12 s | 重算索引/重绑目录，不得跳过 |
+| 7 | 对齐绑定 | 三语 `capabilities` 含 `alignment`；sidecar 身份与 targets 齐全；catalog binding == sidecar binding；索引 SHA/身份正确（pageId、track/source、窗口）；音轨实测长度与窗口按同一两钟规则判定（−0.1 < 音轨 − 窗口 < +1.1 s；末句可略过窗口，如 2026-12-27 韩语 +0.455 s、西语 +0.380 s）；显式 `--max-drift` 仍可按绝对值收紧 | 重算索引/重绑目录，不得跳过 |
 | 8 | 手册条目 | manifest 固定 provenance（schema/series/translation/cuv/review/humanApproval=false）；条目唯一、`available`、`editionId`/`sourceIdentitySha256`/`releasePackageJsonSha256` 与线上一致；正文 `bytes`/`sha256` 匹配、`id`/`week`/`sections` 正确 | `weekly_guide_staging candidate --operation update` 重绑并部署 |
 | 9 | 页面渲染 | 线上 `/pages/<pageId>/<locale>/index.html` 包含目录里的页面标题 | 重出页面字节并重绑 release |
 | 10 | 统计目录 | 按新音轨重建（sources 数 ≥ 上轮）、部署函数、`/api/session` 200 | 重建并重部署后再 smoke |

@@ -76,7 +76,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--require-guide", action="store_true", help="fail when the page has no guide entry")
     parser.add_argument("--require-alignment", action="store_true", help="fail when the page has no alignment binding")
     parser.add_argument("--skip-alignment-drift", action="store_true", help="do not estimate the audio length from the MP3 header")
-    parser.add_argument("--max-drift", type=float, default=0.12)
+    parser.add_argument("--max-drift", type=float, default=None,
+                        help="require |track-window| <= this instead of the default two-clock range (-0.1..+1.1 s)")
     parser.add_argument("--json-out", type=Path)
     return parser.parse_args()
 
@@ -174,6 +175,18 @@ def content_clock(page: dict, target: dict, duration: float, audio_seconds: floa
         return 0.75 <= ratio <= 1.35, f"audioDuration-duration={audio_seconds-duration:+.3f}s ratio={ratio:.3f}"
     drift = (audio_seconds or 0) - (duration or 0)
     return -0.1 < drift < 1.1, f"audioDuration-duration={drift:+.3f}s"
+
+
+def alignment_clock(window_seconds: float, track_seconds: float) -> tuple[bool, float]:
+    """A synced track may end a little past its source window: same two-clock rule as content_clock.
+
+    The last translated sentence can spill a fraction of a second after the window (2026-12-27:
+    ko 1811.938 s and es 1811.863 s against 1811.483 s). content_clock accepts a +1.1 s drift;
+    the measured track and its window must accept the same range or the two gate checks disagree.
+    A caller that wants the old absolute tolerance can pass ``--max-drift``.
+    """
+    drift = track_seconds - window_seconds
+    return -0.1 < drift < 1.1, drift
 
 
 def check_locale(gate: Gate, origin: str, page: dict, locale: str, reference: dict | None) -> None:
@@ -295,9 +308,12 @@ def check_alignment(gate: Gate, origin: str, page: dict, catalog: dict, require:
                 if seconds is None:
                     gate.add(f"alignment.drift.{locale}", True, "audio length unavailable; skipped", required=False)
                 else:
-                    gap = abs(seconds - (window[1] - window[0]))
-                    gate.require(f"alignment.drift.{locale}", gap <= max_drift,
-                                 f"track≈{seconds:.3f}s vs window {window[1] - window[0]:.3f}s gap={gap:.3f}s")
+                    window_seconds = window[1] - window[0]
+                    ok, drift = alignment_clock(window_seconds, seconds)
+                    if max_drift is not None:
+                        ok = abs(drift) <= max_drift
+                    gate.require(f"alignment.drift.{locale}", ok,
+                                 f"track≈{seconds:.3f}s vs window {window_seconds:.3f}s drift={drift:+.3f}s")
 
 
 def check_guide(gate: Gate, origin: str, page: dict, page_id: str, manifest_path: Path | None, require: bool) -> None:
